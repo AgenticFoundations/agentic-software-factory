@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+*.db
+*.sqlite*
+.pytest_cache/
+.ruff_cache/
+.pyright/
+node_modules/
+.DS_Store
+.claude/settings.local.json
