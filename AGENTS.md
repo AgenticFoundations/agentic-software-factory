@@ -15,6 +15,7 @@ Keep this file minimal. Add only what is needed.
 
 ## Git
 Never commit or push unless the user explicitly says so.
+Always fill in `.github/pull_request_template.md` (Summary, Reasoning, Changes, Checks) when creating a PR.
 
 ## Code rules
 - Prefer well-maintained standard libraries over custom code. Write our own only for the core problem (the harness itself).
