@@ -7,7 +7,6 @@ PACKAGES = [
     "asf_model_client",
     "asf_sandbox_client",
     "asf_evaluation",
-    "asf_events",
     "asf_sandbox_runtime",
 ]
 

@@ -2,7 +2,7 @@
 name = "asf-sandbox-client"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = ["pydantic", "httpx"]
+dependencies = []
 
 [build-system]
 requires = ["hatchling"]
