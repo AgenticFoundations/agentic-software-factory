@@ -1,0 +1,20 @@
+# Runs on every commit. Install once with: uv run pre-commit install
+# All hooks use tools from the project environment (uv), so nothing is installed globally.
+repos:
+  - repo: local
+    hooks:
+      - id: detect-secrets
+        name: secrets (detect-secrets)
+        entry: uv run detect-secrets-hook --baseline .secrets.baseline
+        language: system
+        exclude: ^(\.secrets\.baseline|uv\.lock)$
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types: [python]

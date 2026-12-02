@@ -8,12 +8,11 @@ dependencies = [
   "asf-model-client",
   "asf-sandbox-client",
   "asf-evaluation",
-  "asf-events",
   "asf-sandbox-runtime",
 ]
 
 [dependency-groups]
-dev = ["pytest", "ruff", "pyright", "httpx"]
+dev = ["pytest", "pytest-asyncio", "ruff", "pyright", "httpx", "types-PyYAML", "skylos", "deptry", "pytest-cov", "pylint", "import-linter", "pre-commit", "pip-audit", "detect-secrets"]
 
 [tool.uv]
 package = false
@@ -24,7 +23,6 @@ members = [
   "packages/model_client",
   "packages/sandbox_client",
   "packages/evaluation",
-  "packages/events",
   "services/sandbox_runtime",
 ]
 
@@ -33,7 +31,6 @@ asf-control-plane = { workspace = true }
 asf-model-client = { workspace = true }
 asf-sandbox-client = { workspace = true }
 asf-evaluation = { workspace = true }
-asf-events = { workspace = true }
 asf-sandbox-runtime = { workspace = true }
 
 [tool.ruff]
@@ -41,7 +38,10 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "C90", "PLR09"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
 
 [tool.pyright]
 include = ["apps", "packages", "services", "tests"]
@@ -50,3 +50,47 @@ typeCheckingMode = "standard"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--cov --cov-report=term-missing --cov-fail-under=80"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+source = ["apps", "packages", "services"]
+branch = true
+
+[tool.pylint.main]
+disable = ["all"]
+enable = ["duplicate-code", "cyclic-import"]
+
+[tool.pylint.similarities]
+min-similarity-lines = 6
+
+[tool.importlinter]
+root_packages = [
+  "asf_control_plane",
+  "asf_model_client",
+  "asf_sandbox_client",
+  "asf_evaluation",
+  "asf_sandbox_runtime",
+]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Shared packages never import apps"
+type = "forbidden"
+source_modules = ["asf_model_client", "asf_sandbox_client", "asf_evaluation"]
+forbidden_modules = ["asf_control_plane"]
+
+[[tool.importlinter.contracts]]
+name = "Only the control plane uses Docker"
+type = "forbidden"
+source_modules = ["asf_model_client", "asf_sandbox_client", "asf_evaluation", "asf_sandbox_runtime"]
+forbidden_modules = ["docker"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Sandbox runtime has no access to models or other components"
+type = "forbidden"
+source_modules = ["asf_sandbox_runtime"]
+forbidden_modules = ["asf_control_plane", "asf_model_client", "asf_sandbox_client", "pydantic_ai", "openai"]
+allow_indirect_imports = true
