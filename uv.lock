@@ -147,7 +147,6 @@ name = "asf-model-client"
 version = "0.0.0"
 source = { editable = "packages/model_client" }
 dependencies = [
-    { name = "openai" },
     { name = "pydantic" },
     { name = "pydantic-ai-slim", extra = ["openai"] },
     { name = "pydantic-settings" },
@@ -156,7 +155,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "openai" },
     { name = "pydantic" },
     { name = "pydantic-ai-slim", extras = ["openai"] },
     { name = "pydantic-settings" },

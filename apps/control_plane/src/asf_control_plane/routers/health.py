@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from asf_control_plane.schemas.common import HealthResponse
+from asf_control_plane.schemas.health import HealthResponse
 
 router = APIRouter(tags=["health"])
 
