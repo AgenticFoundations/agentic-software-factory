@@ -9,5 +9,9 @@ Autonomous, sandboxed, multi-agent software engineering.
 
 ## Stack
 Python 3.12+, uv, FastAPI, Pydantic, pytest, Ruff, Pyright. Postgres for control plane, SQLite per project runtime. Own agent loop (no LangGraph).
+Frontend (later): Vite, React, TypeScript, React Spectrum with its supported icons only.
 
 Keep this file minimal. Add only what is needed.
+
+## Git
+Never commit or push unless the user explicitly says so.

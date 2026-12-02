@@ -1,0 +1,19 @@
+# Control plane database. Start: cp .env.example .env, then
+# docker compose -f infrastructure/compose/compose.yaml --env-file .env up -d
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: asf
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: asf
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - asf_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U asf"]
+      interval: 5s
+      retries: 10
+volumes:
+  asf_pgdata:
