@@ -1,0 +1,7 @@
+# Which model each role uses (aliases from the LLM gateway).
+# Endpoint and key come from ASF_LLM_BASE_URL and ASF_LLM_API_KEY (env or .env).
+llm:
+  timeout_s: 120
+  max_retries: 5
+roles:
+  default: local-coder

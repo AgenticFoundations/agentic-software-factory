@@ -2,7 +2,7 @@
 name = "asf-control-plane"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["fastapi", "uvicorn", "pydantic", "asf-model-client", "pydantic-ai-slim"]
 
 [build-system]
 requires = ["hatchling"]
@@ -10,3 +10,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/asf_control_plane"]
+
+[tool.uv.sources]
+asf-model-client = { workspace = true }
+
+[tool.deptry.per_rule_ignores]
+DEP002 = ["uvicorn"]  # used from the command line, not imported
