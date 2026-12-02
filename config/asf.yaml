@@ -1,0 +1,7 @@
+# Which model each role uses (aliases from the LLM gateway). `default` is required.
+# Gateway URL and key come from ASF_LLM_BASE_URL and ASF_LLM_API_KEY (env or .env), never from here.
+limits:
+  request_timeout_seconds: 120
+  max_retries: 1
+role_models:
+  default: local-coder

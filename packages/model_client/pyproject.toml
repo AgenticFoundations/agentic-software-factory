@@ -2,7 +2,7 @@
 name = "asf-model-client"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["pydantic", "pydantic-settings", "pyyaml", "pydantic-ai-slim[openai]"]
 
 [build-system]
 requires = ["hatchling"]

@@ -1,6 +1,14 @@
 # ASF: Agentic Software Factory
 
-Autonomous, sandboxed, multi-agent software engineering. Early stage: structure and tooling only. See each folder's `AGENTS.md` for what it is for.
+Autonomous, sandboxed, multi-agent software engineering. Early stage: control plane API and model access. See each folder's `AGENTS.md` for what it is for.
+
+## Run
+
+1. `cp .env.example .env` and set `ASF_LLM_BASE_URL` / `ASF_LLM_API_KEY` (an OpenAI-compatible gateway).
+2. `make install`, then `make dev` (control plane on http://127.0.0.1:8000, docs at `/docs`).
+3. `curl -X POST localhost:8000/api/v1/ping-model -H 'Content-Type: application/json' -d '{}'`
+
+`make check` runs every quality check; `make help` lists all commands.
 
 ## Principles
 
