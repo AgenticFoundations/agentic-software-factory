@@ -3,19 +3,24 @@
 import os
 from collections.abc import Callable
 from functools import lru_cache
-from typing import Annotated
 
 from asf_model_client import AppConfig, build_model, load_config
-from fastapi import Depends
 from pydantic_ai.models import Model
 
-ModelFactory = Callable[[str], Model]
+RoleModelFactory = Callable[[str], Model]
 
 
 @lru_cache
 def get_config() -> AppConfig:
-    return load_config(os.environ.get("ASF_CONFIG", "config/asf.yaml"))
+    """Loaded once. The control plane (not the shared package) chooses to read .env."""
+    return load_config(os.environ.get("ASF_CONFIG_PATH", "config/asf.yaml"), env_file=".env")
 
 
-def get_model_factory(config: Annotated[AppConfig, Depends(get_config)]) -> ModelFactory:
-    return lambda role: build_model(config, role)
+@lru_cache(maxsize=32)  # bounded: roles come from requests
+def _model_for_role(role: str) -> Model:
+    return build_model(get_config(), role)
+
+
+def get_role_model_factory() -> RoleModelFactory:
+    get_config()  # fail fast on bad config
+    return _model_for_role

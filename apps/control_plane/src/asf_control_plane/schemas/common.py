@@ -2,10 +2,9 @@ from pydantic import BaseModel, Field
 
 
 class ErrorResponse(BaseModel):
+    """Error body for failures the API handles itself (not request validation)."""
+
     detail: str = Field(
-        description="What went wrong.", examples=["Model unavailable: connection refused"]
+        description="What went wrong, without upstream internals.",
+        examples=["Model unavailable (ModelConnectionError). Try again later."],
     )
-
-
-class HealthResponse(BaseModel):
-    status: str = Field(description="Always `ok` when the service is running.", examples=["ok"])
