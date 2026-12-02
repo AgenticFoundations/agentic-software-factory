@@ -1,18 +1,31 @@
-__pycache__/
-*.pyc
-.venv/
+# Secrets (keep the example file tracked)
 .env
 .env.*
 !.env.example
-*.db
-*.sqlite*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+dist/
+
+# Tool caches
 .pytest_cache/
 .ruff_cache/
 .pyright/
-node_modules/
-.DS_Store
-.claude/settings.local.json
-dist/
+
+# Test coverage
 .coverage
 .coverage.*
 htmlcov/
+
+# Local databases
+*.db
+*.sqlite*
+
+# Frontend
+node_modules/
+
+# Editor and OS
+.DS_Store
+.claude/settings.local.json
