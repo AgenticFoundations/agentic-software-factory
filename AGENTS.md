@@ -15,7 +15,11 @@ Keep this file minimal. Add only what is needed.
 
 ## Git
 Never commit or push unless the user explicitly says so.
-Always fill in `.github/pull_request_template.md` (Summary, Reasoning, Changes, Checks) when creating a PR.
+Always fill in `.github/pull_request_template.md` (Summary, Jira, Reasoning, Changes, Checks) when creating a PR.
+Branches start with the Jira key (`ASF-10-release-process`). Commit messages follow Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`).
+
+## Releases
+Two components, each with its shared packages bundled: control plane (`control-plane/vX.Y.Z`) and harness (`harness/vX.Y.Z`). Use the `release` skill.
 
 ## Code rules
 - Prefer well-maintained standard libraries over custom code. Write our own only for the core problem (the harness itself).
