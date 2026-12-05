@@ -2,7 +2,7 @@
 name = "asf-sandbox-client"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["asf-tool-registry", "kubernetes", "pydantic"]
 
 [build-system]
 requires = ["hatchling"]
@@ -10,3 +10,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/asf_sandbox_client"]
+
+[tool.uv.sources]
+asf-tool-registry = { workspace = true }

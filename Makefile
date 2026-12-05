@@ -1,12 +1,15 @@
-MEMBERS = apps/control_plane packages/model_client packages/sandbox_client packages/evaluation services/sandbox_runtime
+MEMBERS = apps/control_plane packages/model_client packages/sandbox_client packages/evaluation services/sandbox_runtime packages/tool_registry packages/agent_harness
 SKYLOS_RULES = SKY-U001,SKY-U002,SKY-U003,SKY-U004,SKY-Q302,SKY-Q306
 # Approved vulnerabilities: add `--ignore-vuln <ID>` here, each with a TODO linking its ticket.
 AUDIT_IGNORE =
+SANDBOX_IMAGE = asf-sandbox:dev
+CLUSTER = asf
+PROJECT = demo
 ALEMBIC = uv run alembic -c apps/control_plane/alembic.ini
 COMPOSE = docker compose -f infrastructure/compose/compose.yaml --env-file .env
 
 .DEFAULT_GOAL := help
-.PHONY: help install fix test check build dev dc-up dc-down db-revision db-reset
+.PHONY: help install fix test check build dev dc-up dc-down db-revision db-reset sandbox-image cluster-up cluster-down agent
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -53,3 +56,17 @@ db-revision: dc-up ## Create a migration from model changes: make db-revision MS
 
 db-reset: ## Wipe the dev database; the next make dev recreates it
 	$(COMPOSE) down -v
+
+sandbox-image: ## Build the sandbox image (and load it into k3d if the cluster runs)
+	docker build -f infrastructure/docker/sandbox.Dockerfile -t $(SANDBOX_IMAGE) .
+	@if k3d cluster get $(CLUSTER) >/dev/null 2>&1; then k3d image import $(SANDBOX_IMAGE) -c $(CLUSTER); fi
+
+cluster-up: ## Start the local Kubernetes cluster (k3d; doesn't switch your kube context)
+	k3d cluster create $(CLUSTER) --kubeconfig-switch-context=false --no-lb --k3s-arg "--disable=traefik@server:0" --wait
+	$(MAKE) --no-print-directory sandbox-image
+
+cluster-down: ## Delete the local Kubernetes cluster
+	k3d cluster delete $(CLUSTER)
+
+agent: ## Run the agent: make agent TASK="make the tests pass" [SEED=benchmarks/tasks/fix-calculator]
+	uv run asf-agent --project $(PROJECT) $(if $(SEED),--seed $(SEED)) "$(TASK)"

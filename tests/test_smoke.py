@@ -8,6 +8,8 @@ PACKAGES = [
     "asf_sandbox_client",
     "asf_evaluation",
     "asf_sandbox_runtime",
+    "asf_tool_registry",
+    "asf_agent_harness",
 ]
 
 
