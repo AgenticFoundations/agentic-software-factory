@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from asf_control_plane.schemas.common import (
+from asf_control_plane.common import (
     EXAMPLE_AGENT_ID,
     EXAMPLE_PROJECT_ID,
     EXAMPLE_SANDBOX_NAME,

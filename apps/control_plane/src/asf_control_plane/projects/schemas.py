@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from asf_control_plane.schemas.common import EXAMPLE_PROJECT_ID, EXAMPLE_TIME, Page, example
+from asf_control_plane.common import EXAMPLE_PROJECT_ID, EXAMPLE_TIME, Page, example
 
 # Up to 40: `asf-<slug>` and names derived from it must fit Kubernetes' 63-character limit.
 Slug = Annotated[

@@ -136,6 +136,26 @@ source_modules = ["asf_model_client", "asf_sandbox_client", "asf_evaluation"]
 forbidden_modules = ["asf_control_plane"]
 
 [[tool.importlinter.contracts]]
+name = "Control plane shared code never imports features"
+type = "forbidden"
+source_modules = [
+  "asf_control_plane.common",
+  "asf_control_plane.db",
+  "asf_control_plane.dependencies",
+  "asf_control_plane.logs",
+  "asf_control_plane.params",
+  "asf_control_plane.responses",
+]
+forbidden_modules = [
+  "asf_control_plane.admin",
+  "asf_control_plane.agents",
+  "asf_control_plane.health",
+  "asf_control_plane.llm",
+  "asf_control_plane.projects",
+  "asf_control_plane.sandboxes",
+]
+
+[[tool.importlinter.contracts]]
 name = "The control plane never execs into sandboxes"
 type = "forbidden"
 source_modules = ["asf_control_plane"]

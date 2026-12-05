@@ -3,20 +3,20 @@ from uuid import UUID
 
 from fastapi import APIRouter, Path, status
 
-from asf_control_plane.routers.params import PageParams, ProjectIdPath
-from asf_control_plane.routers.responses import (
-    NOT_IMPLEMENTED_RESPONSES,
-    created_response,
-    error_responses,
-)
-from asf_control_plane.schemas.agents import (
+from asf_control_plane.agents.schemas import (
     AgentDefinition,
     AgentDefinitionList,
     ProjectAgent,
     ProjectAgentCreate,
     ProjectAgentList,
 )
-from asf_control_plane.schemas.common import EXAMPLE_AGENT_ID
+from asf_control_plane.common import EXAMPLE_AGENT_ID
+from asf_control_plane.params import PageParams, ProjectIdPath
+from asf_control_plane.responses import (
+    NOT_IMPLEMENTED_RESPONSES,
+    created_response,
+    error_responses,
+)
 
 router = APIRouter(tags=["agents"], responses=NOT_IMPLEMENTED_RESPONSES)
 
