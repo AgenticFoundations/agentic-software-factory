@@ -1,11 +1,15 @@
-MEMBERS = apps/control_plane packages/model_client packages/sandbox_client packages/evaluation services/sandbox_runtime
+MEMBERS = apps/control_plane packages/model_client packages/sandbox_client packages/evaluation services/sandbox_runtime packages/tool_registry packages/agent_harness
 SKYLOS_RULES = SKY-U001,SKY-U002,SKY-U003,SKY-U004,SKY-Q302,SKY-Q306
 # Approved vulnerabilities: add `--ignore-vuln <ID>` here with a comment saying why.
 AUDIT_IGNORE =
+SANDBOX_IMAGE = asf-sandbox:dev
+CLUSTER = asf
+PROJECT = demo
+API = http://127.0.0.1:8000/api/v1
 COMPOSE = docker compose -f infrastructure/compose/compose.yaml --env-file .env
 
 .DEFAULT_GOAL := help
-.PHONY: dev secrets audit scan dup imports deps help install fix format lint typecheck test check build clean dc-up dc-down dc-logs dc-ps dc-build
+.PHONY: dev secrets audit scan dup imports deps help install fix format lint typecheck test check build clean dc-up dc-down dc-logs dc-ps dc-build sandbox-image cluster-up cluster-down project-up project-down agent
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -84,3 +88,24 @@ dc-ps: ## List compose services
 
 dc-build: ## Build compose images
 	$(COMPOSE) build
+
+sandbox-image: ## Build the sandbox image (and load it into k3d if the cluster runs)
+	docker build -f infrastructure/docker/sandbox.Dockerfile -t $(SANDBOX_IMAGE) .
+	@if k3d cluster get $(CLUSTER) >/dev/null 2>&1; then k3d image import $(SANDBOX_IMAGE) -c $(CLUSTER); fi
+
+cluster-up: ## Start the local Kubernetes cluster (k3d; doesn't switch your kube context)
+	k3d cluster create $(CLUSTER) --kubeconfig-switch-context=false --no-lb --k3s-arg "--disable=traefik@server:0" --wait
+	$(MAKE) --no-print-directory sandbox-image
+
+cluster-down: ## Delete the local Kubernetes cluster
+	k3d cluster delete $(CLUSTER)
+
+project-up: ## Create a project + sandbox via the control plane (needs `make dev`): make project-up PROJECT=demo
+	curl -fsS -X POST $(API)/projects -H 'content-type: application/json' -d '{"project_id": "$(PROJECT)"}'; echo
+	curl -fsS -X POST $(API)/projects/$(PROJECT)/sandboxes; echo
+
+project-down: ## Delete a project and its files via the control plane: make project-down PROJECT=demo
+	curl -fsS -X DELETE $(API)/projects/$(PROJECT)
+
+agent: ## Run the agent: make agent TASK="make the tests pass" [SEED=benchmarks/tasks/fix-calculator]
+	uv run asf-agent --project $(PROJECT) $(if $(SEED),--seed $(SEED)) "$(TASK)"

@@ -3,12 +3,13 @@
 Autonomous, sandboxed, multi-agent software engineering.
 
 ## Boundaries
-- Control plane: the only component with Docker access.
-- Project runtime: thinks and decides; never runs project commands.
-- Sandbox: the only place project commands run; no network, no secrets.
+Kubernetes (k3d locally), one namespace per project: runtime pod + sandbox pods.
+- Control plane: creates namespaces, runtimes and sandboxes; model proxy; approvals. Never execs into sandboxes or reads project code.
+- Project runtime: thinks and decides; reaches only its own namespace's sandboxes (RBAC-scoped exec); never runs project commands itself.
+- Sandbox: the only place project commands run; no network (deny-all policy, verified at startup), no secrets.
 
 ## Stack
-Python 3.12+, uv, FastAPI, Pydantic, pytest, Ruff, Pyright. Postgres for control plane, SQLite per project runtime. Agents: PydanticAI. Workflows: LangGraph. Supervisor: plain Python.
+Python 3.12+, uv, FastAPI, Pydantic, pytest, Ruff, Pyright. Kubernetes via k3d, kubectl and a maintained Python Kubernetes client (no Helm). Postgres for control plane, SQLite per project runtime. Agents: PydanticAI. Workflows: LangGraph. Supervisor: plain Python.
 Frontend (later): Vite, React, TypeScript, React Spectrum with its supported icons only.
 
 Keep this file minimal. Add only what is needed.

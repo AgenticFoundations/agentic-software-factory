@@ -13,7 +13,7 @@ ASF ships two things, each with its shared packages bundled inside:
 | Control plane (one per system) | `control-plane/vX.Y.Z` | `control-plane vX.Y.Z` |
 | Harness (one per project, several versions side by side) | `harness/vX.Y.Z` | `harness vX.Y.Z` |
 
-Shared packages (`model_client`, `contracts`, …) are never released on their own. A release is three things that must match: a **Jira release**, a **git tag**, a **GitHub release**.
+Shared packages (`model_client`, `tool_registry`, …) are never released on their own. A release is three things that must match: a **Jira release**, a **git tag**, a **GitHub release**.
 
 Constants:
 - Jira site / cloudId: `rohithkankipati4743.atlassian.net` / `d40e62aa-b501-43e2-82c0-caf4ee4c31f3`, project `ASF`

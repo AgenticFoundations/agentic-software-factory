@@ -2,7 +2,16 @@
 name = "asf-control-plane"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = ["fastapi", "uvicorn", "pydantic", "asf-model-client", "pydantic-ai-slim"]
+dependencies = [
+  "fastapi",
+  "uvicorn",
+  "pydantic",
+  "pydantic-settings",
+  "asf-model-client",
+  "pydantic-ai-slim",
+  "kubernetes",
+  "urllib3",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -1,0 +1,5 @@
+# Allowlist: images only see what is listed here (never .env or .git).
+*
+!packages/tool_registry
+!services/sandbox_runtime
+**/__pycache__

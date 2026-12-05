@@ -1,3 +1,3 @@
 # sandbox_client
 
-How a runtime asks the control plane to act in its sandbox (HTTP). No Docker here.
+How a runtime acts in its own sandboxes: Kubernetes exec of the sandbox helper, limited by RBAC to the runtime's namespace. Never creates or deletes pods.

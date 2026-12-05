@@ -7,6 +7,8 @@ from functools import lru_cache
 from asf_model_client import AppConfig, build_model, load_config
 from pydantic_ai.models import Model
 
+from asf_control_plane.cluster import Cluster, ClusterSettings
+
 RoleModelFactory = Callable[[str], Model]
 
 
@@ -24,3 +26,9 @@ def _model_for_role(role: str) -> Model:
 def get_role_model_factory() -> RoleModelFactory:
     get_config()  # fail fast on bad config
     return _model_for_role
+
+
+@lru_cache
+def get_cluster() -> Cluster:
+    """Connects on first use (not at startup), so the API runs without a cluster."""
+    return Cluster.connect(ClusterSettings())

@@ -9,6 +9,8 @@ dependencies = [
   "asf-sandbox-client",
   "asf-evaluation",
   "asf-sandbox-runtime",
+  "asf-tool-registry",
+  "asf-agent-harness",
 ]
 
 [dependency-groups]
@@ -24,6 +26,8 @@ members = [
   "packages/sandbox_client",
   "packages/evaluation",
   "services/sandbox_runtime",
+  "packages/tool_registry",
+  "packages/agent_harness",
 ]
 
 [tool.uv.sources]
@@ -32,6 +36,8 @@ asf-model-client = { workspace = true }
 asf-sandbox-client = { workspace = true }
 asf-evaluation = { workspace = true }
 asf-sandbox-runtime = { workspace = true }
+asf-tool-registry = { workspace = true }
+asf-agent-harness = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -72,25 +78,55 @@ root_packages = [
   "asf_sandbox_client",
   "asf_evaluation",
   "asf_sandbox_runtime",
+  "asf_tool_registry",
+  "asf_agent_harness",
 ]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Shared packages never import apps"
 type = "forbidden"
-source_modules = ["asf_model_client", "asf_sandbox_client", "asf_evaluation"]
+source_modules = ["asf_model_client", "asf_sandbox_client", "asf_evaluation", "asf_tool_registry", "asf_agent_harness"]
 forbidden_modules = ["asf_control_plane"]
 
 [[tool.importlinter.contracts]]
-name = "Only the control plane uses Docker"
+name = "Only the control plane (lifecycle) and sandbox_client (exec) talk to Kubernetes"
 type = "forbidden"
-source_modules = ["asf_model_client", "asf_sandbox_client", "asf_evaluation", "asf_sandbox_runtime"]
-forbidden_modules = ["docker"]
+source_modules = [
+  "asf_model_client",
+  "asf_evaluation",
+  "asf_sandbox_runtime",
+  "asf_tool_registry",
+  "asf_agent_harness",
+]
+forbidden_modules = ["docker", "kubernetes"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Sandbox runtime has no access to models or other components"
 type = "forbidden"
 source_modules = ["asf_sandbox_runtime"]
-forbidden_modules = ["asf_control_plane", "asf_model_client", "asf_sandbox_client", "pydantic_ai", "openai"]
+forbidden_modules = [
+  "asf_control_plane",
+  "asf_model_client",
+  "asf_sandbox_client",
+  "asf_agent_harness",
+  "pydantic_ai",
+  "openai",
+  "kubernetes",
+]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Tool schemas depend on no other ASF package (the sandbox helper imports them)"
+type = "forbidden"
+source_modules = ["asf_tool_registry"]
+forbidden_modules = [
+  "asf_model_client",
+  "asf_sandbox_client",
+  "asf_evaluation",
+  "asf_sandbox_runtime",
+  "asf_agent_harness",
+  "kubernetes",
+  "pydantic_ai",
+]
