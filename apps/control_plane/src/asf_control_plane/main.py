@@ -1,4 +1,3 @@
-import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -10,10 +9,9 @@ from fastapi_problem_details import ProblemResponse
 
 from asf_control_plane.dependencies import get_role_model_factory
 from asf_control_plane.routers import admin, agents, health, llm, projects
-from asf_control_plane.routers.responses import error_response
+from asf_control_plane.routers.responses import VALIDATION_ERROR, error_response
 
 pydantic_ai.BANNER_ENABLED = False
-log = logging.getLogger(__name__)
 
 # Only local hosts until auth exists; blocks DNS-rebinding attacks from web pages.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "testserver"]
@@ -34,9 +32,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-async def internal_error(_: Request, exc: Exception) -> ProblemResponse:
-    """Unexpected failures: details go to the log, never to the caller."""
-    log.error("Unhandled error", exc_info=exc)
+async def internal_error(_: Request, __: Exception) -> ProblemResponse:
+    """Unexpected failures get a generic problem, never the exception's text."""
     return ProblemResponse(500, detail="Internal error.")
 
 
@@ -62,7 +59,7 @@ def create_app() -> FastAPI:
     app.router.responses["default"] = error_response(500, "Any other error.", "Internal error.")
     app.include_router(health.router)  # unversioned, for health checks
 
-    api_v1 = APIRouter(prefix="/api/v1")
+    api_v1 = APIRouter(prefix="/api/v1", responses={422: VALIDATION_ERROR})
     api_v1.include_router(llm.router)
     api_v1.include_router(projects.router)
     api_v1.include_router(agents.router)

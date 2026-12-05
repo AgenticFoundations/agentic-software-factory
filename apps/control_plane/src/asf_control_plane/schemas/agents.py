@@ -20,7 +20,7 @@ PROJECT_AGENT_EXAMPLE = {
     "project_id": "0b7d6c1e-4a52-4d8f-9a39-1f0c2e7b9d11",
     "agent_key": "coder",
     "name": "coder-1",
-    "sandbox": "sandbox-7xk2p",
+    "sandbox_name": "sandbox-7xk2p",
     "status": "idle",
 }
 
@@ -60,6 +60,7 @@ class ProjectAgentCreate(BaseModel):
     agent_key: str = Field(description="Agent definition key.", examples=["coder"])
     name: str | None = Field(
         default=None,
+        min_length=1,
         max_length=60,
         description="Name within the project. Default: `<agent_key>-<n>`.",
         examples=["coder-1"],
@@ -75,14 +76,14 @@ class ProjectAgent(BaseModel):
     )
     agent_key: str = Field(description="Agent definition key.", examples=["coder"])
     name: str = Field(description="Name within the project.", examples=["coder-1"])
-    sandbox: str | None = Field(
-        description="Sandbox it works in (round-robin); none while the project is stopped.",
+    sandbox_name: str | None = Field(
+        description="Sandbox it works in; null while the project is stopped.",
         examples=["sandbox-7xk2p"],
     )
     status: AgentStatus = Field(description="What it is doing.", examples=["idle"])
 
 
 class ProjectAgentList(Page):
-    """A page of a project's agents, oldest first."""
+    """A page of a project's agents."""
 
     items: list[ProjectAgent] = Field(description="The agents.", examples=[[PROJECT_AGENT_EXAMPLE]])

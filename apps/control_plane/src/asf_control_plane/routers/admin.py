@@ -4,8 +4,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, status
 
-from asf_control_plane.routers.pagination import DEFAULT_LIMIT, Cursor, Limit
-from asf_control_plane.routers.stubs import ProjectIdPath, errors, not_implemented
+from asf_control_plane.routers.params import PageParams, ProjectIdPath
+from asf_control_plane.routers.responses import errors
+from asf_control_plane.routers.stubs import NOT_IMPLEMENTED, not_implemented
 from asf_control_plane.schemas.projects import ProjectList
 from asf_control_plane.schemas.sandboxes import SandboxList
 
@@ -18,9 +19,9 @@ SandboxNamePath = Annotated[str, Path(description="Sandbox pod name.", examples=
     "/projects",
     summary="List all projects",
     description="Every project, including deleted ones.",
-    responses={200: {"description": "All projects."}, **errors()},
+    responses={200: {"description": "All projects."}, **NOT_IMPLEMENTED},
 )
-def list_all_projects(limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None) -> ProjectList:
+def list_all_projects(page: PageParams) -> ProjectList:
     not_implemented()
 
 
@@ -28,9 +29,9 @@ def list_all_projects(limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None) -> Pr
     "/sandboxes",
     summary="List all sandboxes",
     description="Sandbox pods across all projects, live from Kubernetes.",
-    responses={200: {"description": "All sandboxes."}, **errors()},
+    responses={200: {"description": "All sandboxes."}, **NOT_IMPLEMENTED},
 )
-def list_all_sandboxes(limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None) -> SandboxList:
+def list_all_sandboxes(page: PageParams) -> SandboxList:
     not_implemented()
 
 
@@ -40,11 +41,12 @@ def list_all_sandboxes(limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None) -> S
     summary="Force-delete a sandbox",
     description=(
         "Deletes a stuck sandbox pod. The project's files stay in its workspace volume; the "
-        "pool recreates the sandbox if the project is active."
+        "sandbox is recreated if the project still needs it."
     ),
     responses={
         204: {"description": "Sandbox deleted."},
         **errors({404: "Project or sandbox not found."}),
+        **NOT_IMPLEMENTED,
     },
 )
 def force_delete_sandbox(project_id: ProjectIdPath, sandbox_name: SandboxNamePath) -> None:

@@ -82,11 +82,10 @@ source_modules = ["asf_model_client", "asf_sandbox_client", "asf_evaluation"]
 forbidden_modules = ["asf_control_plane"]
 
 [[tool.importlinter.contracts]]
-name = "Only the control plane uses Docker"
+name = "The control plane never execs into sandboxes"
 type = "forbidden"
-source_modules = ["asf_model_client", "asf_sandbox_client", "asf_evaluation", "asf_sandbox_runtime"]
-forbidden_modules = ["docker"]
-allow_indirect_imports = true
+source_modules = ["asf_control_plane"]
+forbidden_modules = ["asf_sandbox_client"]
 
 [[tool.importlinter.contracts]]
 name = "Sandbox runtime has no access to models or other components"

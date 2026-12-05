@@ -33,8 +33,14 @@ def test_every_operation_is_documented() -> None:
             params = {param["name"] for param in op.get("parameters", [])}
             if returns_a_page(op):
                 assert {"limit", "cursor"} <= params, f"{where} returns a page without limit/cursor"
+            takes_input = bool(params) or "requestBody" in op
+            assert ("422" in op["responses"]) == takes_input, f"{where} 422 doesn't match its input"
             for code, resp in op["responses"].items():
                 assert resp.get("description"), f"{where} response {code} has no description"
+                body = resp.get("content", {}).get("application/json", {})
+                assert body.get("schema", {}).get("type") != "array", (
+                    f"{where} lists without a page"
+                )
                 if not code.startswith("2"):
                     body = resp.get("content", {}).get("application/problem+json", {})
                     assert body.get("schema"), f"{where} response {code} is not a problem"

@@ -28,7 +28,7 @@ Machines already enforce a lot here: `make check` covers lint, format, types, de
 
 2. **Choose the lanes and group them into 3–5 agents.** Pick the relevant lanes from the catalog, then group related lanes so each agent covers 2–3 of them. Use 3 agents for a small diff and up to 5 for a large one. Groups must not overlap; never give two agents the same focus.
    - **Always include:** Naming & clarity, Architecture boundaries, House rules.
-   - **Include whenever the change touches credentials, sandboxes, Docker, model access, logging or the API:** Security & sandbox isolation.
+   - **Include whenever the change touches credentials, sandboxes, Kubernetes, model access, logging or the API:** Security & sandbox isolation.
    - **Naming improvement is opt-in.** Ask once: "Want naming-improvement suggestions (concrete renames so the code reads without comments)?" Skip it if declined.
    - **Default grouping** (adjust to the change):
      1. Correctness & failure paths + Tests
@@ -58,7 +58,7 @@ Machines already enforce a lot here: `make check` covers lint, format, types, de
 ## Lane catalog
 
 - **Correctness & failure paths:** logic bugs, boundary values, async pitfalls (blocking calls in async code, shared state across requests), exception paths (swallowed, wrong HTTP status, leaked internals), model-unavailable handling, resource cleanup.
-- **Security & sandbox isolation:** the boundaries in `AGENTS.md`. Only the control plane touches Docker; the project runtime never runs project commands; sandboxes get no network, no secrets, no model access and no route to the runtime, control plane or LLM gateway. Also: secrets or keys in code, logs, traces, errors or API responses; endpoints without auth that shouldn't be; anything that lets an agent affect the host or another project.
+- **Security & sandbox isolation:** the boundaries in `AGENTS.md` and `docs/architecture/overview.md`. The control plane provisions Kubernetes resources but never execs into sandboxes or reads project files; the runtime execs only into its own project's sandboxes and calls the control plane only for model access; sandboxes get no network, no secrets (no service-account token) and no route to the runtime, control plane or LLM gateway; the git sync job treats the workspace as untrusted. Also: secrets or keys in code, logs, traces, errors or API responses; endpoints without auth that shouldn't be; anything that lets an agent affect the host or another project.
 - **Architecture boundaries (always):** does the change respect component responsibilities and talk only through defined interfaces (runtime → control plane → sandbox)? Is the runtime still self-contained, so moving it into its own container stays packaging work? Does a new boundary need a new import-linter contract in `pyproject.toml`?
 - **PR completeness:** map the PR title and each item under Changes to code: DONE / PARTIAL / MISSING with file:line. Flag Checks boxes ticked without evidence.
 - **Simplification & library-first:** KISS and YAGNI. Hand-written code for a non-core problem a maintained library already solves; abstractions with one caller; speculative generality; config or code added "for later". Propose the simpler alternative and the trade-off.
@@ -104,7 +104,7 @@ The Naming improvement lane uses `current_name` → `suggested_name` — file:li
 - [ ] PR title and Changes mapped to code
 - [ ] 3–5 agents, each covering a distinct group of lanes; no overlap
 - [ ] Naming & clarity, Architecture boundaries and House rules included
-- [ ] Security & sandbox isolation included if credentials, sandboxes, Docker, model access, logging or the API are touched
+- [ ] Security & sandbox isolation included if credentials, sandboxes, Kubernetes, model access, logging or the API are touched
 - [ ] Every agent read-only, on the strongest model available, run in parallel where the tool allows, with the severity + file:line + no-false-positives contract
 - [ ] Findings deduped, re-ranked, conflicts resolved; clean lanes reported
 - [ ] Naming improvement only if the user opted in
