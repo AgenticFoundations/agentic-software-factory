@@ -1,17 +1,22 @@
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import lru_cache
+from typing import Annotated
 
 from asf_model_client import build_model, load_config
 from dotenv import dotenv_values
+from fastapi import Depends
 from pydantic_ai.models import Model
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from asf_control_plane.db import DatabaseSettings, create_db_engine
 
 RoleModelFactory = Callable[[str], Model]
 
 
 def load_asf_env(path: str) -> None:
-    # Only ASF_* keys, and the shell wins: other .env entries stay out of the process
-    # environment, which child processes would inherit.
+    # Only ASF_* keys, shell wins: other .env secrets must not reach child processes.
     for key, value in dotenv_values(path).items():
         if key.startswith("ASF_") and value is not None:
             os.environ.setdefault(key, value)
@@ -29,3 +34,14 @@ def get_role_model_factory() -> RoleModelFactory:
         return models[config.model_alias_for(role)]
 
     return model_for
+
+
+@lru_cache
+def get_engine() -> Engine:
+    load_asf_env(".env")
+    return create_db_engine(DatabaseSettings.model_validate({}).url.get_secret_value())
+
+
+def get_session(engine: Annotated[Engine, Depends(get_engine)]) -> Iterator[Session]:
+    with Session(engine) as session:
+        yield session

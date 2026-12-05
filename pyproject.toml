@@ -12,7 +12,23 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest", "pytest-asyncio", "ruff", "pyright", "httpx", "types-PyYAML", "skylos", "deptry", "pytest-cov", "pylint", "import-linter", "pre-commit", "pip-audit", "detect-secrets"]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "ruff",
+    "pyright",
+    "httpx",
+    "types-PyYAML",
+    "skylos",
+    "deptry",
+    "pytest-cov",
+    "pylint",
+    "import-linter",
+    "pre-commit",
+    "pip-audit",
+    "detect-secrets",
+    "testcontainers[postgres]",
+]
 
 [tool.uv]
 package = false
@@ -70,14 +86,13 @@ select = [
 ignore = [
     "D100", "D101", "D102", "D103", "D104", "D105", "D106", "D107",  # docstrings only where they add something
     "FIX002",  # allow TODOs; TD requires each to name an owner and link a ticket
-    "TRY003",  # forces an exception class per message; Pydantic validators need plain ValueError
 ]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D", "S101"]  # test names say what they check; pytest uses assert
+"tests/**" = ["S101"]  # pytest uses assert
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10

@@ -1,5 +1,5 @@
-# Control plane database. Start: cp .env.example .env, then
-# docker compose -f infrastructure/compose/compose.yaml --env-file .env up -d
+# Disposable development database.
+name: asf
 services:
   postgres:
     image: pgvector/pgvector:pg17

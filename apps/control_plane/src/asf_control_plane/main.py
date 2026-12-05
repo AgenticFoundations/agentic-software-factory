@@ -7,7 +7,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi_problem_details import ProblemResponse
 
-from asf_control_plane.dependencies import get_role_model_factory
+from asf_control_plane.dependencies import get_engine, get_role_model_factory
 from asf_control_plane.routers import admin, agents, health, llm, projects
 from asf_control_plane.routers.responses import (
     NOT_IMPLEMENTED_DETAIL,
@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 
 TAGS = [
-    {"name": "health", "description": "Whether the service is up."},
+    {"name": "health", "description": "Whether the service is up and ready to serve."},
     {"name": "llm", "description": "Model access through the gateway."},
     {"name": "projects", "description": "Projects and their lifecycle."},
     {"name": "agents", "description": "Agent definitions and the agents in each project."},
@@ -31,13 +31,17 @@ TAGS = [
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    get_role_model_factory()  # fail at startup on bad config, not on the first request
-    yield
+    # Fail on bad config at startup. The engine connects lazily: a down database won't block it.
+    get_role_model_factory()
+    engine = get_engine()
+    try:
+        yield
+    finally:
+        engine.dispose()
 
 
 async def handle_not_implemented(request: Request, exc: Exception) -> ProblemResponse:
-    # Logged because a library can raise NotImplementedError too, and this handler would
-    # otherwise turn that bug into a silent 501.
+    # Logged: a library's NotImplementedError would otherwise become a silent 501.
     log.warning("Not implemented: %s %s", request.method, request.url.path, exc_info=exc)
     return ProblemResponse(501, detail=NOT_IMPLEMENTED_DETAIL)
 
@@ -66,10 +70,9 @@ def create_app() -> FastAPI:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
     fastapi_problem_details.init_app(app)
     app.add_exception_handler(NotImplementedError, handle_not_implemented)
-    # Must follow init_app: replaces its catch-all, which returns the exception's text and can
-    # leak internals.
+    # After init_app: replaces its catch-all, which can leak exception text.
     app.add_exception_handler(Exception, handle_internal_error)
-    # Must follow init_app: replaces the library's generic "Problem" description.
+    # After init_app: replaces the library's generic "Problem" description.
     app.router.responses["default"] = error_response(500, "Any other error.", "Internal error.")
     app.include_router(health.router)
 

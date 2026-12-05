@@ -1,14 +1,15 @@
 MEMBERS = apps/control_plane packages/model_client packages/sandbox_client packages/evaluation services/sandbox_runtime
 SKYLOS_RULES = SKY-U001,SKY-U002,SKY-U003,SKY-U004,SKY-Q302,SKY-Q306
-# Approved vulnerabilities: add `--ignore-vuln <ID>` here with a comment saying why.
+# Approved vulnerabilities: add `--ignore-vuln <ID>` here, each with a TODO linking its ticket.
 AUDIT_IGNORE =
+ALEMBIC = uv run alembic -c apps/control_plane/alembic.ini
 COMPOSE = docker compose -f infrastructure/compose/compose.yaml --env-file .env
 
 .DEFAULT_GOAL := help
-.PHONY: dev secrets audit scan dup imports deps help install fix format lint typecheck test check build clean dc-up dc-down dc-logs dc-ps dc-build
+.PHONY: help install fix test check build dev dc-up dc-down db-revision db-reset
 
 help: ## Show this help
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
 install: ## Install dependencies
 	uv sync
@@ -17,70 +18,38 @@ fix: ## Auto-fix lint issues and format
 	uv run ruff check --fix .
 	uv run ruff format .
 
-format: ## Format code
-	uv run ruff format .
-
-lint: ## Lint code
-	uv run ruff check .
-
-typecheck: ## Type-check code
-	uv run pyright
-
 test: ## Run tests
 	uv run pytest
 
-secrets: ## Scan for leaked secrets: git history (Skylos) and tracked files (detect-secrets)
-	uv run skylos secrets-history . --strict
-	git ls-files -z ':!.secrets.baseline' ':!uv.lock' | xargs -0 uv run detect-secrets-hook --baseline .secrets.baseline
-
-audit: ## Check locked dependencies for known vulnerabilities (pip-audit)
-	uv export --frozen --no-emit-workspace --quiet | uv run pip-audit --disable-pip -r /dev/stdin $(AUDIT_IGNORE)
-
-scan: ## Dead code, nesting and cognitive complexity (Skylos)
-	uv run skylos apps packages services --quality --select $(SKYLOS_RULES) --format concise --no-upload
-
-dup: ## Find duplicated code and import cycles (pylint)
-	uv run pylint apps packages services
-
-imports: ## Check architecture boundaries (import-linter)
-	uv run lint-imports
-
-deps: ## Find unused or undeclared dependencies (deptry)
-	@for d in $(MEMBERS); do echo "deptry $$d"; (cd $$d && uv run deptry src) || exit 1; done
-
-check: ## Run everything CI runs
+check: ## Run everything CI runs: lint, format, types, secrets, dead code, duplication, boundaries, dependencies, vulnerabilities, tests
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run pyright
-	$(MAKE) --no-print-directory secrets
-	$(MAKE) --no-print-directory scan
-	$(MAKE) --no-print-directory dup
-	$(MAKE) --no-print-directory imports
-	$(MAKE) --no-print-directory deps
-	$(MAKE) --no-print-directory audit
+	uv run skylos secrets-history . --strict
+	git ls-files -z ':!.secrets.baseline' ':!uv.lock' | xargs -0 uv run detect-secrets-hook --baseline .secrets.baseline
+	uv run skylos apps packages services --quality --select $(SKYLOS_RULES) --format concise --no-upload
+	uv run pylint apps packages services
+	uv run lint-imports
+	@for d in $(MEMBERS); do echo "deptry $$d"; (cd $$d && uv run deptry src $$(test -d migrations && echo migrations)) || exit 1; done
+	uv export --frozen --no-emit-workspace --quiet | uv run pip-audit --disable-pip -r /dev/stdin $(AUDIT_IGNORE)
 	uv run pytest
-
-dev: ## Run the control plane with hot reload (http://127.0.0.1:8000/docs)
-	uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000
 
 build: ## Build Python packages (wheels)
 	uv build --all-packages --out-dir dist
 
-clean: ## Remove caches and build output
-	rm -rf dist .pytest_cache .ruff_cache
-	find . -name __pycache__ -not -path './.venv/*' -prune -exec rm -rf {} +
+dev: dc-up ## Start dependencies, migrate, run the control plane with hot reload (http://127.0.0.1:8000/docs)
+	$(ALEMBIC) upgrade head
+	uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000
 
-dc-up: ## Start all compose services
-	$(COMPOSE) up -d
+dc-up: ## Start dev dependencies (Postgres)
+	$(COMPOSE) up -d --wait
 
-dc-down: ## Stop all compose services
+dc-down: ## Stop dev dependencies, keeping their data
 	$(COMPOSE) down
 
-dc-logs: ## Follow logs of all services
-	$(COMPOSE) logs -f
+db-revision: dc-up ## Create a migration from model changes: make db-revision MSG="add projects"
+	$(ALEMBIC) upgrade head
+	$(ALEMBIC) revision --autogenerate -m "$(MSG)"
 
-dc-ps: ## List compose services
-	$(COMPOSE) ps
-
-dc-build: ## Build compose images
-	$(COMPOSE) build
+db-reset: ## Wipe the dev database; the next make dev recreates it
+	$(COMPOSE) down -v

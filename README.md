@@ -4,9 +4,10 @@ Autonomous, sandboxed, multi-agent software engineering. Early stage: control pl
 
 ## Run
 
-1. `cp .env.example .env` and set `ASF_LLM_BASE_URL` / `ASF_LLM_API_KEY` (an OpenAI-compatible gateway).
-2. `make install`, then `make dev` (control plane on http://127.0.0.1:8000, docs at `/docs`).
-3. `curl -X POST localhost:8000/api/v1/ping-model -H 'Content-Type: application/json' -d '{}'`
+1. Install [uv](https://docs.astral.sh/uv/) and Docker.
+2. `cp .env.example .env` and set `ASF_LLM_BASE_URL` / `ASF_LLM_API_KEY` (an OpenAI-compatible gateway) and `POSTGRES_PASSWORD` (letters and digits only: it is inserted into the database URL).
+3. `make install`, then `make dev`: starts a disposable dev Postgres, migrates it, and runs the control plane on http://127.0.0.1:8000 (docs at `/docs`).
+4. `curl -X POST localhost:8000/api/v1/ping-model -H 'Content-Type: application/json' -d '{}'`
 
 `make check` runs every quality check; `make help` lists all commands.
 
