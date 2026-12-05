@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from asf_control_plane.schemas.common import EXAMPLE_PROJECT_ID, EXAMPLE_TIME, Page, example
 
+# Up to 40: `asf-<slug>` and names derived from it must fit Kubernetes' 63-character limit.
 Slug = Annotated[
     str,
     Field(
@@ -20,6 +21,7 @@ DESCRIPTION = "What the project is for."
 MAX_SANDBOXES = "Maximum concurrent sandboxes; created on demand as agents are added."
 Name = Annotated[str, Field(min_length=1, max_length=100, description=NAME)]
 Description = Annotated[str, Field(max_length=2000, description=DESCRIPTION)]
+# Up to 10: caps one project's share of the cluster.
 MaxSandboxes = Annotated[int, Field(ge=1, le=10, description=MAX_SANDBOXES)]
 ProjectStatus = Literal["active", "stopped", "deleted"]
 
@@ -74,16 +76,15 @@ class Project(BaseModel):
     description: Description
     status: ProjectStatus = Field(
         description="`active`: agents can work. `stopped`: sandboxes removed, runtime up for "
-        "chat history. `deleted`: resources removed, config kept for restore. More values may "
-        "be added."
+        "chat history. `deleted`: resources removed, config kept for restore."
     )
     max_sandboxes: MaxSandboxes
-    harness_version: str = Field(description="Agent harness version the runtime runs.")
+    harness_version: str = Field(description="Agent harness version the runtime runs, as `X.Y.Z`.")
     created_at: datetime = Field(description="Creation time (UTC).")
     updated_at: datetime = Field(description="Last change (UTC).")
 
 
 class ProjectList(Page):
-    """A page of projects, newest first."""
+    """A paginated collection of projects."""
 
-    items: list[Project] = Field(description="Projects on this page.")
+    items: list[Project] = Field(description="Projects ordered by creation time, newest first.")

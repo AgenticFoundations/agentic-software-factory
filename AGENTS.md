@@ -30,5 +30,5 @@ Two components, each with its shared packages bundled: control plane (`control-p
 - KISS and YAGNI first. Apply SOLID and DRY where they reduce complexity, not add it.
 - Code comments and docstrings only where the code can't speak for itself: non-obvious business rules; architectural constraints and invariants; concurrency and transaction guarantees; security-sensitive logic; workarounds for external dependencies; non-obvious performance choices; magic values; every lint or type suppression (say why). Nowhere else: never restate names, types or signatures.
 - API descriptions (OpenAPI) are for readers who never see the code: concise but semantically complete for every endpoint, parameter, schema and field (meaning, format, constraints, behaviour). Never tautological.
-- Neither references other functions, endpoints or files: changing one place must never require editing another.
+- Comments, docstrings and API descriptions never reference other functions, endpoints or files: changing one place must never require editing another.
 - `make check` must pass: lint, format, types, dead code, complexity, duplication, import boundaries, dependencies, tests (80% coverage).

@@ -14,5 +14,6 @@ def example(value: dict[str, Any]) -> ConfigDict:
 
 class Page(BaseModel):
     next_cursor: str | None = Field(
-        description="Opaque; pass back as `cursor` for the next page. `null` on the last page."
+        description="Opaque cursor for retrieving the next page. "
+        "Null if no further results are available."
     )

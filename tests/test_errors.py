@@ -15,7 +15,7 @@ def client() -> TestClient:
     def boom() -> None:
         raise RuntimeError("secret internals")
 
-    return TestClient(app, raise_server_exceptions=False)
+    return TestClient(app, base_url="http://localhost", raise_server_exceptions=False)
 
 
 def test_unbuilt_endpoint_is_a_501_problem(client: TestClient) -> None:

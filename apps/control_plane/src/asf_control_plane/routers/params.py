@@ -7,7 +7,8 @@ from pydantic import BaseModel, Field
 from asf_control_plane.schemas.common import EXAMPLE_PROJECT_ID
 
 ProjectIdPath = Annotated[
-    UUID, Path(description="Id of the project.", examples=[EXAMPLE_PROJECT_ID])
+    UUID,
+    Path(description="Project id, assigned when it was created.", examples=[EXAMPLE_PROJECT_ID]),
 ]
 
 

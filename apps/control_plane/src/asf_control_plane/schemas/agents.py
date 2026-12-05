@@ -39,9 +39,9 @@ class AgentDefinition(BaseModel):
 
 
 class AgentDefinitionList(Page):
-    """A page of agent definitions, ordered by key."""
+    """A paginated collection of agent definitions."""
 
-    items: list[AgentDefinition] = Field(description="Agent definitions on this page.")
+    items: list[AgentDefinition] = Field(description="Agent definitions ordered by key.")
 
 
 class ProjectAgentCreate(BaseModel):
@@ -87,6 +87,6 @@ class ProjectAgent(BaseModel):
 
 
 class ProjectAgentList(Page):
-    """A page of a project's agents."""
+    """A paginated collection of a project's agents."""
 
-    items: list[ProjectAgent] = Field(description="Agents on this page.")
+    items: list[ProjectAgent] = Field(description="Agents ordered by name.")

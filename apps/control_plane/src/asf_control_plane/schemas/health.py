@@ -6,8 +6,8 @@ from asf_control_plane.schemas.common import example
 
 
 class HealthResponse(BaseModel):
-    """Result of a health check."""
+    """A passing health check. If the process is down, there is no response at all."""
 
     model_config = example({"status": "ok"})
 
-    status: Literal["ok"] = Field(description="`ok` when the check passes.")
+    status: Literal["ok"] = Field(description="Always `ok`.")

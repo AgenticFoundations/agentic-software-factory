@@ -1,5 +1,3 @@
-"""API conventions and documentation, checked on the generated OpenAPI spec."""
-
 from typing import Any
 
 import pytest
@@ -52,7 +50,9 @@ def test_operations_follow_the_conventions(spec: Spec) -> None:
                 assert "Location" in resp.get("headers", {}), f"{where} 201 has no Location"
             if not code.startswith("2"):
                 problem = resp.get("content", {}).get("application/problem+json", {})
-                assert problem.get("example"), f"{where} {code} is not a problem with an example"
+                assert problem.get("schema") and problem.get("example"), (
+                    f"{where} {code} is not a problem with an example"
+                )
 
 
 def test_every_schema_and_field_is_described(spec: Spec) -> None:

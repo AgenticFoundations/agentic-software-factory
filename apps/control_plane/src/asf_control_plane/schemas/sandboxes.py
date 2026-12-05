@@ -33,10 +33,10 @@ class Sandbox(BaseModel):
     name: str = Field(description="Name of the sandbox's Kubernetes pod.")
     phase: SandboxPhase = Field(description="Kubernetes pod phase.")
     agent_ids: list[UUID] = Field(description="Agents using this sandbox.")
-    created_at: datetime = Field(description="When the sandbox started (UTC).")
+    created_at: datetime = Field(description="When the sandbox was created (UTC).")
 
 
 class SandboxList(Page):
-    """A page of sandboxes, ordered by name."""
+    """A paginated collection of sandboxes."""
 
-    items: list[Sandbox] = Field(description="Sandboxes on this page.")
+    items: list[Sandbox] = Field(description="Sandboxes ordered by name.")

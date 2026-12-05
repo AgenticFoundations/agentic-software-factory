@@ -1,6 +1,6 @@
 """Where model settings come from.
 
-- Role -> model alias and call limits: a YAML file (e.g. config/asf.yaml).
+- Role -> model alias and call limits: a YAML file.
 - Gateway URL and key: only the environment (ASF_LLM_*), never YAML.
 """
 
@@ -11,11 +11,6 @@ from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 YAML_KEYS = {"limits", "role_models"}
-
-
-class MissingDefaultRoleError(ValueError):
-    def __init__(self) -> None:
-        super().__init__("role_models must include a 'default' entry")
 
 
 class UnknownConfigKeysError(ValueError):
@@ -36,7 +31,7 @@ class LLMGatewaySettings(BaseSettings):
 class CallLimits(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    request_timeout_seconds: float = 120
+    request_timeout_seconds: float = 120  # local models can take minutes on long answers
     max_retries: int = 1  # local models: each retry re-runs the whole generation
 
 
@@ -49,7 +44,7 @@ class AppConfig(BaseModel):
     @classmethod
     def _require_default_role(cls, role_models: dict[str, str]) -> dict[str, str]:
         if "default" not in role_models:
-            raise MissingDefaultRoleError
+            raise ValueError("role_models must include a 'default' entry")
         return role_models
 
     def model_alias_for(self, role: str) -> str:

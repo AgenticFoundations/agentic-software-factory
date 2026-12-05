@@ -23,15 +23,27 @@ def error_response(
     }
 
 
-def errors(described: dict[int, str]) -> dict[int | str, dict[str, Any]]:
+def error_responses(described: dict[int, str]) -> dict[int | str, dict[str, Any]]:
     return {
         status: error_response(status, description) for status, description in described.items()
     }
 
 
-NOT_IMPLEMENTED = errors({501: NOT_IMPLEMENTED_DETAIL})
+def created_response(description: str) -> dict[str, Any]:
+    return {
+        "description": description,
+        "headers": {
+            "Location": {
+                "description": "URL of the created resource.",
+                "schema": {"type": "string"},
+            }
+        },
+    }
 
-VALIDATION_ERROR = error_response(
+
+NOT_IMPLEMENTED_RESPONSES = error_responses({501: NOT_IMPLEMENTED_DETAIL})
+
+VALIDATION_ERROR_RESPONSE = error_response(
     422,
     "Invalid input. `errors` lists each invalid field.",
     "Request validation failed",
@@ -44,10 +56,3 @@ VALIDATION_ERROR = error_response(
         }
     ],
 )
-
-CREATED = {
-    "description": "Created.",
-    "headers": {
-        "Location": {"description": "URL of the created resource.", "schema": {"type": "string"}}
-    },
-}

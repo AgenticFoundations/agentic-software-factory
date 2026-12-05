@@ -3,15 +3,16 @@ from typing import Annotated
 from fastapi import APIRouter, Path, status
 
 from asf_control_plane.routers.params import PageParams, ProjectIdPath
-from asf_control_plane.routers.responses import NOT_IMPLEMENTED, errors
+from asf_control_plane.routers.responses import NOT_IMPLEMENTED_RESPONSES, error_responses
 from asf_control_plane.schemas.common import EXAMPLE_SANDBOX_NAME
 from asf_control_plane.schemas.projects import ProjectList
 from asf_control_plane.schemas.sandboxes import SandboxList
 
-router = APIRouter(prefix="/admin", tags=["admin"], responses=NOT_IMPLEMENTED)
+router = APIRouter(prefix="/admin", tags=["admin"], responses=NOT_IMPLEMENTED_RESPONSES)
 
 SandboxNamePath = Annotated[
-    str, Path(description="Sandbox pod name.", examples=[EXAMPLE_SANDBOX_NAME])
+    str,
+    Path(description="Sandbox name, as listed for the project.", examples=[EXAMPLE_SANDBOX_NAME]),
 ]
 
 
@@ -45,7 +46,7 @@ def list_all_sandboxes(page: PageParams) -> SandboxList:
     ),
     responses={
         204: {"description": "Sandbox deleted."},
-        **errors({404: "Project or sandbox not found."}),
+        **error_responses({404: "Project or sandbox not found."}),
     },
 )
 def force_delete_sandbox(project_id: ProjectIdPath, sandbox_name: SandboxNamePath) -> None:
