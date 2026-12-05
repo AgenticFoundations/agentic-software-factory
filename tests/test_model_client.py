@@ -1,3 +1,4 @@
+import secrets
 from collections.abc import Callable
 from pathlib import Path
 
@@ -7,7 +8,7 @@ from asf_model_client.config import UnknownConfigKeysError
 from pydantic import SecretStr, ValidationError
 
 GATEWAY_URL = "http://gateway.invalid/v1"
-API_KEY = "test-key"  # pragma: allowlist secret (fake)
+API_KEY = secrets.token_hex()
 VALID_YAML = "role_models: {default: m}\n"
 
 

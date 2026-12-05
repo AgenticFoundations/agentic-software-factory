@@ -54,7 +54,8 @@ Admins see every provisioned resource, never project content.
 ### Other
 | Method | Path | Does |
 |---|---|---|
-| `GET` | `/healthz` | Health check (unversioned) |
+| `GET` | `/healthz` | Health check: the process is running (unversioned) |
+| `GET` | `/readyz` | Readiness check: the database answers (unversioned) |
 | `POST` | `/ping-model` | Send a test prompt to a role's model |
 
 ## Runtime API (through the proxy)
@@ -68,9 +69,8 @@ Each runtime serves its own OpenAPI document, matching the project's harness ver
 
 ## Conventions
 
-- Everything under `/api/v1`, except `/healthz`.
-- Create returns `201` with the created resource and a `Location` header.
-- Lists use cursor pagination. Query: `limit` and `cursor` (omit for the first page). Response: `{"items": [...], "next_cursor": "..."}`; pass `next_cursor` back as `cursor` for the next page; it is `null` on the last page. Cursors are opaque.
-- Every error, validation included, is [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`): `{"type": "about:blank", "title": "Conflict", "status": 409, "detail": "The slug is already taken."}`. Validation errors add an `errors` list. Errors never include internals. (A request with a disallowed `Host` header is rejected with a plain-text `400` before it reaches the API.)
-- Enum values (such as a project's `status`) may be added over time; clients should handle values they don't know.
-- Changes within `/api/v1` are additive only; breaking changes go to a new version.
+- HTTP semantics per [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110); create returns `201` with `Location` and the created resource.
+- Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details; they never include internals.
+- Everything under `/api/v1`, except `/healthz` and `/readyz`.
+- Lists use cursor pagination: `limit` and `cursor` in, `items` and `next_cursor` out (`null` on the last page).
+- Within `/api/v1`, changes are additive only, and enum values may be added.

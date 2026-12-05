@@ -21,6 +21,11 @@ class UnknownConfigKeysError(ValueError):
         )
 
 
+class MissingDefaultRoleError(ValueError):
+    def __init__(self) -> None:
+        super().__init__("role_models must include a 'default' entry")
+
+
 class LLMGatewaySettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ASF_LLM_", extra="ignore")
 
@@ -44,7 +49,7 @@ class AppConfig(BaseModel):
     @classmethod
     def _require_default_role(cls, role_models: dict[str, str]) -> dict[str, str]:
         if "default" not in role_models:
-            raise ValueError("role_models must include a 'default' entry")
+            raise MissingDefaultRoleError
         return role_models
 
     def model_alias_for(self, role: str) -> str:

@@ -7,7 +7,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi_problem_details import ProblemResponse
 
-from asf_control_plane.dependencies import get_role_model_factory
+from asf_control_plane.dependencies import get_engine, get_role_model_factory
 from asf_control_plane.routers import admin, agents, health, llm, projects
 from asf_control_plane.routers.responses import (
     NOT_IMPLEMENTED_DETAIL,
@@ -31,8 +31,12 @@ TAGS = [
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    get_role_model_factory()  # fail at startup on bad config, not on the first request
+    # Fail at startup on bad config, not on the first request. The engine connects lazily, so
+    # an unreachable database shows in readiness instead of blocking startup.
+    get_role_model_factory()
+    engine = get_engine()
     yield
+    engine.dispose()
 
 
 async def handle_not_implemented(request: Request, exc: Exception) -> ProblemResponse:

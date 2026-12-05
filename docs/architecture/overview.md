@@ -47,7 +47,7 @@ flowchart LR
 | **Runtime** | One per project. Runs the agent harness: agents, their tools and memory. Serves the project's own API (chat). | The project's content: conversations, history, working data |
 | **Sandbox** | Where agents' commands run (tests, builds, file edits). Created on demand, up to `max_sandboxes` per project. | Nothing; it works on the project's workspace volume |
 | **Git sync job** | Short-lived job that pushes the workspace to GitHub (before delete) or clones it back (on restore). | The project's GitHub credential |
-| **Postgres** | Control plane database. | Project config only |
+| **Postgres** | Control plane database. In development a disposable container; deployed, a persistent Postgres (in the cluster, or managed, such as Aurora). | Project config only |
 | **LLM gateway** | OpenAI-compatible model endpoint (external). | |
 | **GitHub** | Where project source code lives. | Source code |
 

@@ -5,6 +5,7 @@ from asf_control_plane.main import create_app
 from fastapi.testclient import TestClient
 
 PROBLEM = "application/problem+json"
+INTERNALS = "secret internals"
 
 
 @pytest.fixture
@@ -13,7 +14,7 @@ def client() -> TestClient:
 
     @app.get("/boom")
     def boom() -> None:
-        raise RuntimeError("secret internals")
+        raise RuntimeError(INTERNALS)
 
     return TestClient(app, base_url="http://localhost", raise_server_exceptions=False)
 
@@ -35,6 +36,7 @@ def test_invalid_input_is_a_422_problem_listing_each_field(client: TestClient) -
 def test_unexpected_error_hides_internals(client: TestClient) -> None:
     response = client.get("/boom")
     assert response.status_code == 500
+    assert INTERNALS not in response.text
     assert response.headers["content-type"] == PROBLEM
     assert response.json() == {
         "type": "about:blank",

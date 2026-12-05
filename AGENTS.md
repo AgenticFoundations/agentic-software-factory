@@ -9,7 +9,7 @@ Kubernetes, one namespace per project (runtime + sandbox pool). Details: `docs/a
 - Sandbox: the only place project commands run; no network, no secrets.
 
 ## Stack
-Python 3.12+, uv, FastAPI, Pydantic, pytest, Ruff, Pyright. Kubernetes (k3d locally). Postgres for control plane, SQLite per project runtime. Agents: PydanticAI. Workflows: LangGraph. Supervisor: plain Python.
+Python 3.12+, uv, FastAPI, Pydantic, pytest, Ruff, Pyright. Kubernetes (k3d locally). Postgres for control plane (SQLAlchemy, Alembic), SQLite per project runtime. Agents: PydanticAI. Workflows: LangGraph. Supervisor: plain Python.
 Frontend (later): Vite, React, TypeScript, React Spectrum with its supported icons only.
 
 Keep this file minimal. Add only what is needed.
@@ -28,7 +28,8 @@ Two components, each with its shared packages bundled: control plane (`control-p
 ## Code rules
 - Prefer well-maintained standard libraries over custom code. Write our own only for the core problem (the harness itself).
 - KISS and YAGNI first. Apply SOLID and DRY where they reduce complexity, not add it.
-- Code comments and docstrings only where the code can't speak for itself: non-obvious business rules; architectural constraints and invariants; concurrency and transaction guarantees; security-sensitive logic; workarounds for external dependencies; non-obvious performance choices; magic values; every lint or type suppression (say why). Nowhere else: never restate names, types or signatures.
+- Code comments and docstrings only where the code can't speak for itself: non-obvious business rules; architectural constraints and invariants; concurrency and transaction guarantees; security-sensitive logic; workarounds for external dependencies; non-obvious performance choices; magic values. Nowhere else: never restate names, types or signatures.
 - API descriptions (OpenAPI) are for readers who never see the code: concise but semantically complete for every endpoint, parameter, schema and field (meaning, format, constraints, behaviour). Never tautological.
 - Comments, docstrings and API descriptions never reference other functions, endpoints or files: changing one place must never require editing another.
+- No suppressions (`# noqa`, `# type: ignore`, scanner allowlists): satisfy the rule in code. Only a temporary one, with a TODO linking its ticket.
 - `make check` must pass: lint, format, types, dead code, complexity, duplication, import boundaries, dependencies, tests (80% coverage).
