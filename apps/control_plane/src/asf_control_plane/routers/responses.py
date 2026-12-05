@@ -1,34 +1,35 @@
-"""OpenAPI documentation for error responses (RFC 9457 problem details)."""
-
 from typing import Any
 
 from fastapi_problem_details import Problem
 
 PROBLEM_SCHEMA = Problem.model_json_schema()
+NOT_IMPLEMENTED_DETAIL = "Not implemented yet."
 
 
 def error_response(
-    status: int, description: str, detail: str | None = None, **extra: Any
+    status: int,
+    description: str,
+    detail: str | None = None,
+    errors: list[dict[str, object]] | None = None,
 ) -> dict[str, Any]:
-    """A problem response with its own example body; `detail` defaults to the description."""
-    example = Problem.from_status(status, detail=detail or description, **extra)
+    example = Problem.from_status(status, detail=detail or description).model_dump(
+        exclude_none=True
+    )
+    if errors:
+        example["errors"] = errors
     return {
         "description": description,
-        "content": {
-            "application/problem+json": {
-                "schema": PROBLEM_SCHEMA,
-                "example": example.model_dump(exclude_none=True),
-            }
-        },
+        "content": {"application/problem+json": {"schema": PROBLEM_SCHEMA, "example": example}},
     }
 
 
 def errors(described: dict[int, str]) -> dict[int | str, dict[str, Any]]:
-    """OpenAPI `responses` for each error status and its description."""
     return {
         status: error_response(status, description) for status, description in described.items()
     }
 
+
+NOT_IMPLEMENTED = errors({501: NOT_IMPLEMENTED_DETAIL})
 
 VALIDATION_ERROR = error_response(
     422,
@@ -43,3 +44,10 @@ VALIDATION_ERROR = error_response(
         }
     ],
 )
+
+CREATED = {
+    "description": "Created.",
+    "headers": {
+        "Location": {"description": "URL of the created resource.", "schema": {"type": "string"}}
+    },
+}

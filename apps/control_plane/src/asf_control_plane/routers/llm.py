@@ -21,6 +21,8 @@ from asf_control_plane.schemas.llm import PingRequest, PingResponse
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["llm"])
 
+# Temporary failures map to 503 so clients retry later; anything else means the gateway refused
+# the request (502), and retrying won't help.
 TEMPORARY_ERRORS = (
     ModelConnectionError,
     ModelUnavailableError,
@@ -30,7 +32,6 @@ TEMPORARY_ERRORS = (
 
 
 def _is_temporary(exc: ModelAPIError) -> bool:
-    """Gateway down, overloaded or rate-limited: worth retrying later."""
     if isinstance(exc, TEMPORARY_ERRORS):
         return True
     status = exc.status_code if isinstance(exc, ModelHTTPError) else None
@@ -41,20 +42,20 @@ def _is_temporary(exc: ModelAPIError) -> bool:
     "/ping-model",
     summary="Send a test message to a model",
     description=(
-        "Sends one prompt to the model configured for `role` and returns its answer "
-        "and token usage. Use it to check that the model gateway is reachable."
+        "Sends one prompt to the model for `role` and returns its answer and token usage. "
+        "Checks that the gateway is reachable."
     ),
     responses={
         200: {"description": "The model answered."},
         502: error_response(
             502,
-            "The gateway rejected the request (bad key, unknown model alias, prompt too "
-            "long) or the model returned no usable answer (e.g. max_tokens used up).",
+            "Gateway rejected the request (bad key, unknown alias, prompt too long), or the "
+            "model gave no usable answer (e.g. `max_tokens` used up).",
             "The gateway rejected the request (AuthenticationError).",
         ),
         503: error_response(
             503,
-            "The model is unreachable, overloaded or rate-limited. Try later.",
+            "Model unreachable, overloaded or rate-limited; retry later.",
             "Model unavailable (ModelConnectionError). Try again later.",
         ),
     },

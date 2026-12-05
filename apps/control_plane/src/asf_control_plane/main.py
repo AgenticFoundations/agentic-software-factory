@@ -9,7 +9,11 @@ from fastapi_problem_details import ProblemResponse
 
 from asf_control_plane.dependencies import get_role_model_factory
 from asf_control_plane.routers import admin, agents, health, llm, projects
-from asf_control_plane.routers.responses import VALIDATION_ERROR, error_response
+from asf_control_plane.routers.responses import (
+    NOT_IMPLEMENTED_DETAIL,
+    VALIDATION_ERROR,
+    error_response,
+)
 
 pydantic_ai.BANNER_ENABLED = False
 
@@ -26,14 +30,16 @@ TAGS = [
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    # Load config at startup so a bad config fails immediately, not on the first request.
-    app.dependency_overrides.get(get_role_model_factory, get_role_model_factory)()
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    get_role_model_factory()  # fail at startup on bad config, not on the first request
     yield
 
 
-async def internal_error(_: Request, __: Exception) -> ProblemResponse:
-    """Unexpected failures get a generic problem, never the exception's text."""
+async def not_implemented(_request: Request, _exc: Exception) -> ProblemResponse:
+    return ProblemResponse(501, detail=NOT_IMPLEMENTED_DETAIL)
+
+
+async def internal_error(_request: Request, _exc: Exception) -> ProblemResponse:
     return ProblemResponse(500, detail="Internal error.")
 
 
@@ -54,10 +60,14 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
-    fastapi_problem_details.init_app(app)  # every error is RFC 9457 problem details
+    fastapi_problem_details.init_app(app)
+    app.add_exception_handler(NotImplementedError, not_implemented)
+    # Must follow init_app: replaces its catch-all, which returns the exception's text and can
+    # leak internals.
     app.add_exception_handler(Exception, internal_error)
+    # Must follow init_app: replaces the library's generic "Problem" description.
     app.router.responses["default"] = error_response(500, "Any other error.", "Internal error.")
-    app.include_router(health.router)  # unversioned, for health checks
+    app.include_router(health.router)
 
     api_v1 = APIRouter(prefix="/api/v1", responses={422: VALIDATION_ERROR})
     api_v1.include_router(llm.router)

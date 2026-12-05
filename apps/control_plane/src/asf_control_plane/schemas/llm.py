@@ -1,42 +1,46 @@
 from pydantic import BaseModel, Field
 
+from asf_control_plane.schemas.common import example
+
 
 class PingRequest(BaseModel):
-    """A single test message to send to a role's model."""
+    """A single test prompt for a role's model."""
+
+    model_config = example({"role": "default", "max_tokens": 1024})
 
     role: str = Field(
         default="default",
-        description="Role whose model should answer.",
-        examples=["default"],
+        description="Role whose model answers; unknown roles use `default`.",
     )
     prompt: str = Field(
         default="Reply with exactly one word: pong",
         max_length=4000,
-        description="Prompt sent to the model.",
-        examples=["Reply with exactly one word: pong"],
+        description="Text sent to the model.",
     )
     max_tokens: int = Field(
         default=1024,
         gt=0,
         le=32768,
-        description=(
-            "Maximum tokens the model may generate. Reasoning models spend tokens thinking, "
-            "so small values can use up the budget before any answer."
-        ),
-        examples=[1024],
+        description="Generation limit. Reasoning models spend tokens thinking, so small "
+        "values may leave none for the answer.",
     )
 
 
 class PingResponse(BaseModel):
-    """The model's answer and token usage."""
+    """The model's answer and the tokens it used."""
 
-    output: str = Field(description="The model's answer.", examples=["pong"])
-    model_alias: str = Field(description="Model alias used for the role.", examples=["local-coder"])
-    finish_reason: str | None = Field(
-        description="Why the model stopped. `length` means the answer was cut off.",
-        examples=["stop"],
+    model_config = example(
+        {
+            "output": "pong",
+            "model_alias": "local-coder",
+            "finish_reason": "stop",
+            "input_tokens": 17,
+            "output_tokens": 22,
+        }
     )
-    input_tokens: int = Field(description="Tokens sent to the model.", examples=[17])
-    output_tokens: int = Field(
-        description="Tokens generated, including any thinking.", examples=[22]
-    )
+
+    output: str = Field(description="The model's answer.")
+    model_alias: str = Field(description="Gateway alias of the model that answered.")
+    finish_reason: str | None = Field(description="`stop`: finished. `length`: cut off.")
+    input_tokens: int = Field(description="Tokens in the prompt.")
+    output_tokens: int = Field(description="Tokens generated, including any thinking.")

@@ -1,10 +1,8 @@
 """Every error reaches the caller as RFC 9457 problem details, never with internals."""
 
 import pytest
-from asf_control_plane.dependencies import get_role_model_factory
 from asf_control_plane.main import create_app
 from fastapi.testclient import TestClient
-from pydantic_ai.models.test import TestModel
 
 PROBLEM = "application/problem+json"
 
@@ -12,7 +10,6 @@ PROBLEM = "application/problem+json"
 @pytest.fixture
 def client() -> TestClient:
     app = create_app()
-    app.dependency_overrides[get_role_model_factory] = lambda: lambda _role: TestModel()
 
     @app.get("/boom")
     def boom() -> None:

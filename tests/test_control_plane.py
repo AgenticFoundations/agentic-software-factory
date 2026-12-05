@@ -1,27 +1,37 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
-from asf_control_plane import dependencies
 from asf_control_plane.dependencies import get_role_model_factory
 from asf_control_plane.main import create_app
 from fastapi.testclient import TestClient
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ThinkingPart
+from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.usage import RequestUsage
 
 ModelFn = Callable[[list[ModelMessage], AgentInfo], ModelResponse]
 PING = "/api/v1/ping-model"
+UPSTREAM_BODY = "secret-upstream-body"
 
 
 def client_with_fake_model(fn: ModelFn) -> TestClient:
+    def fake_model_for(role: str) -> Model:
+        return FunctionModel(fn, model_name=role)
+
     app = create_app()
-    app.dependency_overrides[get_role_model_factory] = lambda: (
-        lambda role: FunctionModel(fn, model_name=f"fake-{role}")
-    )
+    app.dependency_overrides[get_role_model_factory] = lambda: fake_model_for
     return TestClient(app)
+
+
+@pytest.fixture
+def fresh_factory() -> Iterator[None]:
+    get_role_model_factory.cache_clear()
+    yield
+    get_role_model_factory.cache_clear()
 
 
 def pong(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
@@ -30,7 +40,7 @@ def pong(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
 
 def http_error(status: int) -> ModelFn:
     def fn(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
-        raise ModelHTTPError(status_code=status, model_name="m", body="secret-upstream-body")
+        raise ModelHTTPError(status_code=status, model_name="m", body=UPSTREAM_BODY)
 
     return fn
 
@@ -58,7 +68,7 @@ def test_ping_forwards_role_max_tokens_and_usage() -> None:
     assert seen["max_tokens"] == 50
     assert body == {
         "output": "pong",
-        "model_alias": "fake-coder",
+        "model_alias": "coder",
         "finish_reason": "stop",
         "input_tokens": 11,
         "output_tokens": 7,
@@ -69,7 +79,7 @@ def test_ping_forwards_role_max_tokens_and_usage() -> None:
 def test_gateway_errors_map_to_status_without_leaking_body(upstream: int, expected: int) -> None:
     response = client_with_fake_model(http_error(upstream)).post(PING, json={})
     assert response.status_code == expected
-    assert "secret-upstream-body" not in response.text
+    assert UPSTREAM_BODY not in response.text
     assert isinstance(response.json()["detail"], str)
 
 
@@ -91,19 +101,14 @@ def test_max_tokens_used_up_by_thinking_is_502_with_hint() -> None:
     assert "max_tokens" in response.json()["detail"]
 
 
+@pytest.mark.usefixtures("fresh_factory")
 def test_real_wiring_builds_model_from_config(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "asf.yaml"
     path.write_text("role_models: {default: model-a, coder: model-b}\n")
     monkeypatch.setenv("ASF_CONFIG_PATH", str(path))
     monkeypatch.setenv("ASF_LLM_BASE_URL", "http://gateway.invalid/v1")
     monkeypatch.setenv("ASF_LLM_API_KEY", "test-key")
-    dependencies.get_config.cache_clear()
-    dependencies._model_for_role.cache_clear()
-    try:
-        model = get_role_model_factory()("coder")
-        assert isinstance(model, OpenAIChatModel) and model.model_name == "model-b"
-    finally:
-        dependencies.get_config.cache_clear()
-        dependencies._model_for_role.cache_clear()
+    model = get_role_model_factory()("coder")
+    assert isinstance(model, OpenAIChatModel) and model.model_name == "model-b"

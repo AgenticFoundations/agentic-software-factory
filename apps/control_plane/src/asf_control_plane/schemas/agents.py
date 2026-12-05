@@ -3,87 +3,90 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from asf_control_plane.schemas.common import Page
+from asf_control_plane.schemas.common import (
+    EXAMPLE_AGENT_ID,
+    EXAMPLE_PROJECT_ID,
+    EXAMPLE_SANDBOX_NAME,
+    Page,
+    example,
+)
 
 AgentStatus = Literal["idle", "working", "stopped"]
 
-AGENT_DEFINITION_EXAMPLE = {
-    "key": "coder",
-    "name": "Coder",
-    "description": "Writes and fixes code, and runs the tests.",
-    "system_prompt": "You are a careful software engineer…",
-    "tools": ["run_command", "read_file", "write_file", "list_files"],
-    "capabilities": ["chat"],
-}
-PROJECT_AGENT_EXAMPLE = {
-    "id": "5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f",
-    "project_id": "0b7d6c1e-4a52-4d8f-9a39-1f0c2e7b9d11",
-    "agent_key": "coder",
-    "name": "coder-1",
-    "sandbox_name": "sandbox-7xk2p",
-    "status": "idle",
-}
-
 
 class AgentDefinition(BaseModel):
-    """A kind of agent, defined in code: its prompt, tools and capabilities."""
+    """A kind of agent that projects can use."""
 
-    key: str = Field(description="Unique key.", examples=["coder"])
-    name: str = Field(description="Display name.", examples=["Coder"])
-    description: str = Field(
-        description="What the agent does.", examples=[AGENT_DEFINITION_EXAMPLE["description"]]
+    model_config = example(
+        {
+            "key": "coder",
+            "name": "Coder",
+            "description": "Writes and fixes code, and runs the tests.",
+            "system_prompt": "You are a careful software engineer…",
+            "tools": ["run_command", "read_file", "write_file", "list_files"],
+            "capabilities": ["chat"],
+        }
     )
-    system_prompt: str = Field(
-        description="Instructions the agent starts with.",
-        examples=[AGENT_DEFINITION_EXAMPLE["system_prompt"]],
-    )
-    tools: list[str] = Field(
-        description="Tools the agent can call.", examples=[AGENT_DEFINITION_EXAMPLE["tools"]]
-    )
+
+    key: str = Field(description="Stable identifier; used to add the agent to a project.")
+    name: str = Field(description="Human-readable name.")
+    description: str = Field(description="What the agent is for.")
+    system_prompt: str = Field(description="Instructions the agent starts every task with.")
+    tools: list[str] = Field(description="Tools the agent may call in its sandbox.")
     capabilities: list[str] = Field(
-        description="What users can do with it. `chat`: message it directly.",
-        examples=[["chat"]],
+        description="How users interact with it. `chat`: direct messages."
     )
 
 
 class AgentDefinitionList(Page):
-    """A page of agent definitions, by key."""
+    """A page of agent definitions, ordered by key."""
 
-    items: list[AgentDefinition] = Field(
-        description="The definitions.", examples=[[AGENT_DEFINITION_EXAMPLE]]
-    )
+    items: list[AgentDefinition] = Field(description="Agent definitions on this page.")
 
 
 class ProjectAgentCreate(BaseModel):
-    """Add an agent definition to a project."""
+    """An agent to add to a project."""
 
-    agent_key: str = Field(description="Agent definition key.", examples=["coder"])
+    model_config = example({"agent_key": "coder"})
+
+    agent_key: str = Field(description="Key of the agent definition to instantiate.")
     name: str | None = Field(
         default=None,
         min_length=1,
         max_length=60,
-        description="Name within the project. Default: `<agent_key>-<n>`.",
-        examples=["coder-1"],
+        description="Unique within the project; defaults to `<agent_key>-<n>`.",
     )
 
 
 class ProjectAgent(BaseModel):
-    """An agent working in a project (an instance of an agent definition)."""
+    """An instance of an agent definition in a project."""
 
-    id: UUID = Field(description="Project agent id.", examples=[PROJECT_AGENT_EXAMPLE["id"]])
-    project_id: UUID = Field(
-        description="Project id.", examples=[PROJECT_AGENT_EXAMPLE["project_id"]]
+    model_config = example(
+        {
+            "id": EXAMPLE_AGENT_ID,
+            "project_id": EXAMPLE_PROJECT_ID,
+            "agent_key": "coder",
+            "name": "coder-1",
+            "sandbox_name": EXAMPLE_SANDBOX_NAME,
+            "status": "idle",
+        }
     )
-    agent_key: str = Field(description="Agent definition key.", examples=["coder"])
-    name: str = Field(description="Name within the project.", examples=["coder-1"])
+
+    id: UUID = Field(description="Unique id, assigned by the server.")
+    project_id: UUID = Field(description="Id of the project the agent belongs to.")
+    agent_key: str = Field(description="Key of the agent definition it instantiates.")
+    name: str = Field(description="Name unique within the project.")
     sandbox_name: str | None = Field(
-        description="Sandbox it works in; null while the project is stopped.",
-        examples=["sandbox-7xk2p"],
+        description="Sandbox where it runs commands, possibly shared; `null` while the "
+        "project is stopped."
     )
-    status: AgentStatus = Field(description="What it is doing.", examples=["idle"])
+    status: AgentStatus = Field(
+        description="`idle`: waiting. `working`: running a task. `stopped`: halted with the "
+        "project."
+    )
 
 
 class ProjectAgentList(Page):
     """A page of a project's agents."""
 
-    items: list[ProjectAgent] = Field(description="The agents.", examples=[[PROJECT_AGENT_EXAMPLE]])
+    items: list[ProjectAgent] = Field(description="Agents on this page.")

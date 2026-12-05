@@ -2,95 +2,88 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field
 
-from asf_control_plane.schemas.common import Page
+from asf_control_plane.schemas.common import EXAMPLE_PROJECT_ID, EXAMPLE_TIME, Page, example
 
-SLUG_PATTERN = r"^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"  # also a valid namespace suffix
-Slug = Annotated[str, StringConstraints(pattern=SLUG_PATTERN)]
+Slug = Annotated[
+    str,
+    Field(
+        pattern=r"^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$",
+        description="Unique, URL-safe name: lowercase letters, digits and dashes, 1-40 "
+        "characters, starting and ending alphanumeric. Names the Kubernetes namespace "
+        "`asf-<slug>`. Immutable.",
+    ),
+]
+NAME = "Human-readable name, shown in the UI."
+DESCRIPTION = "What the project is for."
+MAX_SANDBOXES = "Maximum concurrent sandboxes; created on demand as agents are added."
+Name = Annotated[str, Field(min_length=1, max_length=100, description=NAME)]
+Description = Annotated[str, Field(max_length=2000, description=DESCRIPTION)]
+MaxSandboxes = Annotated[int, Field(ge=1, le=10, description=MAX_SANDBOXES)]
 ProjectStatus = Literal["active", "stopped", "deleted"]
-
-PROJECT_EXAMPLE = {
-    "id": "0b7d6c1e-4a52-4d8f-9a39-1f0c2e7b9d11",
-    "slug": "demo",
-    "name": "Demo",
-    "description": "A demo.",
-    "status": "active",
-    "max_sandboxes": 2,
-    "harness_version": "0.1.0",
-    "created_at": "2026-12-04T10:00:00Z",
-    "updated_at": "2026-12-04T10:00:00Z",
-}
 
 
 class ProjectCreate(BaseModel):
-    """A new project: its own namespace, runtime and sandbox pool."""
+    """A project to create."""
 
-    slug: Slug = Field(
-        description="Lowercase letters, digits, dashes (max 40). Unique; used in resource names.",
-        examples=["demo"],
+    model_config = example(
+        {"slug": "demo", "name": "Demo", "max_sandboxes": 2, "agents": ["coder"]}
     )
-    name: str = Field(min_length=1, max_length=100, description="Display name.", examples=["Demo"])
-    description: str = Field(
-        default="", max_length=2000, description="What the project is.", examples=["A demo."]
-    )
-    max_sandboxes: int = Field(
-        default=1,
-        ge=1,
-        le=10,
-        description="Most sandboxes the project may run at once.",
-        examples=[2],
-    )
+
+    slug: Slug
+    name: Name
+    description: Description = ""
+    max_sandboxes: MaxSandboxes = 1
     agents: list[str] = Field(
         default_factory=list,
-        description="Keys of agent definitions to add right away.",
-        examples=[["coder"]],
+        description="Agent definition keys to add on creation.",
     )
 
 
 class ProjectUpdate(BaseModel):
-    """Fields to change. Omitted or null fields stay as they are."""
+    """Changes to a project. Omitted or `null` fields are left unchanged."""
 
-    name: str | None = Field(
-        default=None, min_length=1, max_length=100, description="Display name.", examples=["Demo"]
-    )
-    description: str | None = Field(
-        default=None, max_length=2000, description="What the project is.", examples=["A demo."]
-    )
-    max_sandboxes: int | None = Field(
-        default=None,
-        ge=1,
-        le=10,
-        description="Most sandboxes the project may run at once.",
-        examples=[3],
-    )
+    model_config = example({"max_sandboxes": 3})
+
+    name: Name | None = Field(default=None, description=NAME)
+    description: Description | None = Field(default=None, description=DESCRIPTION)
+    max_sandboxes: MaxSandboxes | None = Field(default=None, description=MAX_SANDBOXES)
 
 
 class Project(BaseModel):
-    """A project."""
+    """A namespace with its own runtime, agents and sandboxes."""
 
-    id: UUID = Field(description="Project id.", examples=[PROJECT_EXAMPLE["id"]])
-    slug: str = Field(description="Unique slug.", examples=["demo"])
-    name: str = Field(description="Display name.", examples=["Demo"])
-    description: str = Field(description="What the project is.", examples=["A demo."])
+    model_config = example(
+        {
+            "id": EXAMPLE_PROJECT_ID,
+            "slug": "demo",
+            "name": "Demo",
+            "description": "",
+            "status": "active",
+            "max_sandboxes": 2,
+            "harness_version": "0.1.0",
+            "created_at": EXAMPLE_TIME,
+            "updated_at": EXAMPLE_TIME,
+        }
+    )
+
+    id: UUID = Field(description="Unique id, assigned by the server.")
+    slug: Slug
+    name: Name
+    description: Description
     status: ProjectStatus = Field(
-        description="`active`: agents can work. `stopped`: sandboxes removed, runtime up. "
-        "`deleted`: resources removed, config kept.",
-        examples=["active"],
+        description="`active`: agents can work. `stopped`: sandboxes removed, runtime up for "
+        "chat history. `deleted`: resources removed, config kept for restore. More values may "
+        "be added."
     )
-    max_sandboxes: int = Field(
-        description="Most sandboxes the project may run at once.", examples=[2]
-    )
-    harness_version: str = Field(
-        description="Harness version the runtime runs.", examples=["0.1.0"]
-    )
-    created_at: datetime = Field(
-        description="When it was created.", examples=["2026-12-04T10:00:00Z"]
-    )
-    updated_at: datetime = Field(description="Last change.", examples=["2026-12-04T10:00:00Z"])
+    max_sandboxes: MaxSandboxes
+    harness_version: str = Field(description="Agent harness version the runtime runs.")
+    created_at: datetime = Field(description="Creation time (UTC).")
+    updated_at: datetime = Field(description="Last change (UTC).")
 
 
 class ProjectList(Page):
     """A page of projects, newest first."""
 
-    items: list[Project] = Field(description="The projects.", examples=[[PROJECT_EXAMPLE]])
+    items: list[Project] = Field(description="Projects on this page.")
