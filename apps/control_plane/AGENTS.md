@@ -9,7 +9,7 @@ The single control plane: provisions projects (namespace, runtime, sandbox pool)
 - Unbuilt endpoints `raise NotImplementedError` (a 501 problem). When a router gets its first real endpoint, declare 501 on its remaining stubs instead of the router.
 
 ## Logging
-- `log = structlog.stdlib.get_logger(__name__)`, then `log.info("project_created", log_id="a3f9c1", project_id=...)`.
+- `log = structlog.stdlib.get_logger(__name__)`, then `log.info("project_created", log_id="<new token_hex(3)>")`.
 - `event` is a stable snake_case name. `log_id` is six random hex characters (`secrets.token_hex(3)`) identifying the statement: unique, never changed or reused. `tests/test_logging.py` enforces it.
-- Context goes in keys, never in the message. Never log secrets, prompts or request bodies.
+- Context goes in keys, never in the message. Never log secrets, prompts or request bodies; for upstream errors log fields (`error_type`, `status_code`), not the exception, whose body can echo the prompt.
 - `request_id`, path parameters (`project_id`, `agent_id`, ...), `service`, `level`, `logger` and `timestamp` (UTC) are added automatically. Output is JSON; `ASF_LOG_FORMAT=console` gives readable lines (`make dev` sets it).

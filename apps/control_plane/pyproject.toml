@@ -16,6 +16,7 @@ dependencies = [
     "pydantic-settings",
     "structlog",
     "asgi-correlation-id",
+    "starlette",
 ]
 
 [build-system]

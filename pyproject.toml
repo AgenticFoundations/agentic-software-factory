@@ -156,6 +156,13 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Only the app factory wires feature routers"
+type = "forbidden"
+source_modules = ["asf_control_plane.*"]
+forbidden_modules = ["asf_control_plane.*.router"]
+ignore_imports = ["asf_control_plane.main -> asf_control_plane.*.router"]
+
+[[tool.importlinter.contracts]]
 name = "The control plane never execs into sandboxes"
 type = "forbidden"
 source_modules = ["asf_control_plane"]

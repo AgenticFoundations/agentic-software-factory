@@ -1,10 +1,9 @@
-import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import fastapi_problem_details
 import structlog
-from asgi_correlation_id import CorrelationIdMiddleware
+from asgi_correlation_id import CorrelationIdMiddleware, correlation_id
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi_problem_details import ProblemResponse
@@ -14,7 +13,7 @@ from asf_control_plane.agents.router import router as agents_router
 from asf_control_plane.dependencies import get_engine, get_role_model_factory
 from asf_control_plane.health.router import router as health_router
 from asf_control_plane.llm.router import router as llm_router
-from asf_control_plane.logs import bind_path_params, configure_logging, log_request
+from asf_control_plane.logs import AccessLogMiddleware, bind_path_params, configure_logging
 from asf_control_plane.projects.router import router as projects_router
 from asf_control_plane.responses import (
     NOT_IMPLEMENTED_DETAIL,
@@ -50,7 +49,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 async def handle_not_implemented(request: Request, exc: Exception) -> ProblemResponse:
     # Logged: a library's NotImplementedError would otherwise become a silent 501.
     log.warning(
-        "not_implemented",
+        "endpoint_not_implemented",
         log_id="9ad72a",
         method=request.method,
         path=request.url.path,
@@ -60,11 +59,14 @@ async def handle_not_implemented(request: Request, exc: Exception) -> ProblemRes
 
 
 async def handle_internal_error(_request: Request, _exc: Exception) -> ProblemResponse:
-    return ProblemResponse(500, detail="Internal error.")
+    # Runs outside all middleware, so the request id header is added here.
+    return ProblemResponse(
+        500, detail="Internal error.", headers={"X-Request-ID": correlation_id.get() or ""}
+    )
 
 
 def create_app() -> FastAPI:
-    configure_logging(json_output=os.environ.get("ASF_LOG_FORMAT", "json") == "json")
+    configure_logging()
     app = FastAPI(
         title="ASF Control Plane",
         version="0.0.0",
@@ -84,7 +86,7 @@ def create_app() -> FastAPI:
     )
     # Last added runs first: the request id is set before the access line and host check.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
-    app.middleware("http")(log_request)
+    app.add_middleware(AccessLogMiddleware)
     app.add_middleware(CorrelationIdMiddleware)
     fastapi_problem_details.init_app(app)
     app.add_exception_handler(NotImplementedError, handle_not_implemented)

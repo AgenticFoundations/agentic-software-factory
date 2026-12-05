@@ -1,7 +1,7 @@
 ---
 name: deep-review
 description: Exhaustive, high-confidence review of an ASF PR, branch or diff. Fans out 3–5 parallel read-only reviewer agents across non-overlapping lanes (correctness, security and sandbox isolation, architecture boundaries, PR completeness, simplification and library-first, weak-model robustness, performance and cost, tests, API contract and docs, naming, house rules), each returning severity-ranked, file:line-cited findings, then synthesizes one deduped, prioritized action set. Use when the user asks to "review this PR thoroughly", "do a deep review", "make sure this is perfect", or invokes `/deep-review`. For a quick single-pass review, use `/code-review` instead.
-version: 1.2.0
+version: 1.3.0
 ---
 
 # Deep Review (ASF)
@@ -52,8 +52,9 @@ Machines already enforce a lot here: `make check` covers lint, format, types, de
    - Re-rank globally by severity and confidence. Resolve conflicts between lanes (for example "over-engineered" vs "required by the boundary rules") and state the resolution.
    - Group as **fix now** (blocker/high, or cheap and valuable), **decision needed** (trade-offs only the user can call), **defer** (with where it belongs: a later phase or a follow-up).
    - Report clean lanes too; they are a confidence signal.
+   - Check every recommended fix against the `AGENTS.md` Code rules before presenting it. Drop or rewrite any that would add a restating comment, docstring or description, or restate a standard.
 
-5. **Present and wait.** Give the action set and a recommendation. Do not edit until the user says so. When fixing, `make check` must pass before claiming done. Never commit or push without explicit permission.
+5. **Present and wait.** Give the action set and a recommendation. Do not edit until the user says so. When fixing, `make check` must pass before claiming done, and every comment, docstring and doc line the fixes added (`git diff` them) is re-checked against the Code rules. Never commit or push without explicit permission.
 
 ## Lane catalog
 
@@ -67,14 +68,14 @@ Machines already enforce a lot here: `make check` covers lint, format, types, de
 - **Tests:** are new behaviors covered, and would the tests fail if the feature broke? Do they use fakes (PydanticAI `FunctionModel`, dependency overrides) and need no network? What is the cheapest high-value test to add?
 - **API contract & docs:** the API follows HTTP and OpenAPI standards (RFC 9110, RFC 9457) plus our conventions in `docs/architecture/api.md` and `apps/control_plane/AGENTS.md`. Flag deviations, and check what the docs test can't see:
   - every status a handler can actually raise is in its `responses` and has a test; nothing documented that can't happen;
-  - descriptions are concise but semantically complete for readers who never see the code (meaning, format, constraints, ordering, null cases), never tautological;
+  - descriptions are concise but semantically complete for readers who never see the code (meaning, format, constraints, ordering, null cases), never tautological. Behaviour a cited standard or common convention already defines (HTTP semantics, problem details, `X-Request-ID`) is not restated; only our own choices are documented;
   - one example per model (via `model_config`), repeated fields shared as `Annotated` types so each description is written once;
   - unbuilt endpoints `raise NotImplementedError`; once a router has a real endpoint, 501 is declared on its remaining stubs, not the router.
   Also check `AGENTS.md`, README and docs for drift from what the code now does.
 - **Naming & clarity (always):** do names say what things are and do, match sibling code, and avoid stale or misleading meanings? Flag names that leak one component's internals into another, unexplained abbreviations, and vague names in non-trivial scope. A misleading name is a correctness hazard, not a nit.
 - **Naming improvement (opt-in):** propose renames instead of flagging. Output `current_name` → `suggested_name` — file:line — one-line rationale. Suggest only; never rename in place.
 - **House rules (always):** the root and folder `AGENTS.md` rules. Prefer maintained libraries over custom code. Install nothing outside the project. Stack choices (PydanticAI for agents, LangGraph for workflows, plain Python for the supervisor, SQLite per project runtime, Postgres for the control plane, SQLAlchemy + Alembic for its schema). PR template filled in. A violation is a real defect. Comment and docstring rules, which ruff can't judge:
-  - a comment or docstring exists only for a non-obvious business rule, an architectural constraint or invariant (incl. ordering dependencies), a concurrency or transaction guarantee, security-sensitive logic, a workaround for an external dependency, a non-obvious performance choice, or a magic value; flag any that restates names, types, signatures or what the code plainly does, and flag missing ones where a category applies;
+  - a comment or docstring exists only for a non-obvious business rule, an architectural constraint or invariant (incl. ordering dependencies), a concurrency or transaction guarantee, security-sensitive logic, a workaround for an external dependency, a non-obvious performance choice, or a magic value; flag any that restates names, types, signatures or what the code plainly does. Suggest a missing one only where a category applies and no test already guards the behaviour, and give its exact text, which must itself pass these rules;
   - comments, docstrings and API descriptions never reference other functions, endpoints or files;
   - no inline suppressions (`# noqa`, `# type: ignore`, allowlist pragmas): the code satisfies the rule instead (e.g. `model_validate({})` instead of `type: ignore`). The only exception is a temporary one with a TODO linking its ticket; flag any other, and any new ignore in the lint or dependency config added just to pass;
   - explanatory comments are accurate: verify claims about libraries, limits and behaviour against the source;
