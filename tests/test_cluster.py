@@ -1,7 +1,6 @@
 """`Cluster` (control plane) and `KubernetesExec` (runtime) against fake Kubernetes APIs."""
 
 from pathlib import Path
-from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -10,18 +9,20 @@ from asf_control_plane.cluster import Cluster, ClusterSettings, SandboxInfo
 from asf_control_plane.cluster import cluster as cluster_module
 from asf_control_plane.cluster.cluster import (
     ClusterError,
-    ProjectExists,
-    ProjectNotFound,
-    SandboxLimitReached,
-    SandboxNotFound,
-    SandboxNotReady,
+    ProjectExistsError,
+    ProjectNotFoundError,
+    SandboxLimitReachedError,
+    SandboxNotFoundError,
+    SandboxNotReadyError,
 )
 from asf_sandbox_client import SandboxError
 from asf_sandbox_client import kubernetes_exec as exec_module
 from kubernetes import client, utils
 
 
-def pod(name: str, phase: str = "Running", ready: bool = True, role: str = "sandbox") -> Any:
+def pod(
+    name: str, phase: str = "Running", ready: bool = True, role: str = "sandbox"
+) -> client.V1Pod:
     return client.V1Pod(
         metadata=client.V1ObjectMeta(name=name, labels={"asf/role": role}),
         status=client.V1PodStatus(
@@ -56,9 +57,8 @@ def make_cluster(ready_seconds: float = 5) -> Cluster:
 # --- Cluster ------------------------------------------------------------------------------
 
 
-def test_create_project_creates_every_object(
-    core: MagicMock, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.usefixtures("core")
+def test_create_project_creates_every_object(monkeypatch: pytest.MonkeyPatch) -> None:
     created: list[str] = []
     monkeypatch.setattr(utils, "create_from_dict", lambda _api, m: created.append(m["kind"]))
     make_cluster().create_project("demo", max_sandboxes=1)
@@ -73,11 +73,10 @@ def test_create_project_creates_every_object(
     ]
 
 
-@pytest.mark.parametrize(("status", "error"), [(409, ProjectExists), (500, ClusterError)])
-def test_create_project_failures(
-    core: MagicMock, monkeypatch: pytest.MonkeyPatch, status: int, error: type
-) -> None:
-    def fail(_api: Any, _manifest: Any) -> None:
+@pytest.mark.parametrize(("status", "error"), [(409, ProjectExistsError), (500, ClusterError)])
+@pytest.mark.usefixtures("core")
+def test_create_project_failures(monkeypatch: pytest.MonkeyPatch, status: int, error: type) -> None:
+    def fail(_api: object, _manifest: object) -> None:
         raise utils.FailToCreateError([api_error(status)])
 
     monkeypatch.setattr(utils, "create_from_dict", fail)
@@ -96,13 +95,13 @@ def test_create_sandbox_waits_until_running(core: MagicMock) -> None:
 
 def test_create_sandbox_errors(core: MagicMock) -> None:
     core.create_namespaced_pod.side_effect = api_error(403, "exceeded quota: project-quota")
-    with pytest.raises(SandboxLimitReached):
+    with pytest.raises(SandboxLimitReachedError):
         make_cluster().create_sandbox("demo")
 
     core.create_namespaced_pod.side_effect = None
     core.create_namespaced_pod.return_value = pod("sandbox-x1")
     core.read_namespaced_pod.return_value = pod("sandbox-x1", phase="Pending", ready=False)
-    with pytest.raises(SandboxNotReady):
+    with pytest.raises(SandboxNotReadyError):
         make_cluster(ready_seconds=0).create_sandbox("demo")
 
 
@@ -113,7 +112,7 @@ def test_unknown_project_is_not_found(core: MagicMock) -> None:
         lambda c: c.list_sandboxes("nope"),
         lambda c: c.delete_sandbox("nope", "sandbox-x1"),
     ):
-        with pytest.raises(ProjectNotFound):
+        with pytest.raises(ProjectNotFoundError):
             call(make_cluster())
 
 
@@ -131,7 +130,7 @@ def test_list_and_delete_sandboxes(core: MagicMock) -> None:
 
 def test_delete_sandbox_refuses_non_sandbox_pods(core: MagicMock) -> None:
     core.read_namespaced_pod.return_value = pod("runtime-0", role="runtime")
-    with pytest.raises(SandboxNotFound):
+    with pytest.raises(SandboxNotFoundError):
         make_cluster().delete_sandbox("demo", "runtime-0")
     core.delete_namespaced_pod.assert_not_called()
 
@@ -140,7 +139,7 @@ def test_delete_project_deletes_namespace(core: MagicMock) -> None:
     make_cluster().delete_project("demo")
     core.delete_namespace.assert_called_once_with("asf-demo")
     core.delete_namespace.side_effect = api_error(404)
-    with pytest.raises(ProjectNotFound):
+    with pytest.raises(ProjectNotFoundError):
         make_cluster().delete_project("demo")
 
 
@@ -159,6 +158,7 @@ class FakeWebSocket:
         return self._open
 
     def update(self, timeout: float) -> None:
+        self.waited = timeout
         self._open = False
 
     def read_stdout(self) -> str:
@@ -178,17 +178,17 @@ def runtime_api(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     return fake
 
 
-def test_exec_sends_one_line_and_returns_output(
-    runtime_api: MagicMock, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.usefixtures("runtime_api")
+def test_exec_sends_one_line_and_returns_output(monkeypatch: pytest.MonkeyPatch) -> None:
     ws = FakeWebSocket('{"result": {}}')
     monkeypatch.setattr(exec_module, "stream", lambda *_a, **_k: ws)
     assert exec_module.KubernetesExec("asf-demo", "sandbox-x1")('{"op":"list"}') == '{"result": {}}'
     assert ws.sent == ['{"op":"list"}\n']
 
 
-def test_exec_failures(runtime_api: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
-    def forbidden(*_a: Any, **_k: Any) -> None:
+@pytest.mark.usefixtures("runtime_api")
+def test_exec_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(*_a: object, **_k: object) -> None:
         raise client.ApiException(status=403, reason="Forbidden")
 
     monkeypatch.setattr(exec_module, "stream", forbidden)

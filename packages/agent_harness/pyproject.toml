@@ -8,6 +8,7 @@ dependencies = [
   "asf-tool-registry",
   "pydantic",
   "pydantic-ai-slim",
+  "python-dotenv",
 ]
 
 [project.scripts]

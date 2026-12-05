@@ -10,11 +10,18 @@ from asf_sandbox_runtime.tools.read_file import read_file
 from asf_sandbox_runtime.tools.run_command import run_command, truncate
 from asf_sandbox_runtime.tools.write_file import write_file
 from asf_sandbox_runtime.workspace import ActionError
-from asf_tool_registry import ListFilesRequest, ReadFileRequest, RunCommandRequest, WriteFileRequest
+from asf_tool_registry import (
+    ListFilesRequest,
+    ReadFileRequest,
+    RunCommandRequest,
+    RunCommandResult,
+    ToolRequest,
+    WriteFileRequest,
+)
 
 
-def run(root: Path, command: str, **kwargs: object):
-    return run_command(root, RunCommandRequest(command=command, **kwargs))  # type: ignore[arg-type]
+def run(root: Path, command: str, **fields: object) -> RunCommandResult:
+    return run_command(root, RunCommandRequest.model_validate({"command": command, **fields}))
 
 
 def test_run_returns_exit_code_and_output(tmp_path: Path) -> None:
@@ -102,7 +109,7 @@ def test_read_truncates_and_list_caps_entries(tmp_path: Path) -> None:
         (RunCommandRequest(command="ls", cwd="file.txt"), "not_a_directory"),
     ],
 )
-def test_actions_reject_bad_paths(tmp_path: Path, action, code: str) -> None:
+def test_actions_reject_bad_paths(tmp_path: Path, action: ToolRequest, code: str) -> None:
     (tmp_path / "folder").mkdir()
     (tmp_path / "file.txt").write_text("x")
     (tmp_path / "link").symlink_to("/etc")

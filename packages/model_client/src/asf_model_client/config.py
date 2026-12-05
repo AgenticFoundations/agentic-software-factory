@@ -1,9 +1,3 @@
-"""Model config.
-
-- Role -> model alias and call limits come from a YAML file (e.g. config/asf.yaml).
-- Gateway URL and key come only from the environment (ASF_LLM_*), never from YAML.
-"""
-
 from pathlib import Path
 
 import yaml
@@ -13,9 +7,20 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 YAML_KEYS = {"limits", "role_models"}
 
 
-class LLMGatewaySettings(BaseSettings):
-    """Where the LLM gateway is and how to authenticate. Read from ASF_LLM_* only."""
+class UnknownConfigKeysError(ValueError):
+    def __init__(self, path: str | Path, keys: set[str]) -> None:
+        super().__init__(
+            f"Unknown keys in {path}: {sorted(keys)}. "
+            "Gateway URL and key belong in the environment (ASF_LLM_*), not YAML."
+        )
 
+
+class MissingDefaultRoleError(ValueError):
+    def __init__(self) -> None:
+        super().__init__("role_models must include a 'default' entry")
+
+
+class LLMGatewaySettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ASF_LLM_", extra="ignore")
 
     base_url: str
@@ -23,11 +28,9 @@ class LLMGatewaySettings(BaseSettings):
 
 
 class CallLimits(BaseModel):
-    """Per-call limits for model requests."""
-
     model_config = ConfigDict(extra="forbid")
 
-    request_timeout_seconds: float = 120
+    request_timeout_seconds: float = 120  # local models can take minutes on long answers
     max_retries: int = 1  # local models: each retry re-runs the whole generation
 
 
@@ -40,27 +43,22 @@ class AppConfig(BaseModel):
     @classmethod
     def _require_default_role(cls, role_models: dict[str, str]) -> dict[str, str]:
         if "default" not in role_models:
-            raise ValueError("role_models must include a 'default' entry")
+            raise MissingDefaultRoleError
         return role_models
 
     def model_alias_for(self, role: str) -> str:
-        """Model alias for a role. Unknown roles use the default role's alias."""
         return self.role_models.get(role) or self.role_models["default"]
 
 
-def load_config(config_path: str | Path, env_file: str | Path | None = None) -> AppConfig:
-    """Load config. `env_file` is opt-in: the package never reads a .env implicitly."""
+def load_config(config_path: str | Path) -> AppConfig:
     raw = yaml.safe_load(Path(config_path).read_text()) or {}
     unknown = set(raw) - YAML_KEYS
     if unknown:
-        raise ValueError(
-            f"Unknown keys in {config_path}: {sorted(unknown)}. "
-            "Gateway URL and key belong in the environment (ASF_LLM_*), not YAML."
-        )
-    llm = LLMGatewaySettings(_env_file=env_file)  # type: ignore[call-arg]
+        raise UnknownConfigKeysError(config_path, unknown)
     return AppConfig.model_validate(
         {
-            "llm": llm,
+            # model_validate, not the constructor: type checkers accept env-supplied fields.
+            "llm": LLMGatewaySettings.model_validate({}),
             "limits": raw.get("limits") or {},
             "role_models": raw.get("role_models") or {},
         }

@@ -1,6 +1,7 @@
 """Agent, sandbox client and CLI output, with a fake model and a fake sandbox transport."""
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -25,7 +26,9 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 
-def fake_helper(replies: dict[str, dict[str, Any]], seen: list[dict[str, Any]]):
+def fake_helper(
+    replies: dict[str, dict[str, Any]], seen: list[dict[str, Any]]
+) -> Callable[[str], str]:
     """Transport that answers by request `op`, recording what was sent."""
 
     def transport(line: str) -> str:

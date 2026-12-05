@@ -12,6 +12,14 @@ dependencies = [
     "kubernetes",
     "urllib3",
     "fastapi-problem-details",
+    "python-dotenv",
+    "sqlalchemy",
+    "alembic",
+    "psycopg[binary]",
+    "pydantic-settings",
+    "structlog",
+    "asgi-correlation-id",
+    "starlette",
 ]
 
 [build-system]
@@ -25,4 +33,7 @@ packages = ["src/asf_control_plane"]
 asf-model-client = { workspace = true }
 
 [tool.deptry.per_rule_ignores]
-DEP002 = ["uvicorn"]  # used from the command line, not imported
+DEP002 = [
+    "uvicorn",  # used from the command line, not imported
+    "psycopg",  # database driver, loaded by SQLAlchemy from the URL
+]

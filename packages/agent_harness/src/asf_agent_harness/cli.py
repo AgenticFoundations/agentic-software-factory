@@ -6,19 +6,24 @@ and the sandbox via Kubernetes exec as the project's runtime service account.
 
 import argparse
 import os
+import sys
 from pathlib import Path
 
-import pydantic_ai
 from asf_model_client import build_model, load_config
 from asf_sandbox_client import SandboxClient, SandboxError
 from asf_sandbox_client.kubernetes_exec import KubernetesExec, find_sandbox
 from asf_tool_registry import WriteFileRequest
+from dotenv import dotenv_values
 from pydantic import BaseModel
 from pydantic_ai import UsageLimits
 
 from asf_agent_harness.agent import build_agent
 
 PREVIEW_CHARS = 300
+
+
+def say(text: str) -> None:
+    sys.stdout.write(text + "\n")
 
 
 def preview(text: str) -> str:
@@ -28,18 +33,18 @@ def preview(text: str) -> str:
 
 def print_step(name: str, request: BaseModel, outcome: BaseModel | SandboxError) -> None:
     arguments = request.model_dump(exclude={"op", "content"}, exclude_defaults=True)
-    print(f"\n→ {name} {arguments}")
+    say(f"\n→ {name} {arguments}")
     if isinstance(outcome, SandboxError):
-        print(f"  ✗ {outcome.code}: {outcome.message}")
+        say(f"  ✗ {outcome.code}: {outcome.message}")
         return
     data = outcome.model_dump()
     if "exit_code" in data:
-        print(f"  exit {data['exit_code']}{' (timed out)' if data['timed_out'] else ''}")
+        say(f"  exit {data['exit_code']}{' (timed out)' if data['timed_out'] else ''}")
         for stream in ("stdout", "stderr"):
             if data[stream].strip():
-                print("  " + preview(data[stream]).replace("\n", "\n  "))
+                say("  " + preview(data[stream]).replace("\n", "\n  "))
     else:
-        print("  " + preview(str(data)))
+        say("  " + preview(str(data)))
 
 
 def seed(sandbox: SandboxClient, folder: Path) -> None:
@@ -48,7 +53,7 @@ def seed(sandbox: SandboxClient, folder: Path) -> None:
         if path.is_file() and "__pycache__" not in path.parts:
             relative = path.relative_to(folder).as_posix()
             sandbox.execute(WriteFileRequest(path=relative, content=path.read_text()))
-            print(f"seeded {relative}")
+            say(f"seeded {relative}")
 
 
 def parse_args() -> argparse.Namespace:
@@ -65,8 +70,10 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    pydantic_ai.BANNER_ENABLED = False
-    config = load_config(os.environ.get("ASF_CONFIG_PATH", "config/asf.yaml"), env_file=".env")
+    for key, value in dotenv_values(".env").items():
+        if key.startswith("ASF_") and value is not None:
+            os.environ.setdefault(key, value)
+    config = load_config(os.environ.get("ASF_CONFIG_PATH", "config/asf.yaml"))
     namespace = f"asf-{args.project}"
     pod = args.sandbox or find_sandbox(namespace, context=args.context)
     sandbox = SandboxClient(KubernetesExec(namespace, pod, context=args.context))
@@ -74,13 +81,13 @@ def main() -> None:
         seed(sandbox, args.seed)
     agent = build_agent(build_model(config, args.role), sandbox, observe=print_step)
 
-    print(
+    say(
         f"Task: {args.task}\nModel: {config.model_alias_for(args.role)}\nSandbox: {namespace}/{pod}"
     )
     result = agent.run_sync(args.task, usage_limits=UsageLimits(request_limit=args.max_steps))
     usage = result.usage
-    print(f"\n=== Done ===\n{result.output}")
-    print(
+    say(f"\n=== Done ===\n{result.output}")
+    say(
         f"\n({usage.requests} model requests, {usage.input_tokens} in / "
         f"{usage.output_tokens} out tokens)"
     )

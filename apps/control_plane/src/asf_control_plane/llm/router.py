@@ -1,6 +1,6 @@
-import logging
 from typing import Annotated
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import (
@@ -8,6 +8,7 @@ from pydantic_ai.exceptions import (
     ModelConnectionError,
     ModelHTTPError,
     ModelRateLimitError,
+    ModelRequestTimeout,
     ModelServerError,
     ModelUnavailableError,
     OutputTokenLimitExceeded,
@@ -15,47 +16,42 @@ from pydantic_ai.exceptions import (
 )
 
 from asf_control_plane.dependencies import RoleModelFactory, get_role_model_factory
-from asf_control_plane.routers.responses import error_response
-from asf_control_plane.schemas.llm import PingRequest, PingResponse
+from asf_control_plane.llm.schemas import PingRequest, PingResponse
+from asf_control_plane.responses import error_response
 
-log = logging.getLogger(__name__)
+log = structlog.stdlib.get_logger(__name__)
 router = APIRouter(tags=["llm"])
 
+# Temporary failures -> 503 (retry later); others -> 502 (refused). Categories are pydantic-ai's:
+# an exhausted quota is a 429 but not temporary.
 TEMPORARY_ERRORS = (
     ModelConnectionError,
     ModelUnavailableError,
     ModelRateLimitError,
     ModelServerError,
+    ModelRequestTimeout,
 )
-
-
-def _is_temporary(exc: ModelAPIError) -> bool:
-    """Gateway down, overloaded or rate-limited: worth retrying later."""
-    if isinstance(exc, TEMPORARY_ERRORS):
-        return True
-    status = exc.status_code if isinstance(exc, ModelHTTPError) else None
-    return status is not None and (status >= 500 or status in (408, 429))
 
 
 @router.post(
     "/ping-model",
     summary="Send a test message to a model",
     description=(
-        "Sends one prompt to the model configured for `role` and returns its answer "
-        "and token usage. Use it to check that the model gateway is reachable."
+        "Sends one prompt to the model for `role` and returns its answer and token usage. "
+        "Checks that the gateway is reachable."
     ),
     responses={
         200: {"description": "The model answered."},
         502: error_response(
             502,
-            "The gateway rejected the request (bad key, unknown model alias, prompt too "
-            "long) or the model returned no usable answer (e.g. max_tokens used up).",
-            "The gateway rejected the request (AuthenticationError).",
+            "Gateway rejected the request (bad key, unknown alias, prompt too long), or the "
+            "model gave no usable answer (e.g. `max_tokens` used up).",
+            "The gateway rejected the request.",
         ),
         503: error_response(
             503,
-            "The model is unreachable, overloaded or rate-limited. Try later.",
-            "Model unavailable (ModelConnectionError). Try again later.",
+            "Model unreachable, overloaded or rate-limited; retry later.",
+            "Model unavailable. Try again later.",
         ),
     },
 )
@@ -71,14 +67,21 @@ async def ping_model(
             502, "The model used all max_tokens before answering. Raise max_tokens."
         ) from exc
     except UnexpectedModelBehavior as exc:
-        log.warning("Model returned no usable answer", exc_info=exc)
+        log.warning("model_answer_unusable", log_id="8b52d0", error_type=type(exc).__name__)
         raise HTTPException(502, "The model returned no usable answer.") from exc
     except ModelAPIError as exc:
-        log.warning("Model request failed", exc_info=exc)  # full upstream details stay in logs
-        kind = type(exc).__name__
-        if _is_temporary(exc):
-            raise HTTPException(503, f"Model unavailable ({kind}). Try again later.") from exc
-        raise HTTPException(502, f"The gateway rejected the request ({kind}).") from exc
+        # No exception: gateway error bodies can echo the prompt.
+        log.warning(
+            "model_request_failed",
+            log_id="6f0ec6",
+            error_type=type(exc).__name__,
+            model_name=exc.model_name,
+            status_code=exc.status_code if isinstance(exc, ModelHTTPError) else None,
+            provider_error_code=exc.provider_error_code,
+        )
+        if isinstance(exc, TEMPORARY_ERRORS):
+            raise HTTPException(503, "Model unavailable. Try again later.") from exc
+        raise HTTPException(502, "The gateway rejected the request.") from exc
     return PingResponse(
         output=result.output,
         model_alias=model.model_name,

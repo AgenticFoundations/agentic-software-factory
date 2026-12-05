@@ -35,14 +35,19 @@ def tool_schema(request_type: type[BaseModel]) -> dict[str, Any]:
     return schema
 
 
+class InvalidArgumentsError(ModelRetry):
+    def __init__(self, tool: str, error: ValidationError) -> None:
+        super().__init__(f"Invalid arguments for {tool}: {error}")
+
+
 def make_tool(
     name: str, request_type: type[BaseModel], sandbox: SandboxClient, observe: ToolObserver
 ) -> Tool:
-    def call(**arguments: Any) -> dict[str, Any]:
+    def call(**arguments: object) -> dict[str, Any]:
         try:
             request = request_type.model_validate(arguments)
         except ValidationError as exc:
-            raise ModelRetry(f"Invalid arguments for {name}: {exc}") from exc
+            raise InvalidArgumentsError(name, exc) from exc
         try:
             result = sandbox.execute(request)
         except SandboxError as exc:

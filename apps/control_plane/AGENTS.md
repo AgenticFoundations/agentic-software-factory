@@ -3,6 +3,13 @@
 The single control plane: provisions projects (namespace, runtime, sandbox pool) and forwards users to runtimes; model proxy; admin. Owns project config and resources, never project content. Never execs into sandboxes.
 
 ## API rules
-- All endpoints under `/api/v1` (except `/healthz`). Routes in `routers/`, models in `schemas/`.
+- All endpoints under `/api/v1` (except `/healthz` and `/readyz`).
 - Follow HTTP and OpenAPI conventions. `tests/test_openapi_docs.py` enforces ours on the generated spec; it can't see which statuses a handler raises, so test those directly.
 - Errors: raise `HTTPException`; it becomes RFC 9457 problem details. Never include upstream bodies or internals; log details server-side.
+- Unbuilt endpoints `raise NotImplementedError` (a 501 problem). When a router gets its first real endpoint, declare 501 on its remaining stubs instead of the router.
+
+## Logging
+- `log = structlog.stdlib.get_logger(__name__)`, then `log.info("project_created", log_id="<new token_hex(3)>")`.
+- `event` is a stable snake_case name. `log_id` is six random hex characters (`secrets.token_hex(3)`) identifying the statement: unique, never changed or reused. `tests/test_logging.py` enforces it.
+- Context goes in keys, never in the message. Never log secrets, prompts or request bodies; for upstream errors log fields (`error_type`, `status_code`), not the exception, whose body can echo the prompt.
+- `request_id`, path parameters (`project_id`, `agent_id`, ...), `service`, `level`, `logger` and `timestamp` (UTC) are added automatically. Output is JSON; `ASF_LOG_FORMAT=console` gives readable lines (`make dev` sets it).

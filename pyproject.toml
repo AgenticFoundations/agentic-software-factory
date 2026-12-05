@@ -14,7 +14,23 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest", "pytest-asyncio", "ruff", "pyright", "httpx", "types-PyYAML", "skylos", "deptry", "pytest-cov", "pylint", "import-linter", "pre-commit", "pip-audit", "detect-secrets"]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "ruff",
+    "pyright",
+    "httpx",
+    "types-PyYAML",
+    "skylos",
+    "deptry",
+    "pytest-cov",
+    "pylint",
+    "import-linter",
+    "pre-commit",
+    "pip-audit",
+    "detect-secrets",
+    "testcontainers[postgres]",
+]
 
 [tool.uv]
 package = false
@@ -44,7 +60,47 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "C90", "PLR09"]
+select = [
+    "E", "W",   # PEP 8 style
+    "F",        # pyflakes
+    "I",        # import order
+    "N",        # PEP 8 naming
+    "UP",       # modern syntax for the target Python
+    "B",        # likely bugs
+    "C90",      # complexity
+    "PLR09",    # size limits
+    "D",        # PEP 257 docstring format (Google style)
+    "ANN",      # type hints on every function
+    "ARG",      # unused arguments
+    "TID252",   # absolute imports only
+    "S",        # security (bandit)
+    "BLE",      # no blind except
+    "TRY",      # exception handling
+    "SIM",      # simplifications
+    "RET",      # return statements
+    "C4",       # comprehensions
+    "PERF",     # performance
+    "PTH",      # pathlib over os.path
+    "DTZ",      # timezone-aware datetimes
+    "ERA",      # commented-out code
+    "T20",      # no print
+    "G", "LOG", # logging
+    "TD",       # TODOs need an owner and a linked issue
+    "FIX",      # no FIXME / XXX / HACK
+    "RUF",      # ruff's own checks
+]
+ignore = [
+    "D100", "D101", "D102", "D103", "D104", "D105", "D106", "D107",  # docstrings only where they add something
+    "FIX002",  # allow TODOs; TD requires each to name an owner and link a ticket
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"**/test_*.py" = ["S101"]  # pytest uses assert
+"**/cluster/manifests.py" = ["S108"]  # /tmp is a path inside the pod (an emptyDir), not a host temp file
+"**/asf_sandbox_runtime/tools/run_command.py" = ["S603"]  # running the agent's command is the job; the sandbox is the isolation
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
@@ -101,6 +157,33 @@ source_modules = [
 ]
 forbidden_modules = ["kubernetes"]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Control plane shared code never imports features"
+type = "forbidden"
+source_modules = [
+  "asf_control_plane.common",
+  "asf_control_plane.db",
+  "asf_control_plane.dependencies",
+  "asf_control_plane.logs",
+  "asf_control_plane.params",
+  "asf_control_plane.responses",
+]
+forbidden_modules = [
+  "asf_control_plane.admin",
+  "asf_control_plane.agents",
+  "asf_control_plane.health",
+  "asf_control_plane.llm",
+  "asf_control_plane.projects",
+  "asf_control_plane.sandboxes",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only the app factory wires feature routers"
+type = "forbidden"
+source_modules = ["asf_control_plane.*"]
+forbidden_modules = ["asf_control_plane.*.router"]
+ignore_imports = ["asf_control_plane.main -> asf_control_plane.*.router"]
 
 [[tool.importlinter.contracts]]
 name = "The control plane never execs into sandboxes"

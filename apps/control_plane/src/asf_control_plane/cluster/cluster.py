@@ -3,10 +3,10 @@
 State lives in Kubernetes itself (namespaces, labels), so there is nothing to keep in sync.
 """
 
-import logging
 import time
 from dataclasses import dataclass
 
+import structlog
 from kubernetes import client, config, utils
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from urllib3.exceptions import HTTPError
@@ -18,7 +18,7 @@ from asf_control_plane.cluster.manifests import (
     sandbox_manifest,
 )
 
-log = logging.getLogger(__name__)
+log = structlog.stdlib.get_logger(__name__)
 SANDBOX_SELECTOR = ",".join(f"{key}={value}" for key, value in SANDBOX_ROLE.items())
 
 
@@ -39,27 +39,27 @@ class ClusterError(Exception):
     message = "The cluster rejected the request."
 
 
-class ProjectNotFound(ClusterError):
+class ProjectNotFoundError(ClusterError):
     status, message = 404, "Project not found."
 
 
-class ProjectExists(ClusterError):
+class ProjectExistsError(ClusterError):
     status, message = 409, "Project already exists (or is still being deleted)."
 
 
-class SandboxNotFound(ClusterError):
+class SandboxNotFoundError(ClusterError):
     status, message = 404, "Sandbox not found."
 
 
-class SandboxLimitReached(ClusterError):
+class SandboxLimitReachedError(ClusterError):
     status, message = 409, "The project already has its maximum number of sandboxes."
 
 
-class SandboxNotReady(ClusterError):
+class SandboxNotReadyError(ClusterError):
     status, message = 504, "The sandbox did not become ready in time."
 
 
-class ClusterUnavailable(ClusterError):
+class ClusterUnavailableError(ClusterError):
     status, message = 503, "The cluster is unreachable. Try again later."
 
 
@@ -71,14 +71,14 @@ class SandboxInfo:
 
 def _translate(exc: Exception, not_found: type[ClusterError]) -> ClusterError:
     """Map Kubernetes failures to our errors. Details are logged, never returned."""
-    log.warning("Kubernetes request failed", exc_info=exc)
+    log.warning("kubernetes_request_failed", log_id="5c1e7b", exc_info=exc)
     if isinstance(exc, HTTPError):
-        return ClusterUnavailable()
+        return ClusterUnavailableError()
     if isinstance(exc, client.ApiException):
         if exc.status == 404:
             return not_found()
         if exc.status == 403 and "exceeded quota" in str(exc.body):
-            return SandboxLimitReached()
+            return SandboxLimitReachedError()
     return ClusterError()
 
 
@@ -114,17 +114,17 @@ class Cluster:
                 utils.create_from_dict(self._api_client, manifest)
         except utils.FailToCreateError as exc:
             if any(error.status == 409 for error in exc.api_exceptions):
-                raise ProjectExists() from exc
-            raise _translate(exc.api_exceptions[0], ProjectNotFound) from exc
+                raise ProjectExistsError() from exc
+            raise _translate(exc.api_exceptions[0], ProjectNotFoundError) from exc
         except HTTPError as exc:
-            raise _translate(exc, ProjectNotFound) from exc
+            raise _translate(exc, ProjectNotFoundError) from exc
 
     def delete_project(self, project_id: str) -> None:
         """Deletes the namespace and everything in it, files included."""
         try:
             self._core.delete_namespace(namespace_name(project_id))
         except (client.ApiException, HTTPError) as exc:
-            raise _translate(exc, ProjectNotFound) from exc
+            raise _translate(exc, ProjectNotFoundError) from exc
 
     def create_sandbox(self, project_id: str) -> SandboxInfo:
         namespace = namespace_name(project_id)
@@ -134,7 +134,7 @@ class Cluster:
             # The client accepts plain dicts at runtime; its type hints only name V1Pod.
             pod = self._core.create_namespaced_pod(namespace, manifest)  # pyright: ignore[reportArgumentType]
         except (client.ApiException, HTTPError) as exc:
-            raise _translate(exc, ProjectNotFound) from exc
+            raise _translate(exc, ProjectNotFoundError) from exc
         return self._wait_until_running(namespace, _sandbox_info(pod).name)
 
     def list_sandboxes(self, project_id: str) -> list[SandboxInfo]:
@@ -143,7 +143,7 @@ class Cluster:
         try:
             pods = self._core.list_namespaced_pod(namespace, label_selector=SANDBOX_SELECTOR)
         except (client.ApiException, HTTPError) as exc:
-            raise _translate(exc, ProjectNotFound) from exc
+            raise _translate(exc, ProjectNotFoundError) from exc
         return sorted((_sandbox_info(pod) for pod in pods.items), key=lambda s: s.name)
 
     def delete_sandbox(self, project_id: str, name: str) -> None:
@@ -154,16 +154,16 @@ class Cluster:
             pod = self._core.read_namespaced_pod(name, namespace)
             labels = (pod.metadata or client.V1ObjectMeta()).labels or {}
             if labels.get("asf/role") != "sandbox":
-                raise SandboxNotFound()
+                raise SandboxNotFoundError()
             self._core.delete_namespaced_pod(name, namespace)
         except (client.ApiException, HTTPError) as exc:
-            raise _translate(exc, SandboxNotFound) from exc
+            raise _translate(exc, SandboxNotFoundError) from exc
 
     def _require_project(self, namespace: str) -> None:
         try:
             self._core.read_namespace(namespace)
         except (client.ApiException, HTTPError) as exc:
-            raise _translate(exc, ProjectNotFound) from exc
+            raise _translate(exc, ProjectNotFoundError) from exc
 
     def _wait_until_running(self, namespace: str, name: str) -> SandboxInfo:
         deadline = time.monotonic() + self._settings.sandbox_ready_seconds
@@ -171,8 +171,8 @@ class Cluster:
             try:
                 pod = self._core.read_namespaced_pod(name, namespace)
             except (client.ApiException, HTTPError) as exc:
-                raise _translate(exc, SandboxNotFound) from exc
+                raise _translate(exc, SandboxNotFoundError) from exc
             if _is_ready(pod):
                 return SandboxInfo(name, "Running")
             time.sleep(0.5)
-        raise SandboxNotReady()
+        raise SandboxNotReadyError()

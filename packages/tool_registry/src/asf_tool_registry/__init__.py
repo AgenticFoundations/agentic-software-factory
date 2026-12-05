@@ -27,21 +27,21 @@ TOOLS: dict[str, tuple[type[BaseModel], type[BaseModel]]] = {
     "write_file": (WriteFileRequest, WriteFileResult),
     "list_files": (ListFilesRequest, ListFilesResult),
 }
-RESULT_TYPES = {request: result for request, result in TOOLS.values()}
+RESULT_TYPES = dict(TOOLS.values())
 
 __all__ = [
     "RESULT_TYPES",
     "TOOLS",
-    "RunCommandResult",
-    "ReadFileResult",
     "FileEntry",
-    "ListFilesResult",
     "HelperError",
     "HelperErrorCode",
     "HelperReply",
     "ListFilesRequest",
+    "ListFilesResult",
     "ReadFileRequest",
+    "ReadFileResult",
     "RunCommandRequest",
+    "RunCommandResult",
     "ToolRequest",
     "WriteFileRequest",
     "WriteFileResult",

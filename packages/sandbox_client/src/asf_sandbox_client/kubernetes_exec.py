@@ -5,7 +5,7 @@ namespace even when the caller's kubeconfig is an admin's.
 """
 
 import time
-from typing import Any
+from typing import Protocol
 
 from kubernetes import client, config
 from kubernetes.stream import stream
@@ -47,6 +47,15 @@ def find_sandbox(
     return running[0]
 
 
+class ExecStream(Protocol):
+    def write_stdin(self, data: str) -> None: ...
+    def is_open(self) -> bool: ...
+    def update(self, timeout: float) -> None: ...
+    def read_stdout(self) -> str: ...
+    def read_stderr(self) -> str: ...
+    def close(self) -> None: ...
+
+
 class KubernetesExec:
     """Callable transport: `KubernetesExec(...)(json_line) -> helper output`."""
 
@@ -81,7 +90,7 @@ class KubernetesExec:
             raise SandboxError("exec_failed", f"{exc.status} {exc.reason}") from exc
         return self._exchange(ws, line)
 
-    def _exchange(self, ws: Any, line: str) -> str:
+    def _exchange(self, ws: ExecStream, line: str) -> str:
         stdout: list[str] = []
         stderr: list[str] = []
         deadline = time.monotonic() + self._deadline_seconds

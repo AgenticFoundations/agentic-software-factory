@@ -46,7 +46,7 @@ def run_command(root: Path, action: RunCommandRequest) -> RunCommandResult:
     started = time.monotonic()
     # New session: on timeout we kill the whole process group, not just bash.
     with subprocess.Popen(
-        ["bash", "-c", action.command],
+        ["/bin/bash", "-c", action.command],
         cwd=cwd,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
