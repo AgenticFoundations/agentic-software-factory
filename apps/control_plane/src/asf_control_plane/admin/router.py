@@ -2,11 +2,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, status
 
-from asf_control_plane.routers.params import PageParams, ProjectIdPath
-from asf_control_plane.routers.responses import NOT_IMPLEMENTED_RESPONSES, error_responses
-from asf_control_plane.schemas.common import EXAMPLE_SANDBOX_NAME
-from asf_control_plane.schemas.projects import ProjectList
-from asf_control_plane.schemas.sandboxes import SandboxList
+from asf_control_plane.common import EXAMPLE_SANDBOX_NAME
+from asf_control_plane.params import PageParams, ProjectIdPath
+from asf_control_plane.projects.schemas import ProjectList
+from asf_control_plane.responses import NOT_IMPLEMENTED_RESPONSES, error_responses
+from asf_control_plane.sandboxes.schemas import SandboxList
 
 router = APIRouter(prefix="/admin", tags=["admin"], responses=NOT_IMPLEMENTED_RESPONSES)
 

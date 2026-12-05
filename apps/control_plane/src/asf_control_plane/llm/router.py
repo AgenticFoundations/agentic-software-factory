@@ -1,11 +1,12 @@
-import logging
 from typing import Annotated
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import (
     ModelAPIError,
     ModelConnectionError,
+    ModelHTTPError,
     ModelRateLimitError,
     ModelRequestTimeout,
     ModelServerError,
@@ -15,10 +16,10 @@ from pydantic_ai.exceptions import (
 )
 
 from asf_control_plane.dependencies import RoleModelFactory, get_role_model_factory
-from asf_control_plane.routers.responses import error_response
-from asf_control_plane.schemas.llm import PingRequest, PingResponse
+from asf_control_plane.llm.schemas import PingRequest, PingResponse
+from asf_control_plane.responses import error_response
 
-log = logging.getLogger(__name__)
+log = structlog.stdlib.get_logger(__name__)
 router = APIRouter(tags=["llm"])
 
 # Temporary failures -> 503 (retry later); others -> 502 (refused). Categories are pydantic-ai's:
@@ -66,10 +67,18 @@ async def ping_model(
             502, "The model used all max_tokens before answering. Raise max_tokens."
         ) from exc
     except UnexpectedModelBehavior as exc:
-        log.warning("Model returned no usable answer", exc_info=exc)
+        log.warning("model_answer_unusable", log_id="8b52d0", error_type=type(exc).__name__)
         raise HTTPException(502, "The model returned no usable answer.") from exc
     except ModelAPIError as exc:
-        log.warning("Model request failed", exc_info=exc)  # upstream details stay in logs
+        # No exception: gateway error bodies can echo the prompt.
+        log.warning(
+            "model_request_failed",
+            log_id="6f0ec6",
+            error_type=type(exc).__name__,
+            model_name=exc.model_name,
+            status_code=exc.status_code if isinstance(exc, ModelHTTPError) else None,
+            provider_error_code=exc.provider_error_code,
+        )
         if isinstance(exc, TEMPORARY_ERRORS):
             raise HTTPException(503, "Model unavailable. Try again later.") from exc
         raise HTTPException(502, "The gateway rejected the request.") from exc

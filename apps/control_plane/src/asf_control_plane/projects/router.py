@@ -1,13 +1,13 @@
 from fastapi import APIRouter, status
 
-from asf_control_plane.routers.params import PageParams, ProjectIdPath
-from asf_control_plane.routers.responses import (
+from asf_control_plane.params import PageParams, ProjectIdPath
+from asf_control_plane.projects.schemas import Project, ProjectCreate, ProjectList, ProjectUpdate
+from asf_control_plane.responses import (
     NOT_IMPLEMENTED_RESPONSES,
     created_response,
     error_responses,
 )
-from asf_control_plane.schemas.projects import Project, ProjectCreate, ProjectList, ProjectUpdate
-from asf_control_plane.schemas.sandboxes import SandboxList
+from asf_control_plane.sandboxes.schemas import SandboxList
 
 router = APIRouter(prefix="/projects", tags=["projects"], responses=NOT_IMPLEMENTED_RESPONSES)
 

@@ -1,17 +1,17 @@
-import logging
 from typing import Annotated
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from asf_control_plane.dependencies import get_session
-from asf_control_plane.routers.responses import error_responses
-from asf_control_plane.schemas.health import HealthResponse
+from asf_control_plane.health.schemas import HealthResponse
+from asf_control_plane.responses import error_responses
 
 router = APIRouter(tags=["health"])
-log = logging.getLogger(__name__)
+log = structlog.stdlib.get_logger(__name__)
 
 DATABASE_CHECK_FAILED = "The database check failed."
 
@@ -42,6 +42,6 @@ def readyz(session: Annotated[Session, Depends(get_session)]) -> HealthResponse:
     try:
         session.execute(text("SELECT 1"))
     except SQLAlchemyError as exc:
-        log.warning("Database check failed", exc_info=exc)
+        log.warning("database_check_failed", log_id="216ea9", exc_info=exc)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, DATABASE_CHECK_FAILED) from exc
     return HealthResponse(status="ok")

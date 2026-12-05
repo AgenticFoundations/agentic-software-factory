@@ -1,21 +1,27 @@
-import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import fastapi_problem_details
-from fastapi import APIRouter, FastAPI, Request
+import structlog
+from asgi_correlation_id import CorrelationIdMiddleware, correlation_id
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi_problem_details import ProblemResponse
 
+from asf_control_plane.admin.router import router as admin_router
+from asf_control_plane.agents.router import router as agents_router
 from asf_control_plane.dependencies import get_engine, get_role_model_factory
-from asf_control_plane.routers import admin, agents, health, llm, projects
-from asf_control_plane.routers.responses import (
+from asf_control_plane.health.router import router as health_router
+from asf_control_plane.llm.router import router as llm_router
+from asf_control_plane.logs import AccessLogMiddleware, bind_path_params, configure_logging
+from asf_control_plane.projects.router import router as projects_router
+from asf_control_plane.responses import (
     NOT_IMPLEMENTED_DETAIL,
     VALIDATION_ERROR_RESPONSE,
     error_response,
 )
 
-log = logging.getLogger(__name__)
+log = structlog.stdlib.get_logger(__name__)
 
 # Only local hosts until auth exists; blocks DNS-rebinding attacks from web pages.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
@@ -42,15 +48,25 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 async def handle_not_implemented(request: Request, exc: Exception) -> ProblemResponse:
     # Logged: a library's NotImplementedError would otherwise become a silent 501.
-    log.warning("Not implemented: %s %s", request.method, request.url.path, exc_info=exc)
+    log.warning(
+        "endpoint_not_implemented",
+        log_id="9ad72a",
+        method=request.method,
+        path=request.url.path,
+        exc_info=exc,
+    )
     return ProblemResponse(501, detail=NOT_IMPLEMENTED_DETAIL)
 
 
 async def handle_internal_error(_request: Request, _exc: Exception) -> ProblemResponse:
-    return ProblemResponse(500, detail="Internal error.")
+    # Runs outside all middleware, so the request id header is added here.
+    return ProblemResponse(
+        500, detail="Internal error.", headers={"X-Request-ID": correlation_id.get() or ""}
+    )
 
 
 def create_app() -> FastAPI:
+    configure_logging()
     app = FastAPI(
         title="ASF Control Plane",
         version="0.0.0",
@@ -66,20 +82,24 @@ def create_app() -> FastAPI:
         servers=[{"url": "/", "description": "The host serving this document."}],
         openapi_tags=TAGS,
         lifespan=lifespan,
+        dependencies=[Depends(bind_path_params)],
     )
+    # Last added runs first: the request id is set before the access line and host check.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+    app.add_middleware(AccessLogMiddleware)
+    app.add_middleware(CorrelationIdMiddleware)
     fastapi_problem_details.init_app(app)
     app.add_exception_handler(NotImplementedError, handle_not_implemented)
     # After init_app: replaces its catch-all, which can leak exception text.
     app.add_exception_handler(Exception, handle_internal_error)
     # After init_app: replaces the library's generic "Problem" description.
     app.router.responses["default"] = error_response(500, "Any other error.", "Internal error.")
-    app.include_router(health.router)
+    app.include_router(health_router)
 
     api_v1 = APIRouter(prefix="/api/v1", responses={422: VALIDATION_ERROR_RESPONSE})
-    api_v1.include_router(llm.router)
-    api_v1.include_router(projects.router)
-    api_v1.include_router(agents.router)
-    api_v1.include_router(admin.router)
+    api_v1.include_router(llm_router)
+    api_v1.include_router(projects_router)
+    api_v1.include_router(agents_router)
+    api_v1.include_router(admin_router)
     app.include_router(api_v1)
     return app

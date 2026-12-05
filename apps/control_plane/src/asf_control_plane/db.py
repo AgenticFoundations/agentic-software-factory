@@ -16,4 +16,6 @@ class Base(DeclarativeBase):
 
 def create_db_engine(url: str) -> Engine:
     # Without connect_timeout, a silent database host holds a server thread for minutes.
-    return create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": 5})
+    return create_engine(
+        url, pool_pre_ping=True, connect_args={"connect_timeout": 5}, hide_parameters=True
+    )

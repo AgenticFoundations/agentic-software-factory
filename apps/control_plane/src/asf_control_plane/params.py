@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import Path, Query
 from pydantic import BaseModel, Field
 
-from asf_control_plane.schemas.common import EXAMPLE_PROJECT_ID
+from asf_control_plane.common import EXAMPLE_PROJECT_ID
 
 ProjectIdPath = Annotated[
     UUID,

@@ -39,7 +39,7 @@ build: ## Build Python packages (wheels)
 
 dev: dc-up ## Start dependencies, migrate, run the control plane with hot reload (http://127.0.0.1:8000/docs)
 	$(ALEMBIC) upgrade head
-	uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000
+	ASF_LOG_FORMAT=console uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000
 
 dc-up: ## Start dev dependencies (Postgres)
 	$(COMPOSE) up -d --wait
