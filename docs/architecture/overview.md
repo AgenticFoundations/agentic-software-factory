@@ -1,0 +1,99 @@
+# Architecture overview
+
+ASF runs AI coding agents in isolated environments. Users create **projects**; each project gets its own **runtime** (where the agents think) and a pool of **sandboxes** (where commands run). A single **control plane** provisions all of it and is the only entry point for users.
+
+## Components
+
+```mermaid
+flowchart LR
+    user([User / UI / CLI])
+    gateway[(LLM gateway)]
+    github[(GitHub)]
+
+    subgraph host["ASF host"]
+        cp["Control plane<br/>FastAPI"]
+        pg[("Postgres<br/>project config")]
+    end
+
+    subgraph cluster["Kubernetes cluster"]
+        subgraph ns["Namespace per project: asf-&lt;slug&gt;"]
+            rt["Runtime<br/>agent harness"]
+            sb1["Sandbox 1"]
+            sb2["Sandbox N"]
+            store[("Project store<br/>conversations, history")]
+            vol[("Workspace volume<br/>source code")]
+            sync["Git sync job"]
+        end
+    end
+
+    user -->|"/api/v1"| cp
+    cp --- pg
+    cp -->|"creates, stops, deletes"| ns
+    cp -->|"forwards /runtime/*"| rt
+    rt -->|"model calls only"| cp
+    cp -->|"model proxy"| gateway
+    rt -->|"exec tools"| sb1
+    rt -->|"exec tools"| sb2
+    rt --- store
+    sb1 --- vol
+    sb2 --- vol
+    sync --- vol
+    sync -->|"push, clone"| github
+```
+
+| Component | Role | Owns |
+|---|---|---|
+| **Control plane** | Single backend and front door. Provisions projects on Kubernetes, forwards users to runtimes, proxies model calls. | Project config, resources and their status, the model gateway key |
+| **Runtime** | One per project. Runs the agent harness: agents, their tools and memory. Serves the project's own API (chat). | The project's content: conversations, history, working data |
+| **Sandbox** | Where agents' commands run (tests, builds, file edits). Created on demand, up to `max_sandboxes` per project. | Nothing; it works on the project's workspace volume |
+| **Git sync job** | Short-lived job that pushes the workspace to GitHub (before delete) or clones it back (on restore). | The project's GitHub credential |
+| **Postgres** | Control plane database. | Project config only |
+| **LLM gateway** | OpenAI-compatible model endpoint (external). | |
+| **GitHub** | Where project source code lives. | Source code |
+
+## Boundaries
+
+- **The control plane never stores project content.** It owns config and resources; conversations and working data stay in the project. Model prompts pass through its proxy but are never stored.
+- **The control plane never execs into sandboxes or reads project files.** It creates and deletes resources only.
+- **The runtime reaches only its own project's sandboxes.** Its Kubernetes identity may exec only into its own sandbox pods.
+- **The runtime calls the control plane only for model access.** It authenticates as its project and cannot reach other projects or admin endpoints.
+- **Sandboxes have no network and no secrets,** not even a Kubernetes service-account token. Only the runtime talks to them.
+- **The git sync job treats the workspace as untrusted.** Sandboxes write to it, so the job runs git with hooks disabled and repository config ignored. It alone holds the GitHub credential and may reach only GitHub.
+- **Users reach runtimes only through the control plane.** Runtimes are never exposed directly.
+
+## Deployment: one namespace per project
+
+```mermaid
+flowchart TB
+    subgraph ns["Namespace asf-&lt;slug&gt;"]
+        direction TB
+        policy["Pod Security: restricted<br/>Network: deny all by default<br/>Quota: max_sandboxes"]
+        rt["Runtime pod<br/>service account: exec into sandboxes only"]
+        subgraph pool["Sandbox pool"]
+            sb1["Sandbox"]
+            sb2["Sandbox"]
+        end
+        vol[("Workspace volume")]
+        sync["Git sync job<br/>GitHub credential"]
+    end
+    rt -->|"exec"| pool
+    pool --- vol
+    sync --- vol
+```
+
+- **Pod Security `restricted`:** no root, no privileges, read-only root filesystem for sandboxes. Sandbox pods get no service-account token.
+- **Network:** everything is denied unless allowed. The runtime may reach only the control plane's model proxy and the Kubernetes API; the git sync job only GitHub; sandboxes nothing.
+- **Quota:** caps sandboxes at the project's `max_sandboxes`.
+- **Workspace volume:** outlives pods, so recreating a sandbox loses no work.
+
+Locally the cluster is [k3d](https://k3d.io/) (k3s in Docker).
+
+## Technology
+
+| Area | Choice |
+|---|---|
+| Language and API | Python, FastAPI, Pydantic |
+| Agents | PydanticAI |
+| Control plane database | Postgres (SQLAlchemy, Alembic) |
+| Project store | SQLite on the project's volume |
+| Orchestration | Kubernetes (k3d locally), official Python client |

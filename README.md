@@ -19,8 +19,10 @@ Autonomous, sandboxed, multi-agent software engineering. Early stage: control pl
 5. **Continuous Self-Improvement.** Specialized agents work in parallel to continuously evaluate and improve code quality and architecture, so smaller models can refine their decisions iteratively rather than needing optimal solutions on the first attempt.
 6. **Performance Benchmarking.** Evaluate ASF against established coding harnesses such as Codex and Claude Code, aiming for comparable or superior software quality and correctness at a lower overall development cost.
 
-## Boundaries
+## Architecture
 
-- **Control plane:** the only component with Docker access.
-- **Project runtime:** thinks and decides; never runs project commands.
+See [docs/](docs/README.md): components, domain model, API and flows, with diagrams.
+
+- **Control plane:** provisions projects on Kubernetes and forwards users to them. Never stores project content.
+- **Project runtime:** runs the agents and owns the project's conversations and data.
 - **Sandbox:** the only place project commands run; no network, no secrets.
