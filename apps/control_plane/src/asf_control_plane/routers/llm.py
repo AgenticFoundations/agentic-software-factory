@@ -6,8 +6,8 @@ from pydantic_ai import Agent
 from pydantic_ai.exceptions import (
     ModelAPIError,
     ModelConnectionError,
-    ModelHTTPError,
     ModelRateLimitError,
+    ModelRequestTimeout,
     ModelServerError,
     ModelUnavailableError,
     OutputTokenLimitExceeded,
@@ -21,41 +21,37 @@ from asf_control_plane.schemas.llm import PingRequest, PingResponse
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["llm"])
 
+# Temporary failures map to 503 so clients retry later; anything else means the gateway refused
+# the request (502), and retrying won't help. Categories as pydantic-ai assigns them from the
+# provider's status and error code (an exhausted quota is a 429 but not temporary).
 TEMPORARY_ERRORS = (
     ModelConnectionError,
     ModelUnavailableError,
     ModelRateLimitError,
     ModelServerError,
+    ModelRequestTimeout,
 )
-
-
-def _is_temporary(exc: ModelAPIError) -> bool:
-    """Gateway down, overloaded or rate-limited: worth retrying later."""
-    if isinstance(exc, TEMPORARY_ERRORS):
-        return True
-    status = exc.status_code if isinstance(exc, ModelHTTPError) else None
-    return status is not None and (status >= 500 or status in (408, 429))
 
 
 @router.post(
     "/ping-model",
     summary="Send a test message to a model",
     description=(
-        "Sends one prompt to the model configured for `role` and returns its answer "
-        "and token usage. Use it to check that the model gateway is reachable."
+        "Sends one prompt to the model for `role` and returns its answer and token usage. "
+        "Checks that the gateway is reachable."
     ),
     responses={
         200: {"description": "The model answered."},
         502: error_response(
             502,
-            "The gateway rejected the request (bad key, unknown model alias, prompt too "
-            "long) or the model returned no usable answer (e.g. max_tokens used up).",
-            "The gateway rejected the request (AuthenticationError).",
+            "Gateway rejected the request (bad key, unknown alias, prompt too long), or the "
+            "model gave no usable answer (e.g. `max_tokens` used up).",
+            "The gateway rejected the request.",
         ),
         503: error_response(
             503,
-            "The model is unreachable, overloaded or rate-limited. Try later.",
-            "Model unavailable (ModelConnectionError). Try again later.",
+            "Model unreachable, overloaded or rate-limited; retry later.",
+            "Model unavailable. Try again later.",
         ),
     },
 )
@@ -74,11 +70,10 @@ async def ping_model(
         log.warning("Model returned no usable answer", exc_info=exc)
         raise HTTPException(502, "The model returned no usable answer.") from exc
     except ModelAPIError as exc:
-        log.warning("Model request failed", exc_info=exc)  # full upstream details stay in logs
-        kind = type(exc).__name__
-        if _is_temporary(exc):
-            raise HTTPException(503, f"Model unavailable ({kind}). Try again later.") from exc
-        raise HTTPException(502, f"The gateway rejected the request ({kind}).") from exc
+        log.warning("Model request failed", exc_info=exc)  # upstream details stay in logs
+        if isinstance(exc, TEMPORARY_ERRORS):
+            raise HTTPException(503, "Model unavailable. Try again later.") from exc
+        raise HTTPException(502, "The gateway rejected the request.") from exc
     return PingResponse(
         output=result.output,
         model_alias=model.model_name,

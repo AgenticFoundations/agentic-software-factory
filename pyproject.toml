@@ -38,7 +38,46 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "C90", "PLR09"]
+select = [
+    "E", "W",   # PEP 8 style
+    "F",        # pyflakes
+    "I",        # import order
+    "N",        # PEP 8 naming
+    "UP",       # modern syntax for the target Python
+    "B",        # likely bugs
+    "C90",      # complexity
+    "PLR09",    # size limits
+    "D",        # PEP 257 docstring format (Google style)
+    "ANN",      # type hints on every function
+    "ARG",      # unused arguments
+    "TID252",   # absolute imports only
+    "S",        # security (bandit)
+    "BLE",      # no blind except
+    "TRY",      # exception handling
+    "SIM",      # simplifications
+    "RET",      # return statements
+    "C4",       # comprehensions
+    "PERF",     # performance
+    "PTH",      # pathlib over os.path
+    "DTZ",      # timezone-aware datetimes
+    "ERA",      # commented-out code
+    "T20",      # no print
+    "G", "LOG", # logging
+    "TD",       # TODOs need an owner and a linked issue
+    "FIX",      # no FIXME / XXX / HACK
+    "RUF",      # ruff's own checks
+]
+ignore = [
+    "D100", "D101", "D102", "D103", "D104", "D105", "D106", "D107",  # docstrings only where they add something
+    "FIX002",  # allow TODOs; TD requires each to name an owner and link a ticket
+    "TRY003",  # forces an exception class per message; Pydantic validators need plain ValueError
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "S101"]  # test names say what they check; pytest uses assert
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10

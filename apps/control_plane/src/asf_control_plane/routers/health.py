@@ -8,8 +8,8 @@ router = APIRouter(tags=["health"])
 @router.get(
     "/healthz",
     summary="Health check",
-    description="Returns `ok` if the control plane is running. Does not check the model.",
-    responses={200: {"description": "The service is running."}},
+    description="`ok` while the process runs. Does not check the model or the database.",
+    responses={200: {"description": "The control plane is running."}},
 )
 async def healthz() -> HealthResponse:
     return HealthResponse(status="ok")

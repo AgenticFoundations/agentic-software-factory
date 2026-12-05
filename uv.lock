@@ -126,6 +126,7 @@ dependencies = [
     { name = "fastapi-problem-details" },
     { name = "pydantic" },
     { name = "pydantic-ai-slim" },
+    { name = "python-dotenv" },
     { name = "uvicorn" },
 ]
 
@@ -136,6 +137,7 @@ requires-dist = [
     { name = "fastapi-problem-details" },
     { name = "pydantic" },
     { name = "pydantic-ai-slim" },
+    { name = "python-dotenv" },
     { name = "uvicorn" },
 ]
 

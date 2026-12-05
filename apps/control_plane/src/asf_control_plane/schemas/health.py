@@ -2,10 +2,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from asf_control_plane.schemas.common import example
+
 
 class HealthResponse(BaseModel):
-    """Liveness of the control plane process."""
+    """A passing health check. If the process is down, there is no response at all."""
 
-    status: Literal["ok"] = Field(
-        description="Always `ok` when the service is running.", examples=["ok"]
-    )
+    model_config = example({"status": "ok"})
+
+    status: Literal["ok"] = Field(description="Always `ok`.")

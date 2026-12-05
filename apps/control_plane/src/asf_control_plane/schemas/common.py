@@ -1,10 +1,19 @@
-from pydantic import BaseModel, Field
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+EXAMPLE_PROJECT_ID = "0b7d6c1e-4a52-4d8f-9a39-1f0c2e7b9d11"
+EXAMPLE_AGENT_ID = "5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f"
+EXAMPLE_SANDBOX_NAME = "sandbox-7xk2p"
+EXAMPLE_TIME = "2026-12-04T10:00:00Z"
+
+
+def example(value: dict[str, Any]) -> ConfigDict:
+    return ConfigDict(json_schema_extra={"examples": [value]})
 
 
 class Page(BaseModel):
-    """One page of a list."""
-
     next_cursor: str | None = Field(
-        description="Pass as `cursor` to get the next page. Null on the last page.",
-        examples=["eyJpZCI6IjBiN2Q2YzFlIn0"],
+        description="Opaque cursor for retrieving the next page. "
+        "Null if no further results are available."
     )

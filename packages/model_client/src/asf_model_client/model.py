@@ -1,4 +1,4 @@
-"""Build a PydanticAI model for a role.
+"""Where model-call reliability is handled.
 
 - HTTP retries and timeouts: the openai SDK, set through PydanticAI model settings.
 - Output and tool-call validation (and re-asking the model): PydanticAI's Agent.

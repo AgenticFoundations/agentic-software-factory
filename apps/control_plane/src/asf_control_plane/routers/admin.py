@@ -1,38 +1,39 @@
-"""Admin: everything provisioned, across projects. Resources only, never project content."""
-
 from typing import Annotated
 
 from fastapi import APIRouter, Path, status
 
 from asf_control_plane.routers.params import PageParams, ProjectIdPath
-from asf_control_plane.routers.responses import errors
-from asf_control_plane.routers.stubs import NOT_IMPLEMENTED, not_implemented
+from asf_control_plane.routers.responses import NOT_IMPLEMENTED_RESPONSES, error_responses
+from asf_control_plane.schemas.common import EXAMPLE_SANDBOX_NAME
 from asf_control_plane.schemas.projects import ProjectList
 from asf_control_plane.schemas.sandboxes import SandboxList
 
-router = APIRouter(prefix="/admin", tags=["admin"])
+router = APIRouter(prefix="/admin", tags=["admin"], responses=NOT_IMPLEMENTED_RESPONSES)
 
-SandboxNamePath = Annotated[str, Path(description="Sandbox pod name.", examples=["sandbox-7xk2p"])]
+SandboxNamePath = Annotated[
+    str,
+    Path(description="Sandbox name, as listed for the project.", examples=[EXAMPLE_SANDBOX_NAME]),
+]
 
 
 @router.get(
     "/projects",
     summary="List all projects",
-    description="Every project, including deleted ones.",
-    responses={200: {"description": "All projects."}, **NOT_IMPLEMENTED},
+    description="Every project, including deleted ones, newest first.",
+    responses={200: {"description": "A page of projects."}},
 )
 def list_all_projects(page: PageParams) -> ProjectList:
-    not_implemented()
+    raise NotImplementedError
 
 
 @router.get(
     "/sandboxes",
     summary="List all sandboxes",
-    description="Sandbox pods across all projects, live from Kubernetes.",
-    responses={200: {"description": "All sandboxes."}, **NOT_IMPLEMENTED},
+    description="Sandboxes across all projects, live from Kubernetes.",
+    responses={200: {"description": "A page of sandboxes."}},
 )
 def list_all_sandboxes(page: PageParams) -> SandboxList:
-    not_implemented()
+    raise NotImplementedError
 
 
 @router.delete(
@@ -40,14 +41,13 @@ def list_all_sandboxes(page: PageParams) -> SandboxList:
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Force-delete a sandbox",
     description=(
-        "Deletes a stuck sandbox pod. The project's files stay in its workspace volume; the "
+        "Deletes a stuck sandbox. The project's files stay in its workspace volume, and the "
         "sandbox is recreated if the project still needs it."
     ),
     responses={
         204: {"description": "Sandbox deleted."},
-        **errors({404: "Project or sandbox not found."}),
-        **NOT_IMPLEMENTED,
+        **error_responses({404: "Project or sandbox not found."}),
     },
 )
 def force_delete_sandbox(project_id: ProjectIdPath, sandbox_name: SandboxNamePath) -> None:
-    not_implemented()
+    raise NotImplementedError
