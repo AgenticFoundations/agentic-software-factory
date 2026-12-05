@@ -31,5 +31,5 @@ Two components, each with its shared packages bundled: control plane (`control-p
 - Code comments and docstrings only where the code can't speak for itself: non-obvious business rules; architectural constraints and invariants; concurrency and transaction guarantees; security-sensitive logic; workarounds for external dependencies; non-obvious performance choices; magic values. Nowhere else: never restate names, types or signatures.
 - API descriptions (OpenAPI) are for readers who never see the code: concise but semantically complete for every endpoint, parameter, schema and field (meaning, format, constraints, behaviour). Never tautological.
 - Comments, docstrings and API descriptions never reference other functions, endpoints or files: changing one place must never require editing another.
-- No suppressions (`# noqa`, `# type: ignore`, scanner allowlists): satisfy the rule in code. Only a temporary one, with a TODO linking its ticket.
+- No inline suppressions (`# noqa`, `# type: ignore`, allowlist pragmas): satisfy the rule in code. Only a temporary one, with a TODO linking its ticket.
 - `make check` must pass: lint, format, types, dead code, complexity, duplication, import boundaries, dependencies, tests (80% coverage).

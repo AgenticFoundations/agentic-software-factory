@@ -15,6 +15,5 @@ class Base(DeclarativeBase):
 
 
 def create_db_engine(url: str) -> Engine:
-    # pre_ping replaces connections dropped by a database restart or failover, instead of
-    # failing the next request on them.
-    return create_engine(url, pool_pre_ping=True)
+    # Without connect_timeout, a silent database host holds a server thread for minutes.
+    return create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": 5})

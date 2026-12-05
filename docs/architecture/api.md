@@ -70,7 +70,7 @@ Each runtime serves its own OpenAPI document, matching the project's harness ver
 ## Conventions
 
 - HTTP semantics per [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110); create returns `201` with `Location` and the created resource.
-- Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details; they never include internals.
+- Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details; they never include internals. A disallowed `Host` header is rejected earlier, with a plain-text `400`.
 - Everything under `/api/v1`, except `/healthz` and `/readyz`.
 - Lists use cursor pagination: `limit` and `cursor` in, `items` and `next_cursor` out (`null` on the last page).
-- Within `/api/v1`, changes are additive only, and enum values may be added.
+- Within `/api/v1`, changes are additive only, and enum values may be added; breaking changes go to a new version.

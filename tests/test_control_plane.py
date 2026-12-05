@@ -2,8 +2,10 @@ import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
+from asf_control_plane import main
 from asf_control_plane.dependencies import get_role_model_factory
 from asf_control_plane.main import create_app
 from fastapi.testclient import TestClient
@@ -13,6 +15,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.usage import RequestUsage
+from sqlalchemy import Engine
 
 ModelFn = Callable[[list[ModelMessage], AgentInfo], ModelResponse]
 PING = "/api/v1/ping-model"
@@ -161,3 +164,16 @@ def test_bad_config_fails_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ASF_CONFIG_PATH", "missing.yaml")
     with pytest.raises(FileNotFoundError), TestClient(create_app(), base_url=LOCAL):
         pass
+
+
+@pytest.mark.usefixtures("config_env")
+def test_startup_builds_the_engine_and_shutdown_disposes_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ASF_LLM_BASE_URL", "http://gateway.invalid/v1")
+    monkeypatch.setenv("ASF_LLM_API_KEY", "test-key")
+    engine = Mock(spec=Engine)
+    monkeypatch.setattr(main, "get_engine", lambda: engine)
+    with TestClient(create_app(), base_url=LOCAL):
+        engine.dispose.assert_not_called()
+    engine.dispose.assert_called_once()

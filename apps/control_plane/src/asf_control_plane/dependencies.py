@@ -16,8 +16,7 @@ RoleModelFactory = Callable[[str], Model]
 
 
 def load_asf_env(path: str) -> None:
-    # Only ASF_* keys, and the shell wins: other .env entries stay out of the process
-    # environment, which child processes would inherit.
+    # Only ASF_* keys, shell wins: other .env secrets must not reach child processes.
     for key, value in dotenv_values(path).items():
         if key.startswith("ASF_") and value is not None:
             os.environ.setdefault(key, value)

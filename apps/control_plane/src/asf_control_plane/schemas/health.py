@@ -6,7 +6,7 @@ from asf_control_plane.schemas.common import example
 
 
 class HealthResponse(BaseModel):
-    """A passing health check. If the process is down, there is no response at all."""
+    """A passing health or readiness check."""
 
     model_config = example({"status": "ok"})
 

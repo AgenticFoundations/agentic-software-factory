@@ -21,9 +21,8 @@ from asf_control_plane.schemas.llm import PingRequest, PingResponse
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["llm"])
 
-# Temporary failures map to 503 so clients retry later; anything else means the gateway refused
-# the request (502), and retrying won't help. Categories as pydantic-ai assigns them from the
-# provider's status and error code (an exhausted quota is a 429 but not temporary).
+# Temporary failures -> 503 (retry later); others -> 502 (refused). Categories are pydantic-ai's:
+# an exhausted quota is a 429 but not temporary.
 TEMPORARY_ERRORS = (
     ModelConnectionError,
     ModelUnavailableError,

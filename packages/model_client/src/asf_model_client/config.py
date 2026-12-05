@@ -1,9 +1,3 @@
-"""Where model settings come from.
-
-- Role -> model alias and call limits: a YAML file.
-- Gateway URL and key: only the environment (ASF_LLM_*), never YAML.
-"""
-
 from pathlib import Path
 
 import yaml
@@ -63,8 +57,7 @@ def load_config(config_path: str | Path) -> AppConfig:
         raise UnknownConfigKeysError(config_path, unknown)
     return AppConfig.model_validate(
         {
-            # model_validate, not the constructor: it still reads ASF_LLM_* from the environment,
-            # and type checkers accept it without the fields the environment provides.
+            # model_validate, not the constructor: type checkers accept env-supplied fields.
             "llm": LLMGatewaySettings.model_validate({}),
             "limits": raw.get("limits") or {},
             "role_models": raw.get("role_models") or {},

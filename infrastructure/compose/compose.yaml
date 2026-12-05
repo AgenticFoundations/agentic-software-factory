@@ -1,4 +1,5 @@
 # Disposable development database.
+name: asf
 services:
   postgres:
     image: pgvector/pgvector:pg17

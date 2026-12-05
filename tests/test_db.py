@@ -13,7 +13,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from testcontainers.community.postgres import PostgresContainer
 
 ALEMBIC_INI = "apps/control_plane/alembic.ini"
-UNREACHABLE = "postgresql+psycopg://asf:x@127.0.0.1:1/asf?connect_timeout=1"
+UNREACHABLE = "postgresql+psycopg://asf:x@127.0.0.1:1/asf"
 
 
 @pytest.fixture(scope="module")
@@ -24,7 +24,8 @@ def database_url() -> Iterator[str]:
 
 def client_for(url: str) -> TestClient:
     app = create_app()
-    app.dependency_overrides[get_engine] = lambda: create_db_engine(url)
+    engine = create_db_engine(url)
+    app.dependency_overrides[get_engine] = lambda: engine
     return TestClient(app, base_url="http://localhost")
 
 
@@ -47,7 +48,7 @@ def test_not_ready_when_the_database_is_down() -> None:
     response = client_for(UNREACHABLE).get("/readyz")
     assert response.status_code == 503
     assert response.headers["content-type"] == "application/problem+json"
-    assert response.json()["detail"] == "The database is unreachable."
+    assert response.json()["detail"] == "The database check failed."
 
 
 def test_not_ready_on_any_database_error() -> None:

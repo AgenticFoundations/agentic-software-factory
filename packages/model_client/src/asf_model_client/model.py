@@ -1,9 +1,3 @@
-"""Where model-call reliability is handled.
-
-- HTTP retries and timeouts: the openai SDK, set through PydanticAI model settings.
-- Output and tool-call validation (and re-asking the model): PydanticAI's Agent.
-"""
-
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings

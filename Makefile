@@ -1,6 +1,6 @@
 MEMBERS = apps/control_plane packages/model_client packages/sandbox_client packages/evaluation services/sandbox_runtime
 SKYLOS_RULES = SKY-U001,SKY-U002,SKY-U003,SKY-U004,SKY-Q302,SKY-Q306
-# Approved vulnerabilities: add `--ignore-vuln <ID>` here with a comment saying why.
+# Approved vulnerabilities: add `--ignore-vuln <ID>` here, each with a TODO linking its ticket.
 AUDIT_IGNORE =
 ALEMBIC = uv run alembic -c apps/control_plane/alembic.ini
 COMPOSE = docker compose -f infrastructure/compose/compose.yaml --env-file .env
@@ -47,7 +47,8 @@ dc-up: ## Start dev dependencies (Postgres)
 dc-down: ## Stop dev dependencies, keeping their data
 	$(COMPOSE) down
 
-db-revision: ## Create a migration from model changes: make db-revision MSG="add projects"
+db-revision: dc-up ## Create a migration from model changes: make db-revision MSG="add projects"
+	$(ALEMBIC) upgrade head
 	$(ALEMBIC) revision --autogenerate -m "$(MSG)"
 
 db-reset: ## Wipe the dev database; the next make dev recreates it
