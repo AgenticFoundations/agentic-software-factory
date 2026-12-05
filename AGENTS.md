@@ -3,16 +3,19 @@
 Autonomous, sandboxed, multi-agent software engineering.
 
 ## Boundaries
-Kubernetes (k3d locally), one namespace per project: runtime pod + sandbox pods.
-- Control plane: creates namespaces, runtimes and sandboxes; model proxy; approvals. Never execs into sandboxes or reads project code.
-- Project runtime: thinks and decides; reaches only its own namespace's sandboxes (RBAC-scoped exec); never runs project commands itself.
-- Sandbox: the only place project commands run; no network (deny-all policy, verified at startup), no secrets.
+Kubernetes, one namespace per project (runtime + sandbox pool). Details: `docs/architecture/overview.md`.
+- Control plane: provisions projects and forwards users to runtimes. Owns config and resources; never stores project content, never execs into sandboxes.
+- Project runtime: runs the agents; owns the project's conversations and data; reaches only its own sandboxes.
+- Sandbox: the only place project commands run; no network, no secrets.
 
 ## Stack
-Python 3.12+, uv, FastAPI, Pydantic, pytest, Ruff, Pyright. Kubernetes via k3d, kubectl and a maintained Python Kubernetes client (no Helm). Postgres for control plane, SQLite per project runtime. Agents: PydanticAI. Workflows: LangGraph. Supervisor: plain Python.
+Python 3.12+, uv, FastAPI, Pydantic, pytest, Ruff, Pyright. Kubernetes (k3d locally). Postgres for control plane, SQLite per project runtime. Agents: PydanticAI. Workflows: LangGraph. Supervisor: plain Python.
 Frontend (later): Vite, React, TypeScript, React Spectrum with its supported icons only.
 
 Keep this file minimal. Add only what is needed.
+
+## Docs
+Architecture lives in `docs/` with Mermaid diagrams (components, classes, sequences, endpoints). Show the big picture of how the system is designed; leave out decision history, bug notes and small reasoning. Update the docs when the architecture changes.
 
 ## Git
 Never commit or push unless the user explicitly says so.
@@ -25,4 +28,5 @@ Two components, each with its shared packages bundled: control plane (`control-p
 ## Code rules
 - Prefer well-maintained standard libraries over custom code. Write our own only for the core problem (the harness itself).
 - KISS and YAGNI first. Apply SOLID and DRY where they reduce complexity, not add it.
+- Comments, docstrings and API descriptions describe only the code they belong to. Never reference other functions, endpoints or files in them: changing one place must never require editing another.
 - `make check` must pass: lint, format, types, dead code, complexity, duplication, import boundaries, dependencies, tests (80% coverage).

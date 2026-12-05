@@ -6,7 +6,7 @@ class PingRequest(BaseModel):
 
     role: str = Field(
         default="default",
-        description="Role whose model should answer. Unknown roles fall back to `default`.",
+        description="Role whose model should answer.",
         examples=["default"],
     )
     prompt: str = Field(
@@ -21,7 +21,7 @@ class PingRequest(BaseModel):
         le=32768,
         description=(
             "Maximum tokens the model may generate. Reasoning models spend tokens thinking, "
-            "so small values can use up the budget before any answer (returns 502)."
+            "so small values can use up the budget before any answer."
         ),
         examples=[1024],
     )

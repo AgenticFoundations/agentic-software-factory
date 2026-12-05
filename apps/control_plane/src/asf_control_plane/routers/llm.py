@@ -15,7 +15,7 @@ from pydantic_ai.exceptions import (
 )
 
 from asf_control_plane.dependencies import RoleModelFactory, get_role_model_factory
-from asf_control_plane.schemas.common import ErrorResponse
+from asf_control_plane.routers.responses import error_response
 from asf_control_plane.schemas.llm import PingRequest, PingResponse
 
 log = logging.getLogger(__name__)
@@ -46,17 +46,17 @@ def _is_temporary(exc: ModelAPIError) -> bool:
     ),
     responses={
         200: {"description": "The model answered."},
-        502: {
-            "model": ErrorResponse,
-            "description": (
-                "The gateway rejected the request (bad key, unknown model alias, prompt too "
-                "long) or the model returned no usable answer (e.g. max_tokens used up)."
-            ),
-        },
-        503: {
-            "model": ErrorResponse,
-            "description": "The model is unreachable, overloaded or rate-limited. Try later.",
-        },
+        502: error_response(
+            502,
+            "The gateway rejected the request (bad key, unknown model alias, prompt too "
+            "long) or the model returned no usable answer (e.g. max_tokens used up).",
+            "The gateway rejected the request (AuthenticationError).",
+        ),
+        503: error_response(
+            503,
+            "The model is unreachable, overloaded or rate-limited. Try later.",
+            "Model unavailable (ModelConnectionError). Try again later.",
+        ),
     },
 )
 async def ping_model(

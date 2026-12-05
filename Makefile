@@ -5,11 +5,10 @@ AUDIT_IGNORE =
 SANDBOX_IMAGE = asf-sandbox:dev
 CLUSTER = asf
 PROJECT = demo
-API = http://127.0.0.1:8000/api/v1
 COMPOSE = docker compose -f infrastructure/compose/compose.yaml --env-file .env
 
 .DEFAULT_GOAL := help
-.PHONY: dev secrets audit scan dup imports deps help install fix format lint typecheck test check build clean dc-up dc-down dc-logs dc-ps dc-build sandbox-image cluster-up cluster-down project-up project-down agent
+.PHONY: dev secrets audit scan dup imports deps help install fix format lint typecheck test check build clean dc-up dc-down dc-logs dc-ps dc-build sandbox-image cluster-up cluster-down agent
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -99,13 +98,6 @@ cluster-up: ## Start the local Kubernetes cluster (k3d; doesn't switch your kube
 
 cluster-down: ## Delete the local Kubernetes cluster
 	k3d cluster delete $(CLUSTER)
-
-project-up: ## Create a project + sandbox via the control plane (needs `make dev`): make project-up PROJECT=demo
-	curl -fsS -X POST $(API)/projects -H 'content-type: application/json' -d '{"project_id": "$(PROJECT)"}'; echo
-	curl -fsS -X POST $(API)/projects/$(PROJECT)/sandboxes; echo
-
-project-down: ## Delete a project and its files via the control plane: make project-down PROJECT=demo
-	curl -fsS -X DELETE $(API)/projects/$(PROJECT)
 
 agent: ## Run the agent: make agent TASK="make the tests pass" [SEED=benchmarks/tasks/fix-calculator]
 	uv run asf-agent --project $(PROJECT) $(if $(SEED),--seed $(SEED)) "$(TASK)"

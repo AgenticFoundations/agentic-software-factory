@@ -326,6 +326,7 @@ source = { editable = "apps/control_plane" }
 dependencies = [
     { name = "asf-model-client" },
     { name = "fastapi" },
+    { name = "fastapi-problem-details" },
     { name = "kubernetes" },
     { name = "pydantic" },
     { name = "pydantic-ai-slim" },
@@ -338,6 +339,7 @@ dependencies = [
 requires-dist = [
     { name = "asf-model-client", editable = "packages/model_client" },
     { name = "fastapi" },
+    { name = "fastapi-problem-details" },
     { name = "kubernetes" },
     { name = "pydantic" },
     { name = "pydantic-ai-slim" },
@@ -1035,6 +1037,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/27/f9/e7820ef181026fea100bde02d811445bf8e883362d7092b6928767147056/fastapi-0.165.0.tar.gz", hash = "sha256:dd94d4128319c1e1d50535ab023ab698f850a4d2822f0e181747b46f4ff3c0ab", size = 557984, upload-time = "2026-11-18T19:15:37.076Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c4/c1/3b74c030262a1b38b1fee180f80b4007bbc11c9ac12028cb18c7bcecaec9/fastapi-0.165.0-py3-none-any.whl", hash = "sha256:896f48462042bb4f162147eb8fac7e858753dc1f486765709baf105d70e4fc5b", size = 159475, upload-time = "2026-11-18T19:15:35.345Z" },
+]
+
+[[package]]
+name = "fastapi-problem-details"
+version = "0.1.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "fastapi" },
+    { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d9/35/d02c5905f14ab74afb6de779cfcd9cb028c89042342421a509195dfbc77d/fastapi_problem_details-0.1.5.tar.gz", hash = "sha256:7aa0185580c4428db2ab820e7d3364cec47b4866701e30e9a03cc69dcf69255f", size = 18956, upload-time = "2026-08-06T07:37:40.983Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0b/e1/07b13810bec34e829cefacb7e6ad84d91605680da13200e70038aefcc575/fastapi_problem_details-0.1.5-py3-none-any.whl", hash = "sha256:06b1d4bef6f1b94aa20f34ad3621d5003106cf22886df884281766c8d5ca5d32", size = 12334, upload-time = "2026-08-06T07:37:40.185Z" },
 ]
 
 [[package]]

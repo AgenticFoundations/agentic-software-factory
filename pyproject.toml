@@ -99,8 +99,14 @@ source_modules = [
   "asf_tool_registry",
   "asf_agent_harness",
 ]
-forbidden_modules = ["docker", "kubernetes"]
+forbidden_modules = ["kubernetes"]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "The control plane never execs into sandboxes"
+type = "forbidden"
+source_modules = ["asf_control_plane"]
+forbidden_modules = ["asf_sandbox_client"]
 
 [[tool.importlinter.contracts]]
 name = "Sandbox runtime has no access to models or other components"

@@ -1,3 +1,3 @@
 # sandbox_client
 
-How a runtime acts in its own sandboxes: Kubernetes exec of the sandbox helper, limited by RBAC to the runtime's namespace. Never creates or deletes pods.
+How a runtime runs tools in its own project's sandboxes (Kubernetes exec, limited to its namespace).
