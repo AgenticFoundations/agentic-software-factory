@@ -1,10 +1,10 @@
 from pydantic import BaseModel, Field
 
 
-class ErrorResponse(BaseModel):
-    """Error body for failures the API handles itself (not request validation)."""
+class Page(BaseModel):
+    """One page of a list. Subclasses add `items`."""
 
-    detail: str = Field(
-        description="What went wrong, without upstream internals.",
-        examples=["Model unavailable (ModelConnectionError). Try again later."],
+    next_cursor: str | None = Field(
+        description="Pass as `cursor` to get the next page. Null on the last page.",
+        examples=["eyJpZCI6IjBiN2Q2YzFlIn0"],
     )
