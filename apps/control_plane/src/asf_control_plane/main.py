@@ -21,6 +21,7 @@ from asf_control_plane.responses import (
     VALIDATION_ERROR_RESPONSE,
     error_response,
 )
+from asf_control_plane.web import web_app
 
 log = structlog.stdlib.get_logger(__name__)
 
@@ -110,4 +111,7 @@ def create_app() -> FastAPI:
     api_v1.include_router(agents_router)
     api_v1.include_router(admin_router)
     app.include_router(api_v1)
+    # Mounted last: every route above matches before the web UI's catch-all.
+    if web := web_app():
+        app.mount("/", web)
     return app
