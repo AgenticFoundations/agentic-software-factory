@@ -21,6 +21,7 @@ from asf_control_plane.responses import (
     VALIDATION_ERROR_RESPONSE,
     error_response,
 )
+from asf_control_plane.web import web_ui
 
 log = structlog.stdlib.get_logger(__name__)
 
@@ -110,4 +111,7 @@ def create_app() -> FastAPI:
     api_v1.include_router(agents_router)
     api_v1.include_router(admin_router)
     app.include_router(api_v1)
+    # Not a mount: the router still answers 405s and trailing-slash redirects first.
+    if serve_web_ui := web_ui():
+        app.add_exception_handler(404, serve_web_ui)
     return app

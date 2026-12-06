@@ -13,6 +13,7 @@ help: ## Show this help
 
 install: ## Install dependencies
 	uv sync
+	pnpm --dir apps/web install
 
 fix: ## Auto-fix lint issues and format
 	uv run ruff check --fix .
@@ -27,7 +28,7 @@ check: ## Run everything CI runs: lint, format, types, secrets, dead code, dupli
 	uv run pyright
 	uv run skylos secrets-history . --strict
 	git ls-files -z ':!.secrets.baseline' ':!uv.lock' | xargs -0 uv run detect-secrets-hook --baseline .secrets.baseline
-	uv run skylos apps packages services --quality --select $(SKYLOS_RULES) --format concise --no-upload
+	uv run skylos apps packages services --exclude apps/web --quality --select $(SKYLOS_RULES) --format concise --no-upload
 	uv run pylint apps packages services
 	uv run lint-imports
 	@for d in $(MEMBERS); do echo "deptry $$d"; (cd $$d && uv run deptry src $$(test -d migrations && echo migrations)) || exit 1; done
@@ -37,9 +38,11 @@ check: ## Run everything CI runs: lint, format, types, secrets, dead code, dupli
 build: ## Build Python packages (wheels)
 	uv build --all-packages --out-dir dist
 
-dev: dc-up ## Start dependencies, migrate, run the control plane with hot reload (http://127.0.0.1:8000/docs)
+dev: dc-up ## Start dependencies, migrate, run the API and web UI with hot reload (UI http://127.0.0.1:5173, API docs :8000/docs)
 	$(ALEMBIC) upgrade head
-	ASF_LOG_FORMAT=console uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000
+	ASF_LOG_FORMAT=console uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000 & \
+	pnpm --dir apps/web dev --host 127.0.0.1 --port 5173 --strictPort & \
+	trap 'kill 0' INT TERM; wait
 
 dc-up: ## Start dev dependencies (Postgres)
 	$(COMPOSE) up -d --wait

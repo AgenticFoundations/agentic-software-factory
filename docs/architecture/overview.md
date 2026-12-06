@@ -11,7 +11,7 @@ flowchart LR
     github[(GitHub)]
 
     subgraph host["ASF host"]
-        cp["Control plane<br/>FastAPI"]
+        cp["Control plane<br/>FastAPI + web UI"]
         pg[("Postgres<br/>project config")]
     end
 
@@ -26,7 +26,7 @@ flowchart LR
         end
     end
 
-    user -->|"/api/v1"| cp
+    user -->|"/api/v1, web UI"| cp
     cp --- pg
     cp -->|"creates, stops, deletes"| ns
     cp -->|"forwards /runtime/*"| rt

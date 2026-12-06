@@ -147,6 +147,7 @@ source_modules = [
   "asf_control_plane.pagination",
   "asf_control_plane.params",
   "asf_control_plane.responses",
+  "asf_control_plane.web",
 ]
 forbidden_modules = [
   "asf_control_plane.admin",
