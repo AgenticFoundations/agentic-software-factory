@@ -17,6 +17,7 @@ dependencies = [
     "structlog",
     "asgi-correlation-id",
     "starlette",
+    "sqlakeyset",
 ]
 
 [build-system]
@@ -32,5 +33,4 @@ asf-model-client = { workspace = true }
 [tool.deptry.per_rule_ignores]
 DEP002 = [
     "uvicorn",  # used from the command line, not imported
-    "psycopg",  # database driver, loaded by SQLAlchemy from the URL
 ]

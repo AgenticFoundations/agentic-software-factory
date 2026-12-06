@@ -12,6 +12,10 @@ def example(value: dict[str, Any]) -> ConfigDict:
     return ConfigDict(json_schema_extra={"examples": [value]})
 
 
+class RequestModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
 class Page(BaseModel):
     next_cursor: str | None = Field(
         description="Opaque cursor for retrieving the next page. "

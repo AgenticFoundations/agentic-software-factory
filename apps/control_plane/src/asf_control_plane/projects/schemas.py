@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from asf_control_plane.common import EXAMPLE_PROJECT_ID, EXAMPLE_TIME, Page, example
+from asf_control_plane.common import EXAMPLE_PROJECT_ID, EXAMPLE_TIME, Page, RequestModel, example
 
 # Up to 40: `asf-<slug>` and names derived from it must fit Kubernetes' 63-character limit.
 Slug = Annotated[
@@ -12,49 +12,49 @@ Slug = Annotated[
     Field(
         pattern=r"^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$",
         description="Unique, URL-safe name: lowercase letters, digits and dashes, 1-40 "
-        "characters, starting and ending alphanumeric. Names the Kubernetes namespace "
-        "`asf-<slug>`. Immutable.",
+        "characters, starting and ending alphanumeric. Immutable, and never reused by "
+        "another project.",
     ),
 ]
-NAME = "Human-readable name, shown in the UI."
-DESCRIPTION = "What the project is for."
-MAX_SANDBOXES = "Maximum concurrent sandboxes; created on demand as agents are added."
-Name = Annotated[str, Field(min_length=1, max_length=100, description=NAME)]
-Description = Annotated[str, Field(max_length=2000, description=DESCRIPTION)]
+NAME_DOC = "Human-readable name, shown in the UI."
+DESCRIPTION_DOC = "What the project is for."
+MAX_SANDBOXES_DOC = "Maximum concurrent sandboxes for the project's agents."
+# Postgres text can't store NUL characters.
+NO_NUL_PATTERN = r"^[^\x00]*$"
+Name = Annotated[
+    str, Field(min_length=1, max_length=100, pattern=NO_NUL_PATTERN, description=NAME_DOC)
+]
+Description = Annotated[
+    str, Field(max_length=2000, pattern=NO_NUL_PATTERN, description=DESCRIPTION_DOC)
+]
 # Up to 10: caps one project's share of the cluster.
-MaxSandboxes = Annotated[int, Field(ge=1, le=10, description=MAX_SANDBOXES)]
+MaxSandboxes = Annotated[int, Field(ge=1, le=10, description=MAX_SANDBOXES_DOC)]
 ProjectStatus = Literal["active", "stopped", "deleted"]
 
 
-class ProjectCreate(BaseModel):
+class ProjectCreate(RequestModel):
     """A project to create."""
 
-    model_config = example(
-        {"slug": "demo", "name": "Demo", "max_sandboxes": 2, "agents": ["coder"]}
-    )
+    model_config = example({"slug": "demo", "name": "Demo", "max_sandboxes": 2})
 
     slug: Slug
     name: Name
     description: Description = ""
     max_sandboxes: MaxSandboxes = 1
-    agents: list[str] = Field(
-        default_factory=list,
-        description="Agent definition keys to add on creation.",
-    )
 
 
-class ProjectUpdate(BaseModel):
+class ProjectUpdate(RequestModel):
     """Changes to a project. Omitted or `null` fields are left unchanged."""
 
     model_config = example({"max_sandboxes": 3})
 
-    name: Name | None = Field(default=None, description=NAME)
-    description: Description | None = Field(default=None, description=DESCRIPTION)
-    max_sandboxes: MaxSandboxes | None = Field(default=None, description=MAX_SANDBOXES)
+    name: Name | None = Field(default=None, description=NAME_DOC)
+    description: Description | None = Field(default=None, description=DESCRIPTION_DOC)
+    max_sandboxes: MaxSandboxes | None = Field(default=None, description=MAX_SANDBOXES_DOC)
 
 
 class Project(BaseModel):
-    """A namespace with its own runtime, agents and sandboxes."""
+    """A project: its config and lifecycle status."""
 
     model_config = example(
         {
@@ -79,7 +79,10 @@ class Project(BaseModel):
         "chat history. `deleted`: resources removed, config kept for restore."
     )
     max_sandboxes: MaxSandboxes
-    harness_version: str = Field(description="Agent harness version the runtime runs, as `X.Y.Z`.")
+    harness_version: str = Field(
+        description="Agent harness version for the project's runtime, as `X.Y.Z`; the "
+        "server's configured version at creation."
+    )
     created_at: datetime = Field(description="Creation time (UTC).")
     updated_at: datetime = Field(description="Last change (UTC).")
 

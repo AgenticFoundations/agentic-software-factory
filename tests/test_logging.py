@@ -99,14 +99,14 @@ def test_loggers_are_named_log() -> None:
 
 
 def test_every_line_of_a_request_carries_its_request_id(capsys: pytest.CaptureFixture[str]) -> None:
-    response = TestClient(create_app(), base_url=LOCAL).get("/api/v1/projects")
+    response = TestClient(create_app(), base_url=LOCAL).get("/api/v1/agents")
     logged = app_lines(capsys.readouterr().err)
     assert [line["event"] for line in logged] == ["endpoint_not_implemented", "request_completed"]
     assert {line["request_id"] for line in logged} == {response.headers["x-request-id"]}
     access = logged[-1]
     assert access["status"] == 501
     assert access["method"] == "GET"
-    assert access["path"] == "/api/v1/projects"
+    assert access["path"] == "/api/v1/agents"
     assert access["service"] == "control-plane"
     assert isinstance(access["duration_ms"], float)
     assert LOG_ID.fullmatch(access["log_id"])
@@ -114,7 +114,7 @@ def test_every_line_of_a_request_carries_its_request_id(capsys: pytest.CaptureFi
 
 def test_path_params_are_on_every_line_of_the_request(capsys: pytest.CaptureFixture[str]) -> None:
     project_id = str(uuid4())
-    TestClient(create_app(), base_url=LOCAL).get(f"/api/v1/projects/{project_id}")
+    TestClient(create_app(), base_url=LOCAL).get(f"/api/v1/projects/{project_id}/sandboxes")
     logged = app_lines(capsys.readouterr().err)
     assert [line["event"] for line in logged] == ["endpoint_not_implemented", "request_completed"]
     assert {line["project_id"] for line in logged} == {project_id}

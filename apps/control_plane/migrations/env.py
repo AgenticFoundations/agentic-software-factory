@@ -1,8 +1,16 @@
+import importlib
 import logging
+import pkgutil
 
+import asf_control_plane
 from alembic import context
 from asf_control_plane.db import Base, DatabaseSettings, create_db_engine
 from asf_control_plane.dependencies import load_asf_env
+
+# Importing each feature's entities registers its tables on Base.metadata.
+for module in pkgutil.walk_packages(asf_control_plane.__path__, "asf_control_plane."):
+    if module.name.endswith(".entities"):
+        importlib.import_module(module.name)
 
 logging.basicConfig(format="%(levelname)-5.5s [%(name)s] %(message)s")
 logging.getLogger("alembic").setLevel(logging.INFO)

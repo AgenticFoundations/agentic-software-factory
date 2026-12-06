@@ -62,3 +62,11 @@ def test_every_schema_and_field_is_described(spec: Spec) -> None:
             assert prop.get("description"), f"{name}.{field} is not described"
         if "next_cursor" not in schema.get("properties", {}):
             assert schema.get("examples"), f"{name} has no example"
+
+
+def test_request_bodies_reject_unknown_fields(spec: Spec) -> None:
+    for where, op in operations(spec):
+        body = op.get("requestBody", {}).get("content", {}).get("application/json", {})
+        if ref := body.get("schema", {}).get("$ref"):
+            schema = spec["components"]["schemas"][ref.rsplit("/", 1)[-1]]
+            assert schema.get("additionalProperties") is False, f"{where} accepts unknown fields"
