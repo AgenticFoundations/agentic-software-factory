@@ -1,0 +1,7 @@
+{
+  "minLines": 6,
+  "threshold": 0,
+  "exitCode": 1,
+  "reporters": ["console"],
+  "ignore": ["**/api/generated/**", "**/routeTree.gen.ts"]
+}

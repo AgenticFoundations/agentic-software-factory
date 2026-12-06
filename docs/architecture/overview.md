@@ -97,3 +97,4 @@ Locally the cluster is [k3d](https://k3d.io/) (k3s in Docker).
 | Control plane database | Postgres (SQLAlchemy, Alembic) |
 | Project store | SQLite on the project's volume |
 | Orchestration | Kubernetes (k3d locally), official Python client |
+| Web UI | React, TypeScript, Vite, MUI, Tailwind, TanStack Router and Query; a client generated from the control plane's OpenAPI with Orval; built files served by the control plane |

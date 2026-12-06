@@ -10,7 +10,7 @@ Kubernetes, one namespace per project (runtime + sandbox pool). Details: `docs/a
 
 ## Stack
 Python 3.12+, uv, FastAPI, Pydantic, pytest, Ruff, Pyright. Kubernetes (k3d locally). Postgres for control plane (SQLAlchemy, Alembic), SQLite per project runtime. Agents: PydanticAI. Workflows: LangGraph. Supervisor: plain Python.
-Frontend (later): Vite, React, TypeScript, React Spectrum with its supported icons only.
+Web UI (`apps/web`): Vite, React, strict TypeScript, pnpm, MUI with Material icons, Tailwind for layout, TanStack Router and Query, Orval for the API client. Its rules: `apps/web/AGENTS.md`.
 
 Keep this file minimal. Add only what is needed.
 
@@ -32,5 +32,5 @@ Two components, each with its shared packages bundled: control plane (`control-p
 - Code comments and docstrings only where the code can't speak for itself: non-obvious business rules; architectural constraints and invariants; concurrency and transaction guarantees; security-sensitive logic; workarounds for external dependencies; non-obvious performance choices; magic values. Nowhere else: never restate names, types or signatures.
 - API descriptions (OpenAPI) are for readers who never see the code: concise but semantically complete for every endpoint, parameter, schema and field (meaning, format, constraints, behaviour). Never tautological.
 - Comments, docstrings and API descriptions never reference other functions, endpoints or files: changing one place must never require editing another.
-- No inline suppressions (`# noqa`, `# type: ignore`, allowlist pragmas): satisfy the rule in code. Only a temporary one, with a TODO linking its ticket.
-- `make check` must pass: lint, format, types, dead code, complexity, duplication, import boundaries, dependencies, tests (80% coverage).
+- No inline suppressions (`# noqa`, `# type: ignore`, `eslint-disable`, `@ts-expect-error`, allowlist pragmas): satisfy the rule in code. Only a temporary one, with a TODO linking its ticket.
+- `make check` must pass, for Python and the web UI: lint, format, types, dead code, complexity, duplication, import boundaries, dependencies, vulnerabilities, tests (80% coverage), a web API client in sync with the control plane, and the web build.

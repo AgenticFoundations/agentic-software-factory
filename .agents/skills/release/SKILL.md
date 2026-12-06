@@ -1,7 +1,7 @@
 ---
 name: release
 description: Cut an ASF release of the control plane or the harness — a Jira release (Fix Version) plus a git tag and GitHub release with notes. Use when the user asks to "create a release", "cut a release", "release v0.x", or invokes `/release`.
-version: 1.1.0
+version: 1.2.0
 ---
 
 # Release (ASF)
@@ -13,7 +13,7 @@ ASF ships two things, each with its shared packages bundled inside:
 | Control plane (one per system) | `control-plane/vX.Y.Z` | `control-plane vX.Y.Z` |
 | Harness (one per project, several versions side by side) | `harness/vX.Y.Z` | `harness vX.Y.Z` |
 
-Shared packages (`model_client`, `contracts`, …) are never released on their own. A release is three things that must match: a **Jira release**, a **git tag**, a **GitHub release**.
+Shared packages (`model_client`, `contracts`, …) and the web UI (`apps/web`, served by the control plane) are never released on their own; web UI changes belong to the control plane release. A release is three things that must match: a **Jira release**, a **git tag**, a **GitHub release**.
 
 Constants:
 - Jira site / cloudId: `rohithkankipati4743.atlassian.net` / `d40e62aa-b501-43e2-82c0-caf4ee4c31f3`, project `ASF`

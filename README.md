@@ -1,15 +1,15 @@
 # ASF: Agentic Software Factory
 
-Autonomous, sandboxed, multi-agent software engineering. Early stage: control plane API and model access. See each folder's `AGENTS.md` for what it is for.
+Autonomous, sandboxed, multi-agent software engineering. Early stage: control plane API, model access and the web UI. See each folder's `AGENTS.md` for what it is for.
 
 ## Run
 
-1. Install [uv](https://docs.astral.sh/uv/), Docker, Node and [pnpm](https://pnpm.io/).
+1. Install [uv](https://docs.astral.sh/uv/), Docker, Node 24+ and [pnpm](https://pnpm.io/).
 2. `cp .env.example .env` and set `ASF_LLM_BASE_URL` / `ASF_LLM_API_KEY` (an OpenAI-compatible gateway) and `POSTGRES_PASSWORD` (letters and digits only: it is inserted into the database URL).
 3. `make install`, then `make dev`: starts a disposable dev Postgres, migrates it, and runs the web UI on http://127.0.0.1:5173 and the control plane on http://127.0.0.1:8000 (docs at `/docs`), both with hot reload.
 4. `curl -X POST localhost:8000/api/v1/ping-model -H 'Content-Type: application/json' -d '{}'`
 
-`make check` runs every quality check; `make help` lists all commands.
+`make check` runs every quality check CI runs, for the Python code and the web UI; `make fix` autofixes lint and formatting; `make help` lists all commands. Run `uv run pre-commit install` once to lint and format staged files on every commit.
 
 ## Principles
 
@@ -24,6 +24,7 @@ Autonomous, sandboxed, multi-agent software engineering. Early stage: control pl
 
 See [docs/](docs/README.md): components, domain model, API and flows, with diagrams.
 
-- **Control plane:** provisions projects on Kubernetes and forwards users to them. Never stores project content.
+- **Control plane:** provisions projects on Kubernetes and forwards users to them, and serves the web UI. Never stores project content.
+- **Web UI** (`apps/web`): React app for projects and agents; talks only to the control plane.
 - **Project runtime:** runs the agents and owns the project's conversations and data.
 - **Sandbox:** the only place project commands run; no network, no secrets.

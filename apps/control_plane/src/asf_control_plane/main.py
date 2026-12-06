@@ -77,6 +77,8 @@ def create_app() -> FastAPI:
     configure_logging()
     app = FastAPI(
         title="ASF Control Plane",
+        # Operation ids are handler names (`list_projects`), so generated clients get stable names.
+        generate_unique_id_function=lambda route: route.name,
         version="0.0.0",
         description=(
             "The single control plane of the Agentic Software Factory. Provisions projects "

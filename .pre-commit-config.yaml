@@ -1,5 +1,5 @@
 # Runs on every commit. Install once with: uv run pre-commit install
-# All hooks use tools from the project environment (uv), so nothing is installed globally.
+# All hooks use tools from the project environments (uv, pnpm), so nothing is installed globally.
 repos:
   - repo: local
     hooks:
@@ -18,3 +18,15 @@ repos:
         entry: uv run ruff format
         language: system
         types: [python]
+      - id: web-eslint
+        name: eslint (web)
+        # The web tools resolve plugins and @/ imports from apps/web, so run there with paths relative to it.
+        entry: bash -c 'cd apps/web && exec node_modules/.bin/eslint --fix --max-warnings=0 -- "${@#apps/web/}"' --
+        language: system
+        files: ^apps/web/.*\.tsx?$
+        exclude: ^apps/web/src/(api/generated/|routeTree\.gen\.ts$)
+      - id: web-prettier
+        name: prettier (web)
+        entry: bash -c 'cd apps/web && exec node_modules/.bin/prettier --write --ignore-unknown -- "${@#apps/web/}"' --
+        language: system
+        files: ^apps/web/
