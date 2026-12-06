@@ -1,9 +1,9 @@
 from pydantic import BaseModel, Field
 
-from asf_control_plane.common import example
+from asf_control_plane.common import RequestModel, example
 
 
-class PingRequest(BaseModel):
+class PingRequest(RequestModel):
     """A single test prompt for a role's model."""
 
     model_config = example({"role": "default", "max_tokens": 1024})

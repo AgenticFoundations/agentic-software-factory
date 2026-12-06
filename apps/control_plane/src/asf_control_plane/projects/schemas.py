@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from asf_control_plane.common import EXAMPLE_PROJECT_ID, EXAMPLE_TIME, Page, example
+from asf_control_plane.common import EXAMPLE_PROJECT_ID, EXAMPLE_TIME, Page, RequestModel, example
 
 # Up to 40: `asf-<slug>` and names derived from it must fit Kubernetes' 63-character limit.
 Slug = Annotated[
@@ -26,7 +26,7 @@ MaxSandboxes = Annotated[int, Field(ge=1, le=10, description=MAX_SANDBOXES)]
 ProjectStatus = Literal["active", "stopped", "deleted"]
 
 
-class ProjectCreate(BaseModel):
+class ProjectCreate(RequestModel):
     """A project to create."""
 
     model_config = example(
@@ -43,7 +43,7 @@ class ProjectCreate(BaseModel):
     )
 
 
-class ProjectUpdate(BaseModel):
+class ProjectUpdate(RequestModel):
     """Changes to a project. Omitted or `null` fields are left unchanged."""
 
     model_config = example({"max_sandboxes": 3})

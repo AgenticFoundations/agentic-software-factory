@@ -1,5 +1,7 @@
 """Every error reaches the caller as RFC 9457 problem details, never with internals."""
 
+from uuid import uuid4
+
 import pytest
 from asf_control_plane.main import create_app
 from fastapi.testclient import TestClient
@@ -20,17 +22,17 @@ def client() -> TestClient:
 
 
 def test_unbuilt_endpoint_is_a_501_problem(client: TestClient) -> None:
-    response = client.get("/api/v1/projects")
+    response = client.get("/api/v1/agents")
     assert response.status_code == 501
     assert response.headers["content-type"] == PROBLEM
     assert response.json()["detail"] == "Not implemented yet."
 
 
 def test_invalid_input_is_a_422_problem_listing_each_field(client: TestClient) -> None:
-    response = client.post("/api/v1/projects", json={"slug": "Not_Valid", "name": "x"})
+    response = client.post(f"/api/v1/projects/{uuid4()}/agents", json={"agent_key": 1})
     assert response.status_code == 422
     assert response.headers["content-type"] == PROBLEM
-    assert [error["loc"] for error in response.json()["errors"]] == [["body", "slug"]]
+    assert [error["loc"] for error in response.json()["errors"]] == [["body", "agent_key"]]
 
 
 def test_unexpected_error_hides_internals(client: TestClient) -> None:
@@ -44,3 +46,13 @@ def test_unexpected_error_hides_internals(client: TestClient) -> None:
         "status": 500,
         "detail": "Internal error.",
     }
+
+
+def test_unknown_body_field_is_a_422_problem(client: TestClient) -> None:
+    response = client.post(
+        f"/api/v1/projects/{uuid4()}/agents", json={"agent_key": "coder", "nmae": "x"}
+    )
+    assert response.status_code == 422
+    assert [(e["loc"], e["type"]) for e in response.json()["errors"]] == [
+        (["body", "nmae"], "extra_forbidden")
+    ]

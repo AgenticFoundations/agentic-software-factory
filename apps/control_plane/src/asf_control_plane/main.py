@@ -11,6 +11,7 @@ from fastapi_problem_details import ProblemResponse
 from asf_control_plane.admin.router import router as admin_router
 from asf_control_plane.agents.router import router as agents_router
 from asf_control_plane.dependencies import get_engine, get_role_model_factory
+from asf_control_plane.errors import DomainError
 from asf_control_plane.health.router import router as health_router
 from asf_control_plane.llm.router import router as llm_router
 from asf_control_plane.logs import AccessLogMiddleware, bind_path_params, configure_logging
@@ -58,6 +59,12 @@ async def handle_not_implemented(request: Request, exc: Exception) -> ProblemRes
     return ProblemResponse(501, detail=NOT_IMPLEMENTED_DETAIL)
 
 
+async def handle_domain_error(_request: Request, exc: Exception) -> ProblemResponse:
+    if not isinstance(exc, DomainError):
+        raise exc
+    return ProblemResponse(exc.status, detail=exc.detail)
+
+
 async def handle_internal_error(_request: Request, _exc: Exception) -> ProblemResponse:
     # Runs outside all middleware, so the request id header is added here.
     return ProblemResponse(
@@ -90,6 +97,7 @@ def create_app() -> FastAPI:
     app.add_middleware(CorrelationIdMiddleware)
     fastapi_problem_details.init_app(app)
     app.add_exception_handler(NotImplementedError, handle_not_implemented)
+    app.add_exception_handler(DomainError, handle_domain_error)
     # After init_app: replaces its catch-all, which can leak exception text.
     app.add_exception_handler(Exception, handle_internal_error)
     # After init_app: replaces the library's generic "Problem" description.

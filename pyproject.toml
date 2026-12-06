@@ -142,7 +142,9 @@ source_modules = [
   "asf_control_plane.common",
   "asf_control_plane.db",
   "asf_control_plane.dependencies",
+  "asf_control_plane.errors",
   "asf_control_plane.logs",
+  "asf_control_plane.pagination",
   "asf_control_plane.params",
   "asf_control_plane.responses",
 ]

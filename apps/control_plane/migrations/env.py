@@ -1,8 +1,12 @@
+import importlib
 import logging
 
 from alembic import context
 from asf_control_plane.db import Base, DatabaseSettings, create_db_engine
 from asf_control_plane.dependencies import load_asf_env
+
+# Importing each feature's entities registers its tables on Base.metadata.
+importlib.import_module("asf_control_plane.projects.entities")
 
 logging.basicConfig(format="%(levelname)-5.5s [%(name)s] %(message)s")
 logging.getLogger("alembic").setLevel(logging.INFO)

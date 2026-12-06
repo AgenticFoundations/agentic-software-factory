@@ -8,6 +8,7 @@ from asf_control_plane.common import (
     EXAMPLE_PROJECT_ID,
     EXAMPLE_SANDBOX_NAME,
     Page,
+    RequestModel,
     example,
 )
 
@@ -44,7 +45,7 @@ class AgentDefinitionList(Page):
     items: list[AgentDefinition] = Field(description="Agent definitions ordered by key.")
 
 
-class ProjectAgentCreate(BaseModel):
+class ProjectAgentCreate(RequestModel):
     """An agent to add to a project."""
 
     model_config = example({"agent_key": "coder"})

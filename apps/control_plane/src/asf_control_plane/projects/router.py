@@ -1,6 +1,18 @@
-from fastapi import APIRouter, status
+from typing import Annotated
 
+from fastapi import APIRouter, Depends, Request, Response, status
+from sqlalchemy.orm import Session
+
+from asf_control_plane.dependencies import get_session
+from asf_control_plane.pagination import InvalidCursorError
 from asf_control_plane.params import PageParams, ProjectIdPath
+from asf_control_plane.projects import service
+from asf_control_plane.projects.entities import ProjectRecord
+from asf_control_plane.projects.errors import (
+    ProjectNotFoundError,
+    SlugTakenError,
+    UnknownAgentError,
+)
 from asf_control_plane.projects.schemas import Project, ProjectCreate, ProjectList, ProjectUpdate
 from asf_control_plane.responses import (
     NOT_IMPLEMENTED_RESPONSES,
@@ -9,9 +21,13 @@ from asf_control_plane.responses import (
 )
 from asf_control_plane.sandboxes.schemas import SandboxList
 
-router = APIRouter(prefix="/projects", tags=["projects"], responses=NOT_IMPLEMENTED_RESPONSES)
+router = APIRouter(prefix="/projects", tags=["projects"])
 
-PROJECT_NOT_FOUND = "Project not found."
+SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def to_schema(project: ProjectRecord) -> Project:
+    return Project.model_validate(project, from_attributes=True)
 
 
 @router.post(
@@ -19,59 +35,64 @@ PROJECT_NOT_FOUND = "Project not found."
     status_code=status.HTTP_201_CREATED,
     summary="Create a project",
     description=(
-        "Provisions the project's Kubernetes namespace (restricted pods, no network by default, "
-        "quota of `max_sandboxes`) and runtime. Agents in `agents` are added immediately, each "
-        "getting a sandbox up to `max_sandboxes`; without agents, no sandbox runs."
+        "Creates the project with status `active`. No Kubernetes resources are provisioned."
     ),
     responses={
         201: created_response("The new project."),
         **error_responses(
             {
-                404: "A key in `agents` matches no agent definition.",
-                409: "The slug is already taken.",
+                404: UnknownAgentError.detail,
+                409: SlugTakenError.detail,
             }
         ),
     },
 )
-def create_project(body: ProjectCreate) -> Project:
-    raise NotImplementedError
+def create_project(
+    body: ProjectCreate, session: SessionDep, request: Request, response: Response
+) -> Project:
+    project = service.create_project(session, body)
+    response.headers["Location"] = str(request.url_for("get_project", project_id=project.id))
+    return to_schema(project)
 
 
 @router.get(
     "",
     summary="List projects",
     description="Active and stopped projects, newest first; deleted ones are omitted.",
-    responses={200: {"description": "A page of projects."}},
+    responses={
+        200: {"description": "A page of projects."},
+        **error_responses({400: InvalidCursorError.detail}),
+    },
 )
-def list_projects(page: PageParams) -> ProjectList:
-    raise NotImplementedError
+def list_projects(page: PageParams, session: SessionDep) -> ProjectList:
+    projects, next_cursor = service.list_projects(session, page.limit, page.cursor)
+    return ProjectList(items=[to_schema(p) for p in projects], next_cursor=next_cursor)
 
 
 @router.get(
     "/{project_id}",
     summary="Get a project",
     description="The project and its current status.",
-    responses={200: {"description": "The project."}, **error_responses({404: PROJECT_NOT_FOUND})},
+    responses={
+        200: {"description": "The project."},
+        **error_responses({404: ProjectNotFoundError.detail}),
+    },
 )
-def get_project(project_id: ProjectIdPath) -> Project:
-    raise NotImplementedError
+def get_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
+    return to_schema(service.get_project(session, project_id))
 
 
 @router.patch(
     "/{project_id}",
     summary="Update a project",
-    description=(
-        "Changes name, description or `max_sandboxes`. Lowering `max_sandboxes` deletes the "
-        "extra sandboxes and moves their agents to the rest; raising it takes effect as agents "
-        "are added."
-    ),
+    description="Changes name, description or `max_sandboxes`.",
     responses={
         200: {"description": "The updated project."},
-        **error_responses({404: PROJECT_NOT_FOUND, 409: "The project is deleted."}),
+        **error_responses({404: ProjectNotFoundError.detail}),
     },
 )
-def update_project(project_id: ProjectIdPath, body: ProjectUpdate) -> Project:
-    raise NotImplementedError
+def update_project(project_id: ProjectIdPath, body: ProjectUpdate, session: SessionDep) -> Project:
+    return to_schema(service.update_project(session, project_id, body))
 
 
 @router.post(
@@ -82,8 +103,9 @@ def update_project(project_id: ProjectIdPath, body: ProjectUpdate) -> Project:
         "so chat history stays readable."
     ),
     responses={
+        **NOT_IMPLEMENTED_RESPONSES,
         200: {"description": "The project, now `stopped`."},
-        **error_responses({404: PROJECT_NOT_FOUND, 409: "The project is not active."}),
+        **error_responses({404: ProjectNotFoundError.detail, 409: "The project is not active."}),
     },
 )
 def stop_project(project_id: ProjectIdPath) -> Project:
@@ -95,8 +117,9 @@ def stop_project(project_id: ProjectIdPath) -> Project:
     summary="Resume development",
     description=("Recreates sandboxes for the agents, up to `max_sandboxes`, and resumes them."),
     responses={
+        **NOT_IMPLEMENTED_RESPONSES,
         200: {"description": "The project, now `active`."},
-        **error_responses({404: PROJECT_NOT_FOUND, 409: "The project is not stopped."}),
+        **error_responses({404: ProjectNotFoundError.detail, 409: "The project is not stopped."}),
     },
 )
 def start_project(project_id: ProjectIdPath) -> Project:
@@ -112,8 +135,11 @@ def start_project(project_id: ProjectIdPath) -> Project:
         "restore."
     ),
     responses={
+        **NOT_IMPLEMENTED_RESPONSES,
         200: {"description": "The project, now `deleted`."},
-        **error_responses({404: PROJECT_NOT_FOUND, 409: "The project is already deleted."}),
+        **error_responses(
+            {404: ProjectNotFoundError.detail, 409: "The project is already deleted."}
+        ),
     },
 )
 def delete_project(project_id: ProjectIdPath) -> Project:
@@ -128,10 +154,11 @@ def delete_project(project_id: ProjectIdPath) -> Project:
         "Conversations are not restored."
     ),
     responses={
+        **NOT_IMPLEMENTED_RESPONSES,
         200: {"description": "The project, now `active`."},
         **error_responses(
             {
-                404: PROJECT_NOT_FOUND,
+                404: ProjectNotFoundError.detail,
                 409: "The project is not deleted, or another project now has its slug.",
             }
         ),
@@ -146,8 +173,9 @@ def restore_project(project_id: ProjectIdPath) -> Project:
     summary="List a project's sandboxes",
     description="The project's sandboxes, live from Kubernetes, with the agents in each.",
     responses={
+        **NOT_IMPLEMENTED_RESPONSES,
         200: {"description": "A page of sandboxes."},
-        **error_responses({404: PROJECT_NOT_FOUND}),
+        **error_responses({404: ProjectNotFoundError.detail}),
     },
 )
 def list_project_sandboxes(project_id: ProjectIdPath, page: PageParams) -> SandboxList:
