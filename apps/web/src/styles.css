@@ -1,0 +1,34 @@
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/*
+ * The MUI theme owns every visual token. Tailwind keeps only spacing and breakpoints,
+ * so typography, radius and shadows come from MUI components and colors from the theme below.
+ */
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --font-*: initial;
+  --font-weight-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --text-shadow-*: initial;
+}
+
+/* Inline so utilities resolve the MUI variables at use, following the active color scheme. */
+@theme inline {
+  --color-background: var(--mui-palette-background-default);
+  --color-surface: var(--mui-palette-background-paper);
+  --color-text: var(--mui-palette-text-primary);
+  --color-text-secondary: var(--mui-palette-text-secondary);
+  --color-divider: var(--mui-palette-divider);
+  --color-primary: var(--mui-palette-primary-main);
+  --color-secondary: var(--mui-palette-secondary-main);
+  --color-success: var(--mui-palette-success-main);
+  --color-warning: var(--mui-palette-warning-main);
+  --color-error: var(--mui-palette-error-main);
+  --color-info: var(--mui-palette-info-main);
+}

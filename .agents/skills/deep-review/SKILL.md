@@ -1,14 +1,14 @@
 ---
 name: deep-review
 description: Exhaustive, high-confidence review of an ASF PR, branch or diff. Fans out 3–5 parallel read-only reviewer agents across non-overlapping lanes (correctness, security and sandbox isolation, architecture boundaries, PR completeness, simplification and library-first, weak-model robustness, performance and cost, tests, API contract and docs, naming, house rules), each returning severity-ranked, file:line-cited findings, then synthesizes one deduped, prioritized action set. Use when the user asks to "review this PR thoroughly", "do a deep review", "make sure this is perfect", or invokes `/deep-review`. For a quick single-pass review, use `/code-review` instead.
-version: 1.3.0
+version: 1.4.0
 ---
 
 # Deep Review (ASF)
 
 A multi-agent review for changes to the Agentic Software Factory that must be right. Parallel read-only reviewers each go deep on one **non-overlapping lane**, all grounded in the same explicit diff; the findings are then merged into one prioritized action set.
 
-Machines already enforce a lot here: `make check` covers lint, format, types, dead code, complexity, duplication, import cycles, import-linter boundaries, dependencies, vulnerabilities, secrets, tests and 80% coverage. Ruff also enforces docstring presence and format (Google style), type annotations, unused arguments, security patterns and more (rules in `pyproject.toml`), and `tests/test_openapi_docs.py` enforces the OpenAPI conventions it can see. **Reviewers must not re-report what `make check` enforces.** Their job is what tools can't judge: whether a comment, docstring or description says something worth saying.
+Machines already enforce a lot here: `make check` covers lint, format, types, dead code, complexity, duplication, import cycles, import-linter boundaries, dependencies, vulnerabilities, secrets, tests and 80% coverage. Ruff also enforces docstring presence and format (Google style), type annotations, unused arguments, security patterns and more (rules in `pyproject.toml`), and `tests/test_openapi_docs.py` enforces the OpenAPI conventions it can see. For `apps/web`, `make check` also runs tsc, ESLint (type-aware, React, accessibility, import boundaries, Tailwind tokens, no raw colors), Prettier, knip, jscpd, `pnpm audit`, Vitest with 80% coverage and the theme contrast test, and fails when the generated API client is out of date (rules in `apps/web/AGENTS.md`). **Reviewers must not re-report what `make check` enforces.** Their job is what tools can't judge: whether a comment, docstring or description says something worth saying.
 
 ## When this skill applies
 
