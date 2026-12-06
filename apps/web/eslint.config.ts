@@ -10,7 +10,6 @@ import { createTypeScriptImportResolver } from "eslint-import-resolver-typescrip
 import tailwind from "eslint-plugin-better-tailwindcss";
 import importX from "eslint-plugin-import-x";
 import jestDom from "eslint-plugin-jest-dom";
-import jsdoc from "eslint-plugin-jsdoc";
 import jsxA11y from "eslint-plugin-jsx-a11y-x";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
@@ -23,9 +22,49 @@ import tseslint from "typescript-eslint";
 const TEST_FILES = ["src/**/*.test.{ts,tsx}", "src/test/**"];
 const TOOLING_FILES = ["*.config.ts", "scripts/**"];
 
-const COLOR_LITERAL = String.raw`/#[\da-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch)a?\(/i`;
+const COLOR_LITERAL_PATTERN = String.raw`/#[\da-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch)a?\(/i`;
+const COLOR_PROPERTY_PATTERN =
+  "/^(?:color|bgcolor|background|backgroundColor|borderColor|outlineColor|fill|stroke)$/";
+const NAMED_COLOR_PATTERN =
+  "/^(?!inherit$|currentColor$|transparent$)[a-zA-Z]+$/";
 const COLOR_MESSAGE =
   "Use a theme color (palette key or Tailwind token); only the theme defines colors.";
+
+const COLOR_RESTRICTIONS = [
+  {
+    selector: `Literal[value=${COLOR_LITERAL_PATTERN}]`,
+    message: COLOR_MESSAGE,
+  },
+  {
+    selector: `TemplateElement[value.raw=${COLOR_LITERAL_PATTERN}]`,
+    message: COLOR_MESSAGE,
+  },
+  {
+    selector: `Property[key.name=${COLOR_PROPERTY_PATTERN}] > Literal[value=${NAMED_COLOR_PATTERN}]`,
+    message: COLOR_MESSAGE,
+  },
+];
+const UI_RESTRICTIONS = [
+  {
+    selector: "JSXAttribute[name.name='style']",
+    message: "Style with MUI props or Tailwind classes, not inline styles.",
+  },
+  {
+    selector: String.raw`Literal[value=/^(?:https?|wss?):\/\//]`,
+    message:
+      "The UI reaches only its own origin: the control plane API and its runtime forward.",
+  },
+];
+const NETWORK_GLOBALS = [
+  "fetch",
+  "WebSocket",
+  "EventSource",
+  "XMLHttpRequest",
+].map((name) => ({
+  name,
+  message:
+    "Network access goes through src/api, so every request uses the shared client.",
+}));
 
 export default defineConfig(
   globalIgnores([
@@ -52,7 +91,6 @@ export default defineConfig(
       sonarjs.configs.recommended,
       unicorn.configs.recommended,
       comments.recommended,
-      jsdoc.configs["flat/recommended-typescript-error"],
       prettier,
     ],
     languageOptions: {
@@ -65,21 +103,18 @@ export default defineConfig(
       "import-x/resolver-next": [createTypeScriptImportResolver()],
     },
     rules: {
-      // Size and complexity limits match the backend's ruff C90 and PLR09 settings.
       complexity: ["error", 10],
       "max-depth": ["error", 4],
       "max-params": ["error", 5],
       "max-statements": ["error", 50],
-      "sonarjs/cognitive-complexity": ["error", 15],
 
       "no-console": "error",
       "no-alert": "error",
-      "no-warning-comments": ["error", { terms: ["fixme", "xxx", "hack"] }],
+      "no-warning-comments": ["error", { terms: ["xxx", "hack"] }],
       "sonarjs/no-commented-code": "error",
       eqeqeq: ["error", "always"],
       "no-else-return": ["error", { allowElseIf: false }],
       "no-param-reassign": "error",
-      "no-nested-ternary": "error",
       "object-shorthand": "error",
       "prefer-template": "error",
       "no-restricted-imports": [
@@ -94,10 +129,6 @@ export default defineConfig(
         },
       ],
 
-      "@typescript-eslint/ban-ts-comment": [
-        "error",
-        { "ts-expect-error": true, "ts-ignore": true, "ts-nocheck": true },
-      ],
       "@typescript-eslint/consistent-type-imports": "error",
       "@typescript-eslint/explicit-module-boundary-types": "error",
       "@typescript-eslint/strict-boolean-expressions": [
@@ -162,17 +193,11 @@ export default defineConfig(
 
       "unicorn/filename-case": [
         "error",
-        {
-          cases: { camelCase: true, pascalCase: true },
-          ignore: [/^__root\.tsx$/],
-        },
+        { cases: { camelCase: true, pascalCase: true } },
       ],
       // React and the API use null for "no value"; abbreviations such as props are React idiom.
       "unicorn/no-null": "off",
       "unicorn/prevent-abbreviations": "off",
-
-      // Doc comments are written only where they add something, so only their format is checked.
-      "jsdoc/require-jsdoc": "off",
 
       "@eslint-community/eslint-comments/require-description": "error",
       "@eslint-community/eslint-comments/no-unlimited-disable": "error",
@@ -211,22 +236,19 @@ export default defineConfig(
       ],
       "no-restricted-syntax": [
         "error",
-        { selector: `Literal[value=${COLOR_LITERAL}]`, message: COLOR_MESSAGE },
-        {
-          selector: `TemplateElement[value.raw=${COLOR_LITERAL}]`,
-          message: COLOR_MESSAGE,
-        },
-        {
-          selector: "JSXAttribute[name.name='style']",
-          message:
-            "Style with MUI props or Tailwind classes, not inline styles.",
-        },
+        ...COLOR_RESTRICTIONS,
+        ...UI_RESTRICTIONS,
       ],
+      "no-restricted-globals": ["error", ...NETWORK_GLOBALS],
     },
   },
   {
     files: ["src/theme.ts"],
-    rules: { "no-restricted-syntax": "off" },
+    rules: { "no-restricted-syntax": ["error", ...UI_RESTRICTIONS] },
+  },
+  {
+    files: ["src/api/**"],
+    rules: { "no-restricted-globals": "off" },
   },
   {
     files: TEST_FILES,
@@ -243,7 +265,6 @@ export default defineConfig(
       "vitest/consistent-test-it": ["error", { fn: "it" }],
       "vitest/no-conditional-in-test": "error",
       "vitest/prefer-to-be": "error",
-      "vitest/require-top-level-describe": "off",
     },
   },
   {

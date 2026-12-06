@@ -5,7 +5,7 @@ import type { JSX } from "react";
 
 export function NotFoundPage(): JSX.Element {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-4">
+    <div className="flex flex-1 flex-col items-center justify-center gap-2">
       <Typography color="textSecondary" variant="overline">
         404
       </Typography>

@@ -3,7 +3,7 @@ SKYLOS_RULES = SKY-U001,SKY-U002,SKY-U003,SKY-U004,SKY-Q302,SKY-Q306
 # Approved vulnerabilities: add `--ignore-vuln <ID>` here, each with a TODO linking its ticket.
 AUDIT_IGNORE =
 ALEMBIC = uv run alembic -c apps/control_plane/alembic.ini
-WEB = apps/web
+WEB_DIR = apps/web
 COMPOSE = docker compose -f infrastructure/compose/compose.yaml --env-file .env
 
 .DEFAULT_GOAL := help
@@ -14,41 +14,41 @@ help: ## Show this help
 
 install: ## Install dependencies
 	uv sync
-	pnpm --dir $(WEB) install --frozen-lockfile
+	pnpm --dir $(WEB_DIR) install
 
 fix: ## Auto-fix lint issues and format
 	uv run ruff check --fix .
 	uv run ruff format .
-	pnpm --dir $(WEB) fix
+	pnpm --dir $(WEB_DIR) fix
 
 test: ## Run tests
 	uv run pytest
-	pnpm --dir $(WEB) test
+	pnpm --dir $(WEB_DIR) test
 
 check: ## Run everything CI runs: lint, format, types, secrets, dead code, duplication, boundaries, dependencies, vulnerabilities, tests, API client drift, web build
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run pyright
 	uv run skylos secrets-history . --strict
-	git ls-files -z ':!.secrets.baseline' ':!uv.lock' ':!$(WEB)/pnpm-lock.yaml' | xargs -0 uv run detect-secrets-hook --baseline .secrets.baseline
-	uv run skylos apps packages services --exclude $(WEB) --quality --select $(SKYLOS_RULES) --format concise --no-upload
+	git ls-files -z ':!.secrets.baseline' ':!uv.lock' ':!$(WEB_DIR)/pnpm-lock.yaml' | xargs -0 uv run detect-secrets-hook --baseline .secrets.baseline
+	uv run skylos apps packages services --exclude $(WEB_DIR) --quality --select $(SKYLOS_RULES) --format concise --no-upload
 	uv run pylint apps packages services
 	uv run lint-imports
 	@for d in $(MEMBERS); do echo "deptry $$d"; (cd $$d && uv run deptry src $$(test -d migrations && echo migrations)) || exit 1; done
 	uv export --frozen --no-emit-workspace --quiet | uv run pip-audit --disable-pip -r /dev/stdin $(AUDIT_IGNORE)
 	uv run pytest
-	pnpm --dir $(WEB) generate:api
-	@git diff --quiet -- $(WEB)/src/api/generated || { git diff --stat -- $(WEB)/src/api/generated; echo "The generated API client is out of date with the control plane; commit the regenerated files."; exit 1; }
-	pnpm --dir $(WEB) check
+	pnpm --dir $(WEB_DIR) generate:api
+	@test -z "$$(git status --porcelain -- $(WEB_DIR)/src/api/generated)" || { git status --short -- $(WEB_DIR)/src/api/generated; echo "The generated API client is out of date with the control plane; commit the regenerated files."; exit 1; }
+	pnpm --dir $(WEB_DIR) check
 
 build: ## Build Python packages (wheels) and the web UI the control plane serves
 	uv build --all-packages --out-dir dist
-	pnpm --dir $(WEB) build
+	pnpm --dir $(WEB_DIR) build
 
 dev: dc-up ## Start dependencies, migrate, run the API and web UI with hot reload (UI http://127.0.0.1:5173, API docs :8000/docs)
 	$(ALEMBIC) upgrade head
 	ASF_LOG_FORMAT=console uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000 & \
-	pnpm --dir $(WEB) dev --host 127.0.0.1 --port 5173 --strictPort & \
+	pnpm --dir $(WEB_DIR) dev --host 127.0.0.1 --port 5173 --strictPort & \
 	trap 'kill 0' INT TERM; wait
 
 dc-up: ## Start dev dependencies (Postgres)

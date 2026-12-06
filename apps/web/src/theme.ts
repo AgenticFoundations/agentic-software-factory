@@ -20,8 +20,7 @@ const zinc = {
   950: "#09090B",
 } as const;
 
-const onLight = "#FFFFFF";
-const onDark = zinc[950];
+const white = "#FFFFFF";
 
 export const theme = createTheme({
   cssVariables: { colorSchemeSelector: "class" },
@@ -29,15 +28,15 @@ export const theme = createTheme({
     light: {
       palette: {
         grey: zinc,
-        background: { default: zinc[50], paper: onLight },
+        background: { default: zinc[50], paper: white },
         text: { primary: zinc[900], secondary: zinc[600] },
         divider: zinc[200],
-        primary: { main: "#0F766E", contrastText: onLight },
-        secondary: { main: "#9C27B0", contrastText: onLight },
-        success: { main: "#15803D", contrastText: onLight },
-        warning: { main: "#B45309", contrastText: onLight },
-        error: { main: "#B91C1C", contrastText: onLight },
-        info: { main: "#0369A1", contrastText: onLight },
+        primary: { main: "#0F766E", contrastText: white },
+        secondary: { main: "#9C27B0", contrastText: white },
+        success: { main: "#15803D", contrastText: white },
+        warning: { main: "#B45309", contrastText: white },
+        error: { main: "#B91C1C", contrastText: white },
+        info: { main: "#0369A1", contrastText: white },
       },
     },
     dark: {
@@ -46,15 +45,17 @@ export const theme = createTheme({
         background: { default: zinc[950], paper: zinc[900] },
         text: { primary: zinc[50], secondary: zinc[400] },
         divider: zinc[800],
-        primary: { main: "#2DD4BF", contrastText: onDark },
-        secondary: { main: "#CE93D8", contrastText: onDark },
-        success: { main: "#4ADE80", contrastText: onDark },
-        warning: { main: "#FBBF24", contrastText: onDark },
-        error: { main: "#F87171", contrastText: onDark },
-        info: { main: "#38BDF8", contrastText: onDark },
+        primary: { main: "#2DD4BF", contrastText: zinc[950] },
+        secondary: { main: "#CE93D8", contrastText: zinc[950] },
+        success: { main: "#4ADE80", contrastText: zinc[950] },
+        warning: { main: "#FBBF24", contrastText: zinc[950] },
+        error: { main: "#F87171", contrastText: zinc[950] },
+        info: { main: "#38BDF8", contrastText: zinc[950] },
       },
     },
   },
+  // Tailwind's default breakpoints, so MUI props and Tailwind variants switch layouts at the same widths.
+  breakpoints: { values: { xs: 0, sm: 640, md: 768, lg: 1024, xl: 1280 } },
   typography: {
     fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
   },

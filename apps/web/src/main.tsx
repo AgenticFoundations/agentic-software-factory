@@ -19,7 +19,7 @@ const queryClient = new QueryClient();
 
 createRoot(container).render(
   <StrictMode>
-    <ThemeProvider theme={theme}>
+    <ThemeProvider noSsr theme={theme}>
       <CssBaseline />
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />

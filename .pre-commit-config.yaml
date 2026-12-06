@@ -21,13 +21,12 @@ repos:
       - id: web-eslint
         name: eslint (web)
         # The web tools resolve plugins and @/ imports from apps/web, so run there with paths relative to it.
-        entry: bash -c 'cd apps/web && exec node_modules/.bin/eslint --fix --max-warnings=0 "${@#apps/web/}"' --
+        entry: bash -c 'cd apps/web && exec node_modules/.bin/eslint --fix --max-warnings=0 -- "${@#apps/web/}"' --
         language: system
         files: ^apps/web/.*\.tsx?$
         exclude: ^apps/web/src/(api/generated/|routeTree\.gen\.ts$)
       - id: web-prettier
         name: prettier (web)
-        entry: bash -c 'cd apps/web && exec node_modules/.bin/prettier --write --ignore-unknown "${@#apps/web/}"' --
+        entry: bash -c 'cd apps/web && exec node_modules/.bin/prettier --write --ignore-unknown -- "${@#apps/web/}"' --
         language: system
         files: ^apps/web/
-        exclude: ^apps/web/(src/api/generated/|src/routeTree\.gen\.ts$|pnpm-lock\.yaml$)

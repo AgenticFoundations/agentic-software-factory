@@ -1,10 +1,13 @@
-# Weekly update PRs. Grouped and capped to keep PR noise (and CI minutes) low.
+# Weekly update PRs. Grouped and capped to keep PR noise (and CI minutes) low. A release must be a
+# week old before it is proposed, so a compromised version is usually yanked before it reaches us.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 2
     groups:
       actions:
@@ -13,6 +16,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 2
     groups:
       python:
@@ -21,6 +26,8 @@ updates:
     directory: /apps/web
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 2
     groups:
       web:

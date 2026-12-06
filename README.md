@@ -25,6 +25,6 @@ Autonomous, sandboxed, multi-agent software engineering. Early stage: control pl
 See [docs/](docs/README.md): components, domain model, API and flows, with diagrams.
 
 - **Control plane:** provisions projects on Kubernetes and forwards users to them, and serves the web UI. Never stores project content.
-- **Web UI** (`apps/web`): React app for projects, agents and approvals; talks only to the control plane API.
+- **Web UI** (`apps/web`): React app for projects and agents; talks only to the control plane.
 - **Project runtime:** runs the agents and owns the project's conversations and data.
 - **Sandbox:** the only place project commands run; no network, no secrets.

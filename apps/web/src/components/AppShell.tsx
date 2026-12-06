@@ -26,7 +26,7 @@ export function AppShell(): JSX.Element {
       <Container
         component="main"
         maxWidth="lg"
-        className="flex flex-1 flex-col py-8"
+        className="flex flex-1 flex-col py-4"
       >
         <Outlet />
       </Container>

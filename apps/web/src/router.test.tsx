@@ -26,10 +26,11 @@ describe("routes", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Hello, world" }),
     ).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
 
   it.each(["/missing", "/projects/missing/agents"])(
-    "shows the 404 page for %s and offers a route home",
+    "shows the 404 page for %s inside the app shell and offers a route home",
     async (path) => {
       const user = userEvent.setup();
       const testRouter = openPath(path);
@@ -41,6 +42,11 @@ describe("routes", () => {
         }),
       ).toBeInTheDocument();
       expect(testRouter.state.location.pathname).toBe(path);
+      expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+      expect(screen.getByRole("banner")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /^Switch to (dark|light) mode$/ }),
+      ).toBeInTheDocument();
 
       const homeLink = screen.getByRole("link", { name: "Back to home" });
       expect(homeLink).toHaveAttribute("href", "/");

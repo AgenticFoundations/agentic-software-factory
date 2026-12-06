@@ -1,22 +1,35 @@
 import { z } from "zod";
 
-const problem = z.object({ detail: z.string() });
+const problemDocument = z.object({
+  title: z.string().optional(),
+  detail: z.string().optional(),
+});
 
-export class ApiError extends Error {
+export class ApiError<Problem = unknown> extends Error {
   override readonly name = "ApiError";
   readonly status: number;
+  /**
+  The response body when it was JSON, typed as the operation's documented error.
+  */
+  readonly problem: Problem | undefined;
 
-  constructor(status: number, detail: string) {
-    super(detail);
+  constructor(status: number, message: string, problem?: Problem) {
+    super(message);
     this.status = status;
+    this.problem = problem;
   }
 }
 
-async function problemDetail(response: Response): Promise<string | undefined> {
+/**
+Orval types the error of every generated hook with this export.
+*/
+export type ErrorType<Problem> = ApiError<Problem>;
+
+async function readJson(response: Response): Promise<unknown> {
   try {
-    return problem.parse(await response.json()).detail;
+    return await response.json();
   } catch {
-    // Proxies and gateways can fail with a body that is not a problem document.
+    // Proxies and gateways can fail with a body that is not JSON.
     return undefined;
   }
 }
@@ -27,11 +40,18 @@ export async function request<T>(
 ): Promise<T> {
   const response = await fetch(url, options);
   if (!response.ok) {
-    const detail = await problemDetail(response);
+    const body = await readJson(response);
+    const problem = problemDocument.safeParse(body);
+    const message = problem.success
+      ? (problem.data.detail ?? problem.data.title)
+      : undefined;
     throw new ApiError(
       response.status,
-      detail ?? `Request failed (HTTP ${String(response.status)}).`,
+      message ?? `Request failed (HTTP ${String(response.status)}).`,
+      body,
     );
   }
-  return (await response.json()) as T;
+  const text = await response.text();
+  // A 204 or empty body has nothing to parse; the generated type for those responses is void.
+  return (text === "" ? undefined : JSON.parse(text)) as T;
 }

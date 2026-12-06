@@ -1,4 +1,5 @@
 import { getContrastRatio } from "@mui/material/styles";
+import tailwindDefaults from "tailwindcss/defaultTheme";
 import { describe, expect, it } from "vitest";
 
 import { theme } from "@/theme";
@@ -55,6 +56,19 @@ describe("theme", () => {
       expect(getContrastRatio(foreground, background)).toBeGreaterThanOrEqual(
         MIN_TEXT_CONTRAST,
       );
+    },
+  );
+});
+
+const REM_PX = 16;
+
+describe("theme breakpoints", () => {
+  it.each(["sm", "md", "lg", "xl"] as const)(
+    "%s matches Tailwind's breakpoint",
+    (key) => {
+      const rem = Number(tailwindDefaults.screens[key].replace(/rem$/, ""));
+
+      expect(theme.breakpoints.values[key]).toBe(rem * REM_PX);
     },
   );
 });

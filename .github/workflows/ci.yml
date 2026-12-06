@@ -31,5 +31,5 @@ jobs:
         with:
           node-version: 24 # oldest supported Node, so newer runtime APIs fail here first
       - run: uv sync --locked
-      - run: pnpm --dir apps/web install --frozen-lockfile
+      - run: pnpm --dir apps/web install # frozen lockfile by default in CI
       - run: make check
