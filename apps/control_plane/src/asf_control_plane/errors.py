@@ -1,3 +1,3 @@
-class DomainError(Exception):
+class ControlPlaneError(Exception):
     status: int
     detail: str

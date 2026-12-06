@@ -16,6 +16,7 @@ class PageQuery(BaseModel):
     limit: int = Field(default=20, ge=1, le=100, description="Maximum items per page.")
     cursor: str | None = Field(
         default=None,
+        max_length=512,
         description="`next_cursor` from the previous page; omit for the first page.",
     )
 

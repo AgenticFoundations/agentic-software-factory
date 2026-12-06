@@ -1,18 +1,11 @@
-from typing import Annotated
+from fastapi import APIRouter, Request, Response, status
 
-from fastapi import APIRouter, Depends, Request, Response, status
-from sqlalchemy.orm import Session
-
-from asf_control_plane.dependencies import get_session
+from asf_control_plane.dependencies import SessionDep
 from asf_control_plane.pagination import InvalidCursorError
 from asf_control_plane.params import PageParams, ProjectIdPath
 from asf_control_plane.projects import service
 from asf_control_plane.projects.entities import ProjectRecord
-from asf_control_plane.projects.errors import (
-    ProjectNotFoundError,
-    SlugTakenError,
-    UnknownAgentError,
-)
+from asf_control_plane.projects.errors import ProjectNotFoundError, SlugTakenError
 from asf_control_plane.projects.schemas import Project, ProjectCreate, ProjectList, ProjectUpdate
 from asf_control_plane.responses import (
     NOT_IMPLEMENTED_RESPONSES,
@@ -23,11 +16,9 @@ from asf_control_plane.sandboxes.schemas import SandboxList
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
-SessionDep = Annotated[Session, Depends(get_session)]
 
-
-def to_schema(project: ProjectRecord) -> Project:
-    return Project.model_validate(project, from_attributes=True)
+def to_project(record: ProjectRecord) -> Project:
+    return Project.model_validate(record, from_attributes=True)
 
 
 @router.post(
@@ -39,20 +30,15 @@ def to_schema(project: ProjectRecord) -> Project:
     ),
     responses={
         201: created_response("The new project."),
-        **error_responses(
-            {
-                404: UnknownAgentError.detail,
-                409: SlugTakenError.detail,
-            }
-        ),
+        **error_responses({409: SlugTakenError.detail}),
     },
 )
 def create_project(
     body: ProjectCreate, session: SessionDep, request: Request, response: Response
 ) -> Project:
-    project = service.create_project(session, body)
-    response.headers["Location"] = str(request.url_for("get_project", project_id=project.id))
-    return to_schema(project)
+    record = service.create_project(session, body)
+    response.headers["Location"] = request.app.url_path_for("get_project", project_id=record.id)
+    return to_project(record)
 
 
 @router.get(
@@ -65,8 +51,8 @@ def create_project(
     },
 )
 def list_projects(page: PageParams, session: SessionDep) -> ProjectList:
-    projects, next_cursor = service.list_projects(session, page.limit, page.cursor)
-    return ProjectList(items=[to_schema(p) for p in projects], next_cursor=next_cursor)
+    records, next_cursor = service.list_projects(session, page.limit, page.cursor)
+    return ProjectList(items=[to_project(r) for r in records], next_cursor=next_cursor)
 
 
 @router.get(
@@ -79,7 +65,7 @@ def list_projects(page: PageParams, session: SessionDep) -> ProjectList:
     },
 )
 def get_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
-    return to_schema(service.get_project(session, project_id))
+    return to_project(service.get_project(session, project_id))
 
 
 @router.patch(
@@ -92,7 +78,7 @@ def get_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
     },
 )
 def update_project(project_id: ProjectIdPath, body: ProjectUpdate, session: SessionDep) -> Project:
-    return to_schema(service.update_project(session, project_id, body))
+    return to_project(service.update_project(session, project_id, body))
 
 
 @router.post(
@@ -159,7 +145,7 @@ def delete_project(project_id: ProjectIdPath) -> Project:
         **error_responses(
             {
                 404: ProjectNotFoundError.detail,
-                409: "The project is not deleted, or another project now has its slug.",
+                409: "The project is not deleted.",
             }
         ),
     },

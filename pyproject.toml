@@ -165,6 +165,19 @@ forbidden_modules = ["asf_control_plane.*.router"]
 ignore_imports = ["asf_control_plane.main -> asf_control_plane.*.router"]
 
 [[tool.importlinter.contracts]]
+name = "Control plane features are layered: router, service, then errors, schemas, entities"
+type = "layers"
+containers = [
+  "asf_control_plane.admin",
+  "asf_control_plane.agents",
+  "asf_control_plane.health",
+  "asf_control_plane.llm",
+  "asf_control_plane.projects",
+  "asf_control_plane.sandboxes",
+]
+layers = ["(router)", "(service)", "(errors) | (schemas) | (entities)"]
+
+[[tool.importlinter.contracts]]
 name = "The control plane never execs into sandboxes"
 type = "forbidden"
 source_modules = ["asf_control_plane"]

@@ -1,16 +1,11 @@
-from asf_control_plane.errors import DomainError
+from asf_control_plane.errors import ControlPlaneError
 
 
-class ProjectNotFoundError(DomainError):
+class ProjectNotFoundError(ControlPlaneError):
     status = 404
     detail = "Project not found."
 
 
-class SlugTakenError(DomainError):
+class SlugTakenError(ControlPlaneError):
     status = 409
     detail = "The slug is already taken."
-
-
-class UnknownAgentError(DomainError):
-    status = 404
-    detail = "A key in `agents` matches no agent definition."
