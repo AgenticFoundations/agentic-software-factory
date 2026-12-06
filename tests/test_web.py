@@ -6,6 +6,7 @@ from asf_control_plane.main import create_app
 from fastapi.testclient import TestClient
 
 INDEX = "<!doctype html><title>ASF</title>"
+PROBLEM = "application/problem+json"
 
 
 @pytest.fixture
@@ -13,8 +14,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     (tmp_path / "assets").mkdir()
     (tmp_path / "index.html").write_text(INDEX)
     (tmp_path / "assets" / "app.js").write_text("console.log('asf')")
-    monkeypatch.setattr(web, "WEB_DIR", tmp_path)
-    return TestClient(create_app(), base_url="http://localhost")
+    monkeypatch.setattr(web, "WEB_DIST", tmp_path)
+    return TestClient(create_app(), base_url="http://localhost", follow_redirects=False)
 
 
 @pytest.mark.parametrize(
@@ -22,6 +23,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     [
         pytest.param("/", id="root"),
         pytest.param("/projects/demo", id="client-side-route"),
+        pytest.param("/apiary", id="api-lookalike"),
     ],
 )
 def test_pages_serve_the_web_ui(client: TestClient, path: str) -> None:
@@ -36,18 +38,42 @@ def test_assets_are_served(client: TestClient) -> None:
     assert "javascript" in response.headers["content-type"]
 
 
-def test_api_routes_win_over_the_web_ui(client: TestClient) -> None:
-    assert client.get("/healthz").json() == {"status": "ok"}
-    assert client.get("/openapi.json").json()["info"]["title"] == "ASF Control Plane"
-
-
-def test_unknown_api_path_is_a_404_problem(client: TestClient) -> None:
-    response = client.get("/api/v1/nope")
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        pytest.param("GET", "/api", id="api-root"),
+        pytest.param("GET", "/api/v1/nope", id="unknown-api-path"),
+        pytest.param("GET", "/assets/missing.js", id="missing-asset"),
+        pytest.param("POST", "/projects/demo", id="page-with-wrong-method"),
+    ],
+)
+def test_misses_are_404_problems(client: TestClient, method: str, path: str) -> None:
+    response = client.request(method, path)
     assert response.status_code == 404
-    assert response.headers["content-type"] == "application/problem+json"
+    assert response.headers["content-type"] == PROBLEM
 
 
-def test_without_a_build_the_api_still_serves() -> None:
+@pytest.mark.parametrize(
+    ("method", "path", "status"),
+    [
+        pytest.param("GET", "/healthz", 200, id="health"),
+        pytest.param("GET", "/openapi.json", 200, id="openapi"),
+        pytest.param("GET", "/api/v1/ping-model", 405, id="wrong-method"),
+        pytest.param("GET", "/healthz/", 307, id="trailing-slash"),
+    ],
+)
+def test_the_api_answers_before_the_web_ui(
+    client: TestClient, method: str, path: str, status: int
+) -> None:
+    response = client.request(method, path)
+    assert response.status_code == status
+    assert "text/html" not in response.headers.get("content-type", "")
+
+
+def test_without_a_build_the_api_still_serves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(web, "WEB_DIST", tmp_path)
     client = TestClient(create_app(), base_url="http://localhost")
     assert client.get("/").status_code == 404
     assert client.get("/healthz").status_code == 200
