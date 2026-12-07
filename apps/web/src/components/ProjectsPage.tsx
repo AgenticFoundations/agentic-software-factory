@@ -17,13 +17,14 @@ import {
   getListProjectsQueryKey,
   listProjects,
 } from "@/api/generated/controlPlane";
-import { AppPage } from "@/components/AppPage";
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
 import { PageHeading } from "@/components/PageHeading";
+import { PageSurface } from "@/components/PageSurface";
 import { ProjectRow } from "@/components/ProjectRow";
 import { RetryAlert } from "@/components/RetryAlert";
 
 const projectsOptions = infiniteQueryOptions({
+  // Its own key: infinite and plain list queries cache different data shapes and must not share an entry.
   queryKey: [...getListProjectsQueryKey(), "infinite"],
   queryFn: ({ pageParam, signal }) =>
     listProjects(pageParam === null ? {} : { cursor: pageParam }, { signal }),
@@ -100,7 +101,7 @@ function ProjectList(): JSX.Element {
 export function ProjectsPage(): JSX.Element {
   const [creating, setCreating] = useState(false);
   return (
-    <AppPage>
+    <PageSurface>
       <PageHeading
         title="Projects"
         action={
@@ -123,6 +124,6 @@ export function ProjectsPage(): JSX.Element {
           }}
         />
       )}
-    </AppPage>
+    </PageSurface>
   );
 }

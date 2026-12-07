@@ -1,25 +1,10 @@
+import { useClipboard } from "@mantine/hooks";
 import Check from "@mui/icons-material/Check";
 import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import ErrorOutlineOutlined from "@mui/icons-material/ErrorOutlineOutlined";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
-import { useState, type JSX } from "react";
-import { useCopyToClipboard, useTimeout } from "usehooks-ts";
-
-const FEEDBACK_MS = 2000;
-
-// The result shows in the icon itself, so touch screens without hover tooltips see it too.
-const results = {
-  idle: { title: null, icon: <ContentCopyOutlined fontSize="small" /> },
-  copied: {
-    title: "Copied",
-    icon: <Check fontSize="small" color="success" />,
-  },
-  failed: {
-    title: "Couldn't copy",
-    icon: <ErrorOutlineOutlined fontSize="small" color="error" />,
-  },
-} as const;
+import type { JSX } from "react";
 
 export function CopyButton({
   value,
@@ -28,27 +13,28 @@ export function CopyButton({
   readonly value: string;
   readonly label: string;
 }): JSX.Element {
-  const [, copy] = useCopyToClipboard();
-  const [result, setResult] = useState<keyof typeof results>("idle");
-  useTimeout(
-    () => {
-      setResult("idle");
-    },
-    result === "idle" ? null : FEEDBACK_MS,
-  );
+  const clipboard = useClipboard({ timeout: 2000 });
   const action = `Copy ${label}`;
+  // The result shows in the icon itself, so touch screens without hover tooltips see it too.
+  let title = action;
+  let icon = <ContentCopyOutlined fontSize="small" />;
+  if (clipboard.error) {
+    title = "Couldn't copy";
+    icon = <ErrorOutlineOutlined fontSize="small" color="error" />;
+  } else if (clipboard.copied) {
+    title = "Copied";
+    icon = <Check fontSize="small" color="success" />;
+  }
   return (
-    <Tooltip title={results[result].title ?? action}>
+    <Tooltip title={title}>
       <IconButton
         size="small"
         aria-label={action}
         onClick={() => {
-          void copy(value).then((copied) => {
-            setResult(copied ? "copied" : "failed");
-          });
+          clipboard.copy(value);
         }}
       >
-        {results[result].icon}
+        {icon}
       </IconButton>
     </Tooltip>
   );

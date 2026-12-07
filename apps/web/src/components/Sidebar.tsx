@@ -1,3 +1,4 @@
+import { useLocalStorage } from "@mantine/hooks";
 import Close from "@mui/icons-material/Close";
 import FolderOutlined from "@mui/icons-material/FolderOutlined";
 import KeyboardDoubleArrowLeft from "@mui/icons-material/KeyboardDoubleArrowLeft";
@@ -11,7 +12,6 @@ import Typography from "@mui/material/Typography";
 import { createLink } from "@tanstack/react-router";
 import { useId, useState, type JSX } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
-import { useLocalStorage } from "usehooks-ts";
 
 const NavLink = createLink(ListItemButton);
 const sections = [
@@ -75,10 +75,12 @@ function NavigationLinks({
 }
 
 export function Sidebar(): JSX.Element {
-  const [collapsed, setCollapsed] = useLocalStorage(
-    "asf.sidebar.collapsed",
-    false,
-  );
+  const [collapsed, setCollapsed] = useLocalStorage({
+    key: "asf.sidebar.collapsed",
+    defaultValue: false,
+    // Read on first render; reading in an effect would flash the expanded sidebar before collapsing.
+    getInitialValueInEffect: false,
+  });
   const toggle = (): void => {
     setCollapsed((current) => !current);
   };
@@ -86,8 +88,12 @@ export function Sidebar(): JSX.Element {
     // Matches the typed character, so layouts that need AltGr for "[" work too.
     useKey: true,
     ignoreModifiers: true,
-    // Leaves ⌘[ (browser back) alone, and doesn't flicker while the key is held.
-    ignoreEventWhen: (event) => event.metaKey || event.repeat,
+    // Leaves ⌘[ (browser back) alone, doesn't flicker while held, and doesn't act behind an open dialog.
+    ignoreEventWhen: (event) =>
+      event.metaKey ||
+      event.repeat ||
+      (event.target instanceof Element &&
+        event.target.closest('[role="dialog"]') !== null),
     preventDefault: true,
   });
   const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
@@ -120,7 +126,7 @@ export function Sidebar(): JSX.Element {
   );
 }
 
-export function MobileNavigation(): JSX.Element {
+export function MobileSidebar(): JSX.Element {
   const [open, setOpen] = useState(false);
   const drawerId = useId();
   const close = (): void => {

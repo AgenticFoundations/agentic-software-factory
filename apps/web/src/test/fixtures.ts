@@ -18,7 +18,7 @@ export const project: Project = {
   harness_version: "0.1.0",
 };
 
-export const other: Project = {
+export const otherProject: Project = {
   ...project,
   id: "309c6391-e4d6-4da6-b1ae-787fc54f126c",
   name: "Orion",

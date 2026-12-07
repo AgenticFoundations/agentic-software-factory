@@ -5,7 +5,7 @@ import type { JSX, ReactNode } from "react";
 import { theme } from "@/theme";
 
 // Pages share one surface, left edge and padding, so content doesn't shift between them.
-export function AppPage({
+export function PageSurface({
   children,
 }: {
   readonly children: ReactNode;

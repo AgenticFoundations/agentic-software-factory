@@ -2,11 +2,13 @@ import ChevronRight from "@mui/icons-material/ChevronRight";
 import Breadcrumbs from "@mui/material/Breadcrumbs";
 import MuiLink from "@mui/material/Link";
 import { Link } from "@tanstack/react-router";
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 
-import { ProjectSwitcher } from "@/components/ProjectSwitcher";
-
-export function ProjectBreadcrumb(): JSX.Element {
+export function ProjectBreadcrumb({
+  children,
+}: {
+  readonly children?: ReactNode;
+}): JSX.Element {
   return (
     <Breadcrumbs
       aria-label="Breadcrumb"
@@ -22,7 +24,7 @@ export function ProjectBreadcrumb(): JSX.Element {
       >
         Projects
       </MuiLink>
-      <ProjectSwitcher />
+      {children}
     </Breadcrumbs>
   );
 }

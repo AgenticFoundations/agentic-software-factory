@@ -13,7 +13,7 @@ export function FormTextField({
     <Controller
       name={name}
       control={control}
-      render={({ field, fieldState }) => (
+      render={({ field: { ref, ...field }, fieldState }) => (
         <TextField
           {...properties}
           {...field}
@@ -26,7 +26,7 @@ export function FormTextField({
                 : value,
             );
           }}
-          inputRef={field.ref}
+          inputRef={ref}
           error={fieldState.invalid}
           helperText={fieldState.error?.message ?? helperText}
         />

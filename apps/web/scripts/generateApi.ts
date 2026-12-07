@@ -46,6 +46,32 @@ try {
     webDirectory,
     { throwOnError: true },
   );
+  // Request validation schemas, so forms check the API's own constraints instead of a hand-kept copy.
+  await generate(
+    {
+      input: openApiFile,
+      output: {
+        target: path.join(
+          webDirectory,
+          "src/api/generated/controlPlane.zod.ts",
+        ),
+        client: "zod",
+        override: {
+          zod: {
+            generate: {
+              param: false,
+              query: false,
+              header: false,
+              body: true,
+              response: false,
+            },
+          },
+        },
+      },
+    },
+    webDirectory,
+    { throwOnError: true },
+  );
 } finally {
   rmSync(temporaryDirectory, { recursive: true, force: true });
 }

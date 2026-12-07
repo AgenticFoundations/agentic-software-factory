@@ -1,17 +1,19 @@
-import { act, screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Project } from "@/api/generated/controlPlane";
 import {
-  other,
+  otherProject,
   project,
   projectsUrl,
   spyOnProjectPatch,
 } from "@/test/fixtures";
 import { openPath } from "@/test/openPath";
 import { server } from "@/test/server";
+import { openGeneralSettings } from "@/test/settings";
+import { stubViewport } from "@/test/viewport";
 
 function serveProjects(...projects: Project[]): void {
   server.use(
@@ -22,29 +24,6 @@ function serveProjects(...projects: Project[]): void {
       http.get(`${projectsUrl}/${item.id}`, () => HttpResponse.json(item)),
     ),
   );
-}
-
-function stubViewport(): (isNextWide: boolean) => void {
-  let isWide = true;
-  const listeners = new Set<() => void>();
-  vi.stubGlobal("matchMedia", (media: string) => ({
-    get matches() {
-      return isWide;
-    },
-    media,
-    addEventListener: (...[, listener]: [string, () => void]) => {
-      listeners.add(listener);
-    },
-    removeEventListener: (...[, listener]: [string, () => void]) => {
-      listeners.delete(listener);
-    },
-  }));
-  return (isNextWide) => {
-    isWide = isNextWide;
-    act(() => {
-      for (const listener of listeners) listener();
-    });
-  };
 }
 
 describe("project layout", () => {
@@ -79,27 +58,122 @@ describe("project layout", () => {
     expect(resources.getByText("Unsaved changes")).toBeInTheDocument();
   });
 
-  it("restores a cleared field on discard", async () => {
-    serveProjects(project);
+  it("keeps the typed name and updates untouched fields on a background refetch", async () => {
+    let current = project;
+    server.use(
+      http.get(`${projectsUrl}/${project.id}`, () =>
+        HttpResponse.json(current),
+      ),
+      http.get(projectsUrl, () =>
+        HttpResponse.json({ items: [current], next_cursor: null }),
+      ),
+    );
     const user = userEvent.setup();
-    openPath(`/projects/${project.id}/settings`);
+    const router = openPath(`/projects/${project.id}/settings`);
     const general = within(
       await screen.findByRole("form", { name: "General settings" }),
     );
+    const name = general.getByRole("textbox", { name: /Project name/ });
+    await user.type(name, " II");
+    current = { ...project, description: "Changed on the server" };
+    await router.options.context.queryClient.invalidateQueries();
+    await waitFor(() => {
+      expect(general.getByRole("textbox", { name: /Description/ })).toHaveValue(
+        "Changed on the server",
+      );
+    });
+    expect(name).toHaveValue("Atlas II");
+    expect(general.getByText("Unsaved changes")).toBeInTheDocument();
+  });
+
+  it("offers a retry when the project can't load", async () => {
+    let isFailing = true;
+    server.use(
+      http.get(`${projectsUrl}/${project.id}`, () =>
+        isFailing
+          ? new HttpResponse(null, { status: 503 })
+          : HttpResponse.json(project),
+      ),
+      http.get(projectsUrl, () =>
+        HttpResponse.json({ items: [project], next_cursor: null }),
+      ),
+    );
+    const user = userEvent.setup();
+    openPath(`/projects/${project.id}`);
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Couldn't load project",
+      }),
+    ).toBeInTheDocument();
+    isFailing = false;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: project.name }),
+    ).toBeInTheDocument();
+  });
+
+  it("focuses the first invalid field on a rejected save", async () => {
+    serveProjects(project);
+    const user = userEvent.setup();
+    const general = within(await openGeneralSettings());
+    const name = general.getByRole("textbox", { name: /Project name/ });
+    await user.clear(name);
+    await user.click(general.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(name).toHaveFocus();
+    });
+  });
+
+  it("ignores [ with Meta held", async () => {
+    stubViewport();
+    serveProjects(project);
+    const user = userEvent.setup();
+    openPath(`/projects/${project.id}/settings`);
+    await screen.findByRole("form", { name: "General settings" });
+    await user.keyboard("{Meta>}[[{/Meta}");
+    expect(
+      screen.getByRole("button", { name: "Collapse sidebar" }),
+    ).toBeInTheDocument();
+    await user.keyboard("[[");
+    expect(
+      screen.getByRole("button", { name: "Expand sidebar" }),
+    ).toBeInTheDocument();
+  });
+
+  it("ignores [ while a dialog is open", async () => {
+    stubViewport();
+    serveProjects(project);
+    const user = userEvent.setup();
+    openPath(`/projects/${project.id}/settings`);
+    await user.click(
+      await screen.findByRole("button", { name: "Delete project" }),
+    );
+    await screen.findByRole("dialog", { name: `Delete ${project.name}?` });
+    await user.keyboard("[[");
+    expect(
+      screen.getByRole("button", { name: "Collapse sidebar", hidden: true }),
+    ).toBeInTheDocument();
+  });
+
+  it("restores a cleared field on discard", async () => {
+    serveProjects(project);
+    const user = userEvent.setup();
+    const general = within(await openGeneralSettings());
     const description = general.getByRole("textbox", { name: /Description/ });
     await user.clear(description);
     await user.click(general.getByRole("button", { name: "Discard" }));
     expect(description).toHaveValue(project.description);
+    expect(
+      general.getByText("Description", { selector: "label" }),
+    ).toHaveAttribute("data-shrink", "true");
   });
 
   it("rejects an empty project name before saving", async () => {
     serveProjects(project);
     const patch = spyOnProjectPatch();
     const user = userEvent.setup();
-    openPath(`/projects/${project.id}/settings`);
-    const general = within(
-      await screen.findByRole("form", { name: "General settings" }),
-    );
+    const general = within(await openGeneralSettings());
     await user.clear(general.getByRole("textbox", { name: /Project name/ }));
     await user.click(general.getByRole("button", { name: "Save" }));
     expect(
@@ -163,7 +237,7 @@ describe("project layout", () => {
   });
 
   it("switches to another project from the breadcrumb", async () => {
-    serveProjects(project, other);
+    serveProjects(project, otherProject);
     const user = userEvent.setup();
     const router = openPath(`/projects/${project.id}`);
     const breadcrumb = within(
@@ -173,11 +247,13 @@ describe("project layout", () => {
     const menu = within(
       await screen.findByRole("menu", { name: "Switch project" }),
     );
-    await user.click(await menu.findByRole("menuitem", { name: other.name }));
+    await user.click(
+      await menu.findByRole("menuitem", { name: otherProject.name }),
+    );
     expect(
-      await screen.findByRole("heading", { level: 1, name: other.name }),
+      await screen.findByRole("heading", { level: 1, name: otherProject.name }),
     ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe(`/projects/${other.id}`);
+    expect(router.state.location.pathname).toBe(`/projects/${otherProject.id}`);
   });
 
   it("offers a retry when the switcher can't load projects", async () => {
@@ -187,7 +263,10 @@ describe("project layout", () => {
       http.get(projectsUrl, () =>
         isFailing
           ? new HttpResponse(null, { status: 503 })
-          : HttpResponse.json({ items: [project, other], next_cursor: null }),
+          : HttpResponse.json({
+              items: [project, otherProject],
+              next_cursor: null,
+            }),
       ),
     );
     const user = userEvent.setup();
@@ -202,7 +281,7 @@ describe("project layout", () => {
     isFailing = false;
     await user.click(retry);
     expect(
-      await menu.findByRole("menuitem", { name: other.name }),
+      await menu.findByRole("menuitem", { name: otherProject.name }),
     ).toBeInTheDocument();
   });
 

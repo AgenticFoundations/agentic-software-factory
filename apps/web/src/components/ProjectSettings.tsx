@@ -9,7 +9,7 @@ import {
   ProjectNameInput,
   SandboxLimitInput,
 } from "@/components/ProjectFieldInputs";
-import { SettingsForm } from "@/components/SettingsForm";
+import { ProjectSettingsForm } from "@/components/ProjectSettingsForm";
 import { SettingsSection } from "@/components/SettingsSection";
 import { useCurrentProject } from "@/components/useCurrentProject";
 
@@ -100,26 +100,26 @@ export function ProjectSettings(): JSX.Element {
         title="General"
         description="Shown in the project list and at the top of every project page."
       >
-        <SettingsForm
+        <ProjectSettingsForm
           project={project}
           fields={["name", "description"]}
           label="General settings"
         >
           <ProjectNameInput />
           <ProjectDescriptionInput minRows={3} />
-        </SettingsForm>
+        </ProjectSettingsForm>
       </SettingsSection>
       <SettingsSection
         title="Resources"
         description="Each sandbox is an isolated pod with no network access or secrets, where agents run project commands. More sandboxes let more agents work in parallel."
       >
-        <SettingsForm
+        <ProjectSettingsForm
           project={project}
           fields={["max_sandboxes"]}
           label="Resource settings"
         >
           <SandboxLimitInput />
-        </SettingsForm>
+        </ProjectSettingsForm>
       </SettingsSection>
       <SettingsSection
         title="Details"

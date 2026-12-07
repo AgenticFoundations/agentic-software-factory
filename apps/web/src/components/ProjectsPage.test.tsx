@@ -7,6 +7,8 @@ import type { Project } from "@/api/generated/controlPlane";
 import { project, projectsUrl, spyOnProjectPatch } from "@/test/fixtures";
 import { openPath } from "@/test/openPath";
 import { server } from "@/test/server";
+import { openGeneralSettings } from "@/test/settings";
+import { stubViewport } from "@/test/viewport";
 
 describe("project navigation", () => {
   it("keeps loaded projects when the next page fails and resumes from the cursor", async () => {
@@ -132,12 +134,7 @@ describe("project navigation", () => {
   });
 
   it("docks the chat on wide screens, collapses the sidebar and switches projects", async () => {
-    vi.stubGlobal("matchMedia", (media: string) => ({
-      matches: true,
-      media,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }));
+    stubViewport();
     server.use(
       http.get(`${projectsUrl}/${project.id}`, () =>
         HttpResponse.json(project),
@@ -209,10 +206,7 @@ describe("project navigation", () => {
       }),
     );
     const user = userEvent.setup();
-    openPath(`/projects/${project.id}/settings`);
-    const general = within(
-      await screen.findByRole("form", { name: "General settings" }),
-    );
+    const general = within(await openGeneralSettings());
     const resources = within(
       screen.getByRole("form", { name: "Resource settings" }),
     );
@@ -260,10 +254,7 @@ describe("project navigation", () => {
     const patch = spyOnProjectPatch();
     server.use(http.get(url, () => HttpResponse.json(project)));
     const user = userEvent.setup();
-    openPath(`/projects/${project.id}/settings`);
-    const general = within(
-      await screen.findByRole("form", { name: "General settings" }),
-    );
+    const general = within(await openGeneralSettings());
     const name = general.getByRole("textbox", { name: /Project name/ });
     await user.type(name, " draft");
     await user.click(general.getByRole("button", { name: "Discard" }));
@@ -331,6 +322,12 @@ describe("project navigation", () => {
       ),
     );
     openPath(`/projects/${project.id}`);
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Couldn't load project",
+      }),
+    ).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Project not found.",
     );
@@ -338,5 +335,43 @@ describe("project navigation", () => {
       "href",
       "/projects",
     );
+  });
+
+  it("explains invalid values in the create dialog without sending them", async () => {
+    const user = userEvent.setup();
+    const post = vi.fn();
+    server.use(
+      http.get(projectsUrl, () =>
+        HttpResponse.json({ items: [], next_cursor: null }),
+      ),
+      http.post(projectsUrl, () => {
+        post();
+        return HttpResponse.json(project, { status: 201 });
+      }),
+    );
+    openPath("/projects");
+    await user.click(
+      await screen.findByRole("button", { name: "New project" }),
+    );
+    const dialog = within(screen.getByRole("dialog", { name: "New project" }));
+    await user.type(
+      dialog.getByRole("textbox", { name: /Project name/ }),
+      "Atlas",
+    );
+    await user.type(
+      dialog.getByRole("textbox", { name: /Project slug/ }),
+      "Bad Slug",
+    );
+    const limit = dialog.getByRole("spinbutton", { name: /Sandbox limit/ });
+    await user.clear(limit);
+    await user.type(limit, "11");
+    await user.click(dialog.getByRole("button", { name: "Create project" }));
+    expect(
+      await dialog.findByText(
+        "Use lowercase letters, numbers and internal hyphens.",
+      ),
+    ).toBeInTheDocument();
+    expect(dialog.getByText("Use 1 to 10.")).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 
 import { FormTextField } from "@/components/FormTextField";
-import { projectLimits } from "@/components/projectFields";
+import { projectLimits } from "@/components/projectSchema";
 
 export function ProjectNameInput(): JSX.Element {
   return (
@@ -25,7 +25,7 @@ export function ProjectDescriptionInput({
       minRows={minRows}
       name="description"
       label="Description"
-      helperText="What the project is for. Up to 2,000 characters."
+      helperText={`What the project is for. Up to ${projectLimits.descriptionMaxLength.toLocaleString("en-US")} characters.`}
       slotProps={{
         htmlInput: { maxLength: projectLimits.descriptionMaxLength },
       }}
@@ -40,7 +40,7 @@ export function SandboxLimitInput(): JSX.Element {
       type="number"
       name="max_sandboxes"
       label="Sandbox limit"
-      helperText="Maximum concurrent sandboxes, 1 to 10."
+      helperText={`Maximum concurrent sandboxes, ${String(projectLimits.minSandboxes)} to ${String(projectLimits.maxSandboxes)}.`}
       className="max-w-full sm:w-40"
       slotProps={{
         htmlInput: {

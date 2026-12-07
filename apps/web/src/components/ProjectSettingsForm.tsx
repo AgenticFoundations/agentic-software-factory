@@ -8,7 +8,7 @@ import { FormProvider, useForm } from "react-hook-form";
 import type { z } from "zod";
 
 import { type Project, useUpdateProject } from "@/api/generated/controlPlane";
-import { projectSchema } from "@/components/projectFields";
+import { projectFieldError, projectSchema } from "@/components/projectSchema";
 import { useCacheProject } from "@/components/useCacheProject";
 
 type EditableField = "name" | "description" | "max_sandboxes";
@@ -54,7 +54,7 @@ function SaveStatus({
   );
 }
 
-export function SettingsForm({
+export function ProjectSettingsForm({
   project,
   fields,
   label,
@@ -66,7 +66,7 @@ export function SettingsForm({
   readonly children: ReactNode;
 }): JSX.Element {
   const form = useForm({
-    resolver: zodResolver(editableSchema),
+    resolver: zodResolver(editableSchema, { error: projectFieldError }),
     values: editableValues(project, fields),
     // A refetch updates untouched fields but keeps what the user is typing.
     resetOptions: { keepDirtyValues: true },

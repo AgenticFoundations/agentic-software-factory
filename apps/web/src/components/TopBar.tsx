@@ -10,7 +10,7 @@ import type { JSX } from "react";
 
 import { AccountControl } from "@/components/AccountControl";
 import { ColorSchemeToggle } from "@/components/ColorSchemeToggle";
-import { MobileNavigation } from "@/components/Sidebar";
+import { MobileSidebar } from "@/components/Sidebar";
 import { theme } from "@/theme";
 
 export function TopBar(): JSX.Element {
@@ -19,7 +19,7 @@ export function TopBar(): JSX.Element {
   return (
     <AppBar color="transparent" elevation={0} position="static">
       <Toolbar disableGutters className="h-7 min-h-7 gap-1 px-2">
-        {inApp && !isDesktop && <MobileNavigation />}
+        {inApp && !isDesktop && <MobileSidebar />}
         <MuiLink
           component={Link}
           to="/"

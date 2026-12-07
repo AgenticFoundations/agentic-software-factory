@@ -14,7 +14,7 @@ describe("routes", () => {
       ),
     );
   });
-  it("keeps the development portal directly reachable", async () => {
+  it("opens the projects page directly", async () => {
     const testRouter = openPath("/projects");
 
     expect(
@@ -69,4 +69,16 @@ describe("routes", () => {
       expect(testRouter.state.location.pathname).toBe("/");
     },
   );
+
+  it("opens the projects page from the home page", async () => {
+    const user = userEvent.setup();
+    const testRouter = openPath("/");
+    await user.click(
+      await screen.findByRole("link", { name: "Open projects" }),
+    );
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Projects" }),
+    ).toBeInTheDocument();
+    expect(testRouter.state.location.pathname).toBe("/projects");
+  });
 });

@@ -2,7 +2,6 @@ import ChatBubbleOutlined from "@mui/icons-material/ChatBubbleOutlined";
 import Button from "@mui/material/Button";
 import Drawer from "@mui/material/Drawer";
 import LinearProgress from "@mui/material/LinearProgress";
-import MuiLink from "@mui/material/Link";
 import Paper from "@mui/material/Paper";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
@@ -11,7 +10,6 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import {
   createLink,
   type ErrorComponentProps,
-  Link,
   Outlet,
   useMatchRoute,
   useRouter,
@@ -19,10 +17,11 @@ import {
 import { useState, type JSX, type ReactNode } from "react";
 
 import { AgentPanel } from "@/components/AgentPanel";
-import { AppPage } from "@/components/AppPage";
 import { PageHeading } from "@/components/PageHeading";
+import { PageSurface } from "@/components/PageSurface";
 import { ProjectBreadcrumb } from "@/components/ProjectBreadcrumb";
 import { ProjectStatusChip } from "@/components/ProjectStatusChip";
+import { ProjectSwitcher } from "@/components/ProjectSwitcher";
 import { RetryAlert } from "@/components/RetryAlert";
 import { useCurrentProject } from "@/components/useCurrentProject";
 import { theme } from "@/theme";
@@ -112,9 +111,11 @@ export function ProjectLayout(): JSX.Element {
     );
   return (
     <>
-      <AppPage>
+      <PageSurface>
         <div className="flex flex-col gap-1">
-          <ProjectBreadcrumb />
+          <ProjectBreadcrumb>
+            <ProjectSwitcher />
+          </ProjectBreadcrumb>
           <PageHeading
             title={project.name}
             badge={<ProjectStatusChip status={project.status} />}
@@ -131,7 +132,7 @@ export function ProjectLayout(): JSX.Element {
         </div>
         <SectionTabs projectId={project.id} action={chatAction} />
         <Outlet />
-      </AppPage>
+      </PageSurface>
       {isDocked && (
         <Paper variant="outlined" className="shrink-0 overflow-hidden">
           <AgentPanel
@@ -147,9 +148,12 @@ export function ProjectLayout(): JSX.Element {
 
 export function ProjectPending(): JSX.Element {
   return (
-    <AppPage>
+    <PageSurface>
+      <Typography component="h1" className="sr-only">
+        Loading project
+      </Typography>
       <LinearProgress aria-label="Loading project" />
-    </AppPage>
+    </PageSurface>
   );
 }
 
@@ -158,22 +162,15 @@ export function ProjectError({
 }: Readonly<ErrorComponentProps>): JSX.Element {
   const router = useRouter();
   return (
-    <AppPage>
-      <nav aria-label="Breadcrumb">
-        <MuiLink
-          component={Link}
-          to="/projects"
-          variant="body1"
-          underline="hover"
-          color="textSecondary"
-        >
-          Projects
-        </MuiLink>
-      </nav>
+    <PageSurface>
+      <div className="flex flex-col gap-1">
+        <ProjectBreadcrumb />
+        <PageHeading title="Couldn't load project" />
+      </div>
       <RetryAlert
         message={error instanceof Error ? error.message : String(error)}
         onRetry={() => void router.invalidate()}
       />
-    </AppPage>
+    </PageSurface>
   );
 }

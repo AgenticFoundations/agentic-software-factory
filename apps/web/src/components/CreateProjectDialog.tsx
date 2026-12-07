@@ -15,7 +15,7 @@ import {
   ProjectNameInput,
   SandboxLimitInput,
 } from "@/components/ProjectFieldInputs";
-import { projectLimits, projectSchema } from "@/components/projectFields";
+import { projectFieldError, projectSchema } from "@/components/projectSchema";
 import { useCacheProject } from "@/components/useCacheProject";
 
 export function CreateProjectDialog({
@@ -25,7 +25,7 @@ export function CreateProjectDialog({
 }): JSX.Element {
   const titleId = useId();
   const form = useForm({
-    resolver: zodResolver(projectSchema),
+    resolver: zodResolver(projectSchema, { error: projectFieldError }),
     defaultValues: { name: "", slug: "", description: "", max_sandboxes: 1 },
   });
   const cacheProject = useCacheProject();
@@ -67,9 +67,6 @@ export function CreateProjectDialog({
                 name="slug"
                 label="Project slug"
                 helperText="Permanent identifier. Use lowercase letters, numbers, and internal hyphens."
-                slotProps={{
-                  htmlInput: { maxLength: projectLimits.slugMaxLength },
-                }}
               />
               <ProjectDescriptionInput minRows={2} />
               <SandboxLimitInput />

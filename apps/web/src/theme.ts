@@ -76,7 +76,7 @@ export const theme = createTheme({
       fontWeight: 630,
       letterSpacing: "-0.045em",
     },
-    // App scale (14px body): h4 page titles, subtitle1 section titles; the larger variants are for the public pages.
+    // App scale (14px body): h4 page titles, subtitle1 section titles; the larger variants are for the public and error pages.
     h4: {
       fontSize: "1.5rem",
       fontWeight: 650,
@@ -166,7 +166,7 @@ export const theme = createTheme({
         }),
         rounded: ({ theme }) => ({
           borderRadius: 10,
-          fontSize: "0.88rem",
+          fontSize: "0.875rem",
           fontWeight: 650,
           backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.10)`,
           color: theme.vars.palette.primary.main,
@@ -185,9 +185,9 @@ export const theme = createTheme({
         }),
       },
     },
-    // 40px fields: the density of a working tool, not a marketing form.
+    // Small fields by default: the density of a working tool, not a marketing form.
     MuiTextField: { defaultProps: { size: "small" } },
-    // Small fields are 37px at the 14px body size; 10px vertical padding makes them 40px, level with buttons.
+    // Small fields are 37px at the 14px body size; 10px vertical padding makes them 40px, level with buttons, and the resting label moves down to match.
     MuiOutlinedInput: {
       styleOverrides: {
         root: {
