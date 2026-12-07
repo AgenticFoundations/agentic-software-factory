@@ -7,6 +7,7 @@ from asgi_correlation_id import CorrelationIdMiddleware, correlation_id
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi_problem_details import ProblemResponse
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from asf_control_plane.admin.router import router as admin_router
 from asf_control_plane.agents.router import router as agents_router
@@ -25,8 +26,17 @@ from asf_control_plane.web import web_ui
 
 log = structlog.stdlib.get_logger(__name__)
 
-# Only local hosts until auth exists; blocks DNS-rebinding attacks from web pages.
-ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+
+LOCAL_HOSTS = ["127.0.0.1", "localhost"]
+
+
+class HostSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="ASF_")
+
+    # Unless a gateway in front already refuses unknown Host headers, only local hosts are served,
+    # which blocks DNS-rebinding attacks from web pages.
+    gateway_validates_host: bool = False
+
 
 TAGS = [
     {"name": "health", "description": "Whether the service is up and ready to serve."},
@@ -95,7 +105,8 @@ def create_app() -> FastAPI:
         dependencies=[Depends(bind_path_params)],
     )
     # Last added runs first: the request id is set before the access line and host check.
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+    if not HostSettings().gateway_validates_host:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
     app.add_middleware(AccessLogMiddleware)
     app.add_middleware(CorrelationIdMiddleware)
     fastapi_problem_details.init_app(app)

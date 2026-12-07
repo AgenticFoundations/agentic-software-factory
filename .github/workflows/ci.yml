@@ -15,7 +15,8 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # The same architecture as the cluster's nodes, so the image is proven where it will run.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,6 +34,7 @@ jobs:
       - run: uv sync --locked
       - run: pnpm --dir apps/web install # frozen lockfile by default in CI
       - run: make check
+      - run: make build
 
   # After a merge to main: publish the image, then point the deploy repo at it; Argo CD rolls it out.
   deploy:

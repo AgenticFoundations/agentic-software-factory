@@ -99,13 +99,15 @@ flowchart LR
     deploy -->|pulled by| argo
     subgraph cluster["Cluster, namespace asf-system"]
         argo["Argo CD"] --> pg[("Postgres")] --> migrate["Migration Job"] --> cp["Control plane"]
+        gw["Traefik<br/>routes by host name"] --> cp
     end
     ghcr -->|pull| cp
-    user([User]) -->|"Cloudflare Tunnel + Access<br/>asf.rohithkankipati.com"| cp
+    user([User]) -->|"Cloudflare Tunnel + Access<br/>asf.rohithkankipati.com"| gw
 ```
 
 - **Two repositories:** this one builds the image; the deploy repo holds everything that runs in the cluster (cluster config, Argo CD, manifests). The image and its environment variables are the only contract between them.
 - **Every sync** applies Postgres, runs the migration, then rolls out the control plane. A failed migration stops the sync and the running version keeps serving. Rollback is a revert of the tag commit.
+- **Front door:** Traefik routes requests by host name. Each app declares its host in an Ingress, and the control plane relies on the gateway to refuse unknown hosts (outside the cluster it checks them itself).
 - **Postgres** runs under the CloudNativePG operator. Migrations run as the account that owns the tables; the control plane's account may only read and write data.
 - **Secrets** live in GitHub Secrets and reach the cluster encrypted (Sealed Secrets); Kubernetes stores them encrypted at rest.
 
