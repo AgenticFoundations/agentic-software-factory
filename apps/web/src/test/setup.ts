@@ -9,9 +9,17 @@ const unhandledRequests: string[] = [];
 
 beforeAll(() => {
   server.listen({
-    onUnhandledRequest: (request, print) => {
-      unhandledRequests.push(`${request.method} ${request.url}`);
-      print.error();
+    onUnhandledFrame: ({ frame, defaults }) => {
+      const { data } = frame;
+      unhandledRequests.push(
+        typeof data === "object" &&
+          data !== null &&
+          "request" in data &&
+          data.request instanceof Request
+          ? `${data.request.method} ${data.request.url}`
+          : frame.protocol,
+      );
+      defaults.error();
     },
   });
 });
