@@ -70,7 +70,7 @@ Each runtime serves its own OpenAPI document, matching the project's harness ver
 ## Conventions
 
 - HTTP semantics per [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110); create returns `201` with `Location` and the created resource.
-- Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details; they never include internals. A disallowed `Host` header is rejected earlier, with a plain-text `400`.
+- Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details; they never include internals. Unless a gateway in front validates hosts, a disallowed `Host` header is rejected earlier, with a plain-text `400`.
 - Request bodies with unknown fields are rejected with `422`.
 - Everything under `/api/v1`, except `/healthz` and `/readyz`. Other paths outside `/api` serve the web UI from the same origin: its files, or its `index.html` for client-side routes.
 - Lists use cursor pagination: `limit` and `cursor` in, `items` and `next_cursor` out (`null` on the last page).
