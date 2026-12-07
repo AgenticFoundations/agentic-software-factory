@@ -30,7 +30,7 @@ check: ## Lint, format, types, secrets, dead code, duplication, boundaries, depe
 	uv run ruff format --check .
 	uv run pyright
 	uv run skylos secrets-history . --strict
-	git ls-files -z ':!.secrets.baseline' ':!uv.lock' ':!$(WEB_DIR)/pnpm-lock.yaml' | xargs -0 uv run detect-secrets-hook --baseline .secrets.baseline
+	git ls-files -z ':!.secrets.baseline' ':!uv.lock' ':!$(WEB_DIR)/pnpm-lock.yaml' ':!.agents' ':!skills-lock.json' | xargs -0 uv run detect-secrets-hook --baseline .secrets.baseline
 	uv run skylos apps packages services --exclude $(WEB_DIR) --quality --select $(SKYLOS_RULES) --format concise --no-upload
 	uv run pylint apps packages services
 	uv run lint-imports

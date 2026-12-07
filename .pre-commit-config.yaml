@@ -1,5 +1,7 @@
 # Runs on every commit. Install once with: uv run pre-commit install
 # All hooks use tools from the project environments (uv, pnpm), so nothing is installed globally.
+# Vendored agent skills are upstream code pinned by hash in skills-lock.json; hooks must not touch them.
+exclude: ^(\.agents/|skills-lock\.json$)
 repos:
   - repo: local
     hooks:
