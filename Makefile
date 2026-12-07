@@ -5,9 +5,10 @@ AUDIT_IGNORE =
 ALEMBIC = uv run alembic -c apps/control_plane/alembic.ini
 WEB_DIR = apps/web
 COMPOSE = docker compose -f infrastructure/compose/compose.yaml --env-file .env
+IMAGE = asf-control-plane:$(shell git describe --always --dirty --exclude '*')
 
 .DEFAULT_GOAL := help
-.PHONY: help install fix test check build dev dc-up dc-down db-revision db-reset
+.PHONY: help install fix test check build image dev dc-up dc-down db-revision db-reset
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -44,6 +45,9 @@ check: ## Run everything CI runs: lint, format, types, secrets, dead code, dupli
 build: ## Build Python packages (wheels) and the web UI the control plane serves
 	uv build --all-packages --out-dir dist
 	pnpm --dir $(WEB_DIR) build
+
+image: ## Build the control plane container image, tagged with the git version
+	docker build -f infrastructure/docker/control-plane.Dockerfile -t $(IMAGE) .
 
 dev: dc-up ## Start dependencies, migrate, run the API and web UI with hot reload (UI http://127.0.0.1:5173, API docs :8000/docs)
 	$(ALEMBIC) upgrade head
