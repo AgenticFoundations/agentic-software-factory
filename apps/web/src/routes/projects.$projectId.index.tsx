@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { ProjectChat } from "@/components/ProjectChat";
+import { ProjectOverview } from "@/components/ProjectOverview";
 
 export const Route = createFileRoute("/projects/$projectId/")({
-  component: ProjectChat,
+  component: ProjectOverview,
 });

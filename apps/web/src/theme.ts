@@ -71,20 +71,42 @@ export const theme = createTheme({
       fontWeight: 630,
       letterSpacing: "-0.045em",
     },
-    h5: { fontWeight: 640, letterSpacing: "-0.035em" },
-    subtitle1: { fontWeight: 640, letterSpacing: "-0.022em" },
-    subtitle2: { fontWeight: 600 },
-    button: {
-      textTransform: "none",
+    // App scale (14px body): h4 page titles, h6 section titles; the larger variants are for the public pages.
+    h4: {
+      fontSize: "1.5rem",
       fontWeight: 650,
-      letterSpacing: "-0.015em",
+      letterSpacing: "-0.025em",
+      lineHeight: 1.25,
     },
+    h5: { fontWeight: 640, letterSpacing: "-0.035em" },
+    h6: {
+      fontSize: "1rem",
+      fontWeight: 620,
+      letterSpacing: "-0.015em",
+      lineHeight: 1.4,
+    },
+    subtitle1: {
+      fontSize: "0.9375rem",
+      fontWeight: 620,
+      letterSpacing: "-0.015em",
+      lineHeight: 1.45,
+    },
+    subtitle2: { fontSize: "0.8125rem", fontWeight: 600, lineHeight: 1.45 },
+    body1: { fontSize: "0.875rem", lineHeight: 1.55 },
+    body2: { fontSize: "0.8125rem", lineHeight: 1.5 },
+    caption: { fontSize: "0.75rem", lineHeight: 1.45 },
+    button: {
+      fontSize: "0.875rem",
+      textTransform: "none",
+      fontWeight: 500,
+      letterSpacing: "-0.01em",
+    },
+    // Small uppercase labels that name a group, such as sidebar sections.
     overline: {
-      fontFamily: monospace,
       fontWeight: 600,
-      fontSize: "0.69rem",
-      letterSpacing: "0.075em",
-      lineHeight: 1.75,
+      fontSize: "0.6875rem",
+      letterSpacing: "0.06em",
+      lineHeight: 1.5,
     },
     fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
   },
@@ -93,11 +115,55 @@ export const theme = createTheme({
     MuiButton: {
       defaultProps: { disableElevation: true },
       styleOverrides: {
-        root: { borderRadius: 8, paddingInline: 16, minHeight: 40 },
+        // One control height across the app: 40px buttons match 40px fields; small buttons are 32px.
+        root: ({ theme }) => ({
+          borderRadius: 8,
+          paddingInline: 16,
+          minHeight: 40,
+          variants: [
+            {
+              props: { size: "small" },
+              style: { paddingInline: 12, minHeight: 32 },
+            },
+            // A disabled primary action stays recognisable as that action, just not ready yet.
+            {
+              props: { variant: "contained", color: "primary" },
+              style: {
+                "&.Mui-disabled": {
+                  backgroundColor: theme.vars.palette.primary.main,
+                  color: theme.vars.palette.primary.contrastText,
+                  opacity: 0.4,
+                },
+              },
+            },
+          ],
+        }),
+      },
+    },
+    MuiListItemButton: {
+      styleOverrides: {
+        root: ({ theme }) => ({
+          borderRadius: 8,
+          "&.Mui-selected": {
+            color: theme.vars.palette.primary.main,
+            "& .MuiSvgIcon-root": { color: theme.vars.palette.primary.main },
+          },
+        }),
       },
     },
     MuiAvatar: {
       styleOverrides: {
+        // Square avatars are the ASF brand mark: an inverted tile that reads in both color schemes.
+        square: ({ theme }) => ({
+          borderRadius: 10,
+          backgroundColor: theme.vars.palette.text.primary,
+          color: theme.vars.palette.background.paper,
+        }),
+        // Circular avatars stand for agents, the only place the secondary (orchid) color appears.
+        circular: ({ theme }) => ({
+          backgroundColor: `rgba(${theme.vars.palette.secondary.mainChannel} / 0.12)`,
+          color: theme.vars.palette.secondary.main,
+        }),
         rounded: ({ theme }) => ({
           borderRadius: 10,
           fontSize: "0.88rem",
@@ -107,17 +173,20 @@ export const theme = createTheme({
         }),
       },
     },
-    MuiAppBar: {
+    // Tab labels sit on the page's left edge instead of inside padded boxes.
+    MuiTabs: { styleOverrides: { root: { minHeight: 44 } } },
+    MuiTab: {
       styleOverrides: {
         root: ({ theme }) => ({
-          backgroundColor: theme.vars.palette.background.paper,
-          "& .MuiAvatar-root": {
-            backgroundColor: theme.vars.palette.text.primary,
-            color: theme.vars.palette.background.paper,
-          },
+          minWidth: 0,
+          minHeight: 44,
+          paddingInline: 0,
+          marginRight: theme.spacing(3),
         }),
       },
     },
+    // 40px fields: the density of a working tool, not a marketing form.
+    MuiTextField: { defaultProps: { size: "small" } },
     MuiTableCell: {
       styleOverrides: {
         root: ({ theme }) => ({
@@ -125,7 +194,8 @@ export const theme = createTheme({
           [theme.breakpoints.down("sm")]: { padding: theme.spacing(1.5) },
         }),
         head: ({ theme }) => ({
-          ...theme.typography.overline,
+          ...theme.typography.body2,
+          fontWeight: 600,
           color: theme.vars.palette.text.secondary,
           backgroundColor: theme.vars.palette.background.default,
         }),

@@ -30,7 +30,7 @@ describe("routes", () => {
       trigger: "Log in",
       title: "A workspace for your AI engineering team",
     },
-    { path: "/projects", trigger: "Account", title: "Projects" },
+    { path: "/projects", trigger: "Log in", title: "Projects" },
   ])(
     "explains login availability at $path",
     async ({ path, trigger, title }) => {
@@ -40,9 +40,8 @@ describe("routes", () => {
         await screen.findByRole("heading", { level: 1, name: title }),
       ).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: trigger }));
-      expect(
-        await screen.findByRole("dialog", { name: "Account" }),
-      ).toHaveTextContent("Login is not implemented yet.");
+      const account = await screen.findByRole("dialog", { name: "Account" });
+      expect(account).toHaveTextContent("Login is not implemented yet.");
       await user.keyboard("{Escape}");
       expect(testRouter.state.location.pathname).toBe(path);
     },
@@ -63,9 +62,6 @@ describe("routes", () => {
       expect(testRouter.state.location.pathname).toBe(path);
       expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
       expect(screen.getByRole("banner")).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: /^Switch to (dark|light) mode$/ }),
-      ).toBeInTheDocument();
 
       const homeLink = screen.getByRole("link", { name: "Back to home" });
       expect(homeLink).toHaveAttribute("href", "/");

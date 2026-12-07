@@ -112,14 +112,14 @@ export function SettingsForm({
         // Remount on a saved value so inputs show what the server stored (e.g. a trimmed name).
         key={JSON.stringify(fields.map((field) => project[field]))}
         disabled={update.isPending}
-        className="m-0 flex min-w-0 flex-col gap-3 border-0 p-3"
+        className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-3 pb-2"
       >
         {children}
         {update.isError && (
           <Alert severity="error">{update.error.message}</Alert>
         )}
       </fieldset>
-      <div className="flex flex-wrap items-center justify-end gap-1 border-t border-divider bg-background px-3 py-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-1 px-3 pb-3">
         <SaveStatus dirty={dirty} saved={saved} />
         <Button type="reset" disabled={!dirty || update.isPending}>
           Discard

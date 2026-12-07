@@ -17,10 +17,10 @@ export function SettingsSection({
   return (
     <section
       aria-labelledby={titleId}
-      className="grid gap-2 lg:grid-cols-3 lg:gap-5"
+      className="grid gap-2 lg:grid-cols-3 lg:gap-4"
     >
       <div className="flex max-w-prose flex-col gap-0.5">
-        <Typography id={titleId} component="h3" variant="subtitle1">
+        <Typography id={titleId} component="h2" variant="subtitle1">
           {title}
         </Typography>
         <Typography variant="body2" color="textSecondary">

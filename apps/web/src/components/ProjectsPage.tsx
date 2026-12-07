@@ -2,7 +2,6 @@ import Add from "@mui/icons-material/Add";
 import FolderOpenOutlined from "@mui/icons-material/FolderOpenOutlined";
 import Avatar from "@mui/material/Avatar";
 import Button from "@mui/material/Button";
-import Container from "@mui/material/Container";
 import LinearProgress from "@mui/material/LinearProgress";
 import Paper from "@mui/material/Paper";
 import Table from "@mui/material/Table";
@@ -20,6 +19,7 @@ import {
 } from "@/api/generated/controlPlane";
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
 import { PageHeading } from "@/components/PageHeading";
+import { PortalPage } from "@/components/PortalPage";
 import { ProjectRow } from "@/components/ProjectRow";
 import { RetryAlert } from "@/components/RetryAlert";
 
@@ -100,11 +100,7 @@ function ProjectList(): JSX.Element {
 export function ProjectsPage(): JSX.Element {
   const [creating, setCreating] = useState(false);
   return (
-    <Container
-      component="main"
-      maxWidth="lg"
-      className="flex flex-1 flex-col gap-4 py-3 sm:gap-5 sm:py-5"
-    >
+    <PortalPage>
       <PageHeading
         title="Projects"
         action={
@@ -127,6 +123,6 @@ export function ProjectsPage(): JSX.Element {
           }}
         />
       )}
-    </Container>
+    </PortalPage>
   );
 }

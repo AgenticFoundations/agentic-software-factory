@@ -1,13 +1,13 @@
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import { useParams } from "@tanstack/react-router";
 import type { JSX, ReactNode } from "react";
 
-import { type Project, useGetProject } from "@/api/generated/controlPlane";
+import type { Project } from "@/api/generated/controlPlane";
 import { CopyButton } from "@/components/CopyButton";
 import { DeleteProject } from "@/components/DeleteProject";
 import { SettingsForm } from "@/components/SettingsForm";
 import { SettingsSection } from "@/components/SettingsSection";
+import { useCurrentProject } from "@/components/useCurrentProject";
 
 const timestampFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
@@ -30,7 +30,7 @@ function Detail({
   readonly children: ReactNode;
 }): JSX.Element {
   return (
-    <div className="grid gap-0.5 px-3 py-2 sm:grid-cols-3 sm:gap-2">
+    <div className="grid gap-0.5 px-3 py-1.5 sm:grid-cols-3 sm:gap-2">
       <dt>
         <Typography variant="body2" color="textSecondary">
           {label}
@@ -56,7 +56,7 @@ function ProjectDetails({
   readonly project: Project;
 }): JSX.Element {
   return (
-    <dl className="m-0 divide-y divide-divider">
+    <dl className="m-0 py-1.5">
       <Detail label="Project ID">
         <Typography component="code" variant="body2">
           {project.id}
@@ -89,21 +89,10 @@ function ProjectDetails({
 }
 
 export function ProjectConfig(): JSX.Element | null {
-  const { projectId } = useParams({ from: "/projects/$projectId" });
-  const { data: project } = useGetProject(projectId, {
-    query: { refetchOnMount: false },
-  });
+  const project = useCurrentProject();
   if (!project) return null;
   return (
-    <section aria-labelledby="configuration" className="flex flex-col gap-4">
-      <div className="flex flex-col gap-0.5">
-        <Typography id="configuration" variant="h5" component="h2">
-          Configuration
-        </Typography>
-        <Typography variant="body2" color="textSecondary">
-          How this project appears and how much its agents may run at once.
-        </Typography>
-      </div>
+    <div className="flex max-w-5xl flex-col gap-6">
       <SettingsSection
         title="General"
         description="Shown in the project list and at the top of every workspace page."
@@ -167,6 +156,6 @@ export function ProjectConfig(): JSX.Element | null {
           <DeleteProject project={project} />
         </SettingsSection>
       )}
-    </section>
+    </div>
   );
 }

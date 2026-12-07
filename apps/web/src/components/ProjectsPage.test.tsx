@@ -113,24 +113,37 @@ describe("project navigation", () => {
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/projects/${project.id}`);
     expect(screen.getByRole("banner")).toBe(banner);
-    expect(
-      await screen.findByRole("heading", { name: "Chat" }),
-    ).toBeInTheDocument();
-    await user.click(
-      screen.getByRole("button", { name: "Open workspace menu" }),
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+      "aria-selected",
+      "true",
     );
-    await user.click(screen.getByRole("link", { name: "Configuration" }));
     expect(
-      await screen.findByRole("heading", { name: "Configuration" }),
+      await screen.findByRole("heading", { name: "Agents" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Settings" }));
+    expect(
+      await screen.findByRole("heading", { name: "General" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("banner")).toBe(banner);
-    await user.click(screen.getByRole("link", { name: "Projects" }));
+    await user.click(screen.getByRole("button", { name: "Chat" }));
+    const chat = within(
+      await screen.findByRole("complementary", { name: "Agent chat" }),
+    );
+    expect(
+      chat.getByRole("textbox", { name: "Message the project manager" }),
+    ).toBeDisabled();
+    await user.click(chat.getByRole("button", { name: "Hide chat" }));
+    await user.click(await screen.findByRole("button", { name: "Open menu" }));
+    const menu = within(
+      await screen.findByRole("navigation", { name: "Main" }),
+    );
+    await user.click(menu.getByRole("link", { name: "Projects" }));
     expect(
       await screen.findByRole("heading", { level: 1, name: "Projects" }),
     ).toBeInTheDocument();
   });
 
-  it("collapses the desktop sidebar and opens Chat from a configuration deep link", async () => {
+  it("docks the chat on wide screens, collapses the sidebar and switches projects", async () => {
     vi.stubGlobal("matchMedia", (media: string) => ({
       matches: true,
       media,
@@ -141,29 +154,49 @@ describe("project navigation", () => {
       http.get(`${projectsUrl}/${project.id}`, () =>
         HttpResponse.json(project),
       ),
+      http.get(projectsUrl, () =>
+        HttpResponse.json({ items: [project], next_cursor: null }),
+      ),
     );
     const user = userEvent.setup();
-    openPath(`/projects/${project.id}/settings`);
+    const router = openPath(`/projects/${project.id}/settings`);
     expect(
-      await screen.findByRole("heading", { name: "Configuration" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Configuration" })).toHaveAttribute(
+      await screen.findByRole("tab", { name: "Settings" }),
+    ).toHaveAttribute("aria-selected", "true");
+    const main = within(screen.getByRole("navigation", { name: "Main" }));
+    expect(main.getByRole("link", { name: "Projects" })).toHaveAttribute(
       "aria-current",
       "page",
     );
-    expect(screen.getByRole("link", { name: "Projects" })).not.toHaveAttribute(
-      "aria-current",
-    );
+    const chat = screen.getByRole("complementary", { name: "Agent chat" });
+    expect(
+      screen.queryByRole("button", { name: "Chat" }),
+    ).not.toBeInTheDocument();
+    await user.click(within(chat).getByRole("button", { name: "Hide chat" }));
+    expect(chat).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Chat" }));
+    expect(
+      screen.getByRole("complementary", { name: "Agent chat" }),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
     expect(
       screen.getByRole("button", { name: "Expand sidebar" }),
     ).toHaveAttribute("aria-expanded", "false");
-    await user.click(screen.getByRole("link", { name: "Chat" }));
+    const breadcrumb = within(
+      screen.getByRole("navigation", { name: "Breadcrumb" }),
+    );
+    await user.click(breadcrumb.getByRole("button", { name: project.name }));
+    const switcher = within(
+      await screen.findByRole("menu", { name: "Switch project" }),
+    );
     expect(
-      await screen.findByRole("heading", { name: "Chat" }),
+      await switcher.findByRole("menuitem", { name: project.name }),
+    ).toHaveClass("Mui-selected");
+    await user.click(switcher.getByRole("menuitem", { name: "All projects" }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Projects" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Expand sidebar" }));
-    expect(screen.getByRole("link", { name: "Projects" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/projects");
   });
 
   it("saves each section inline, retrying with the draft intact", async () => {
