@@ -1,0 +1,84 @@
+{
+  "skills": {
+    "frontend-design": {
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "installMode": "copy",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "material-ui-styling": {
+      "commit": "eb5ec306519d879f57f56d2ee104a8ec395fc1b5",
+      "computedHash": "de001e8b94d49dc4e733fecbaf48dd0755821d04821326a9c069af29df5b0495",
+      "skillPath": "skills/material-ui-styling/SKILL.md",
+      "source": "mui/material-ui",
+      "sourceType": "github"
+    },
+    "material-ui-tailwind": {
+      "commit": "eb5ec306519d879f57f56d2ee104a8ec395fc1b5",
+      "computedHash": "048fe2035ac315249fbbe70df1fbcf1c16234efd66a52d17e46942b483efad4d",
+      "skillPath": "skills/material-ui-tailwind/SKILL.md",
+      "source": "mui/material-ui",
+      "sourceType": "github"
+    },
+    "material-ui-theming": {
+      "commit": "eb5ec306519d879f57f56d2ee104a8ec395fc1b5",
+      "computedHash": "b3180bb67516fd055dc1c53536e95ee14f16e73bf400e5d08ceddacff3dff3c1",
+      "skillPath": "skills/material-ui-theming/SKILL.md",
+      "source": "mui/material-ui",
+      "sourceType": "github"
+    },
+    "refactoring-ui": {
+      "commit": "436074a61568d7805e94607bdedec4a73784a6da",
+      "computedHash": "d995183dd20c1685f8eda5bc6a9f537846354589026d64bc3aac80c2e7e8ce6b",
+      "skillPath": "refactoring-ui/SKILL.md",
+      "source": "wondelai/skills",
+      "sourceType": "github"
+    },
+    "router-query": {
+      "commit": "b8fbe03407df72f2c951a40b66255a47ff70635a",
+      "computedHash": "b02168c6d8af487b6e0965401514de4c09ee08e829b5329fb998d3538f374cf6",
+      "skillPath": "packages/react-router/skills/compositions/router-query/SKILL.md",
+      "source": "TanStack/router",
+      "sourceType": "github"
+    },
+    "ui-ux-pro-max": {
+      "commit": "10228aa6ab781b803a3f3fe9e47c19344376d728",
+      "computedHash": "608f852279c8d796c1e59ddb5a020c1d4f50918d4fea47fe0a8bc6571729cf59",
+      "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "sourceType": "github"
+    },
+    "ux-layout-spacing-grids": {
+      "commit": "5007cd0241ccaa51ae2e4681f9618912dc10e239",
+      "computedHash": "c72fc380604d7eaca04f7b80312706c7c285550732c56ffaef49cc9bd77ea291",
+      "skillPath": "ux/foundations/layout-spacing-grids/SKILL.md",
+      "source": "Uxcel-Lab/product-skills",
+      "sourceType": "github"
+    },
+    "vercel-composition-patterns": {
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "computedHash": "f711ed8b16162eaa712abbcdbbae6c926f86c57e60127735fecc3ad0dd85b3fa",
+      "skillPath": "skills/composition-patterns/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "vercel-react-best-practices": {
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "computedHash": "7991ed4fbecdac23f47c1a40c243e00a212a9e7f3604db93959b3ae11dffe299",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "web-design-guidelines": {
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "computedHash": "5994e4cfd86144903d2ba750f862b9e36af15e3297aac983679e347b99f6cb71",
+      "installMode": "copy",
+      "skillPath": "skills/web-design-guidelines/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

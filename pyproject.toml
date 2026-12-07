@@ -52,6 +52,8 @@ asf-sandbox-runtime = { workspace = true }
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# Vendored agent skills (pinned in skills-lock.json); upstream owns their code.
+extend-exclude = [".agents"]
 
 [tool.ruff.lint]
 select = [
