@@ -4,21 +4,9 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Project } from "@/api/generated/controlPlane";
+import { project, projectsUrl, spyOnProjectPatch } from "@/test/fixtures";
 import { openPath } from "@/test/openPath";
 import { server } from "@/test/server";
-
-const projectsUrl = "/api/v1/projects";
-const project: Project = {
-  id: "5e694fc1-ecb5-4682-90ad-0efa94a94752",
-  name: "Atlas",
-  slug: "atlas",
-  description: "Build an observatory",
-  status: "active",
-  created_at: "2026-12-01T12:00:00Z",
-  updated_at: "2026-12-01T12:00:00Z",
-  max_sandboxes: 1,
-  harness_version: "0.1.0",
-};
 
 describe("project navigation", () => {
   it("keeps loaded projects when the next page fails and resumes from the cursor", async () => {
@@ -66,7 +54,7 @@ describe("project navigation", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("creates a project, refreshes the list, and opens its workspace by ID", async () => {
+  it("creates a project, refreshes the list, and opens it by ID", async () => {
     const user = userEvent.setup();
     const items: Project[] = [];
     let submitted: unknown;
@@ -130,7 +118,7 @@ describe("project navigation", () => {
       await screen.findByRole("complementary", { name: "Agent chat" }),
     );
     expect(
-      chat.getByRole("textbox", { name: "Message the project manager" }),
+      chat.getByRole("textbox", { name: "Message the product manager" }),
     ).toBeDisabled();
     await user.click(chat.getByRole("button", { name: "Hide chat" }));
     await user.click(await screen.findByRole("button", { name: "Open menu" }));
@@ -269,14 +257,8 @@ describe("project navigation", () => {
 
   it("discards drafts without saving and copies identifiers", async () => {
     const url = `${projectsUrl}/${project.id}`;
-    const patch = vi.fn();
-    server.use(
-      http.get(url, () => HttpResponse.json(project)),
-      http.patch(url, () => {
-        patch();
-        return HttpResponse.json(project);
-      }),
-    );
+    const patch = spyOnProjectPatch();
+    server.use(http.get(url, () => HttpResponse.json(project)));
     const user = userEvent.setup();
     openPath(`/projects/${project.id}/settings`);
     const general = within(

@@ -25,27 +25,20 @@ describe("routes", () => {
   });
 
   it.each([
-    {
-      path: "/",
-      trigger: "Log in",
-      title: "A workspace for your AI engineering team",
-    },
-    { path: "/projects", trigger: "Log in", title: "Projects" },
-  ])(
-    "explains login availability at $path",
-    async ({ path, trigger, title }) => {
-      const user = userEvent.setup();
-      const testRouter = openPath(path);
-      expect(
-        await screen.findByRole("heading", { level: 1, name: title }),
-      ).toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: trigger }));
-      const account = await screen.findByRole("dialog", { name: "Account" });
-      expect(account).toHaveTextContent("Login is not implemented yet.");
-      await user.keyboard("{Escape}");
-      expect(testRouter.state.location.pathname).toBe(path);
-    },
-  );
+    { path: "/", title: "A workspace for your AI engineering team" },
+    { path: "/projects", title: "Projects" },
+  ])("explains login availability at $path", async ({ path, title }) => {
+    const user = userEvent.setup();
+    const testRouter = openPath(path);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: title }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Log in" }));
+    const account = await screen.findByRole("dialog", { name: "Account" });
+    expect(account).toHaveTextContent("Login is not implemented yet.");
+    await user.keyboard("{Escape}");
+    expect(testRouter.state.location.pathname).toBe(path);
+  });
 
   it.each(["/missing", "/projects/missing/agents"])(
     "shows the 404 page for %s inside the app shell and offers a route home",

@@ -6,8 +6,10 @@
  * OpenAPI spec version: 0.0.0
  */
 import {
+  queryOptions as queryOptionsBuilder,
   useMutation,
-  useQuery
+  useQuery,
+  useSuspenseQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
@@ -21,7 +23,9 @@ import type {
   UseMutationOptions,
   UseMutationResult,
   UseQueryOptions,
-  UseQueryResult
+  UseQueryResult,
+  UseSuspenseQueryOptions,
+  UseSuspenseQueryResult
 } from '@tanstack/react-query';
 
 import { request } from '../request';
@@ -2145,6 +2149,73 @@ export function useHealthz<TData = Awaited<ReturnType<typeof healthz>>, TError =
 
 
 
+export const getHealthzSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof healthz>>, TError = ErrorType<HealthzDefault>>( options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof healthz>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getHealthzQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof healthz>>> = ({ signal }) => healthz({ signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof healthz>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type HealthzSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof healthz>>>
+export type HealthzSuspenseQueryError = ErrorType<HealthzDefault>
+
+
+/**
+ * `ok` while the process runs. Does not check the model gateway or the database.
+ * @summary Health check
+ */
+export function useHealthzSuspense<TData = Awaited<ReturnType<typeof healthz>>, TError = ErrorType<HealthzDefault>>(
+  options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof healthz>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * `ok` while the process runs. Does not check the model gateway or the database.
+ * @summary Health check
+ */
+export function useHealthzSuspense<TData = Awaited<ReturnType<typeof healthz>>, TError = ErrorType<HealthzDefault>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof healthz>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * `ok` while the process runs. Does not check the model gateway or the database.
+ * @summary Health check
+ */
+export function useHealthzSuspense<TData = Awaited<ReturnType<typeof healthz>>, TError = ErrorType<HealthzDefault>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof healthz>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * `ok` while the process runs. Does not check the model gateway or the database.
+ * @summary Health check
+ */
+export function useHealthzSuspense<TData = Awaited<ReturnType<typeof healthz>>, TError = ErrorType<HealthzDefault>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof healthz>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getHealthzSuspenseQueryOptions(options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getReadyzUrl = () => {
 
@@ -2250,6 +2321,73 @@ export function useReadyz<TData = Awaited<ReturnType<typeof readyz>>, TError = E
   const queryOptions = getReadyzQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getReadyzSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof readyz>>, TError = ErrorType<Readyz503 | ReadyzDefault>>( options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof readyz>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getReadyzQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof readyz>>> = ({ signal }) => readyz({ signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof readyz>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ReadyzSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof readyz>>>
+export type ReadyzSuspenseQueryError = ErrorType<Readyz503 | ReadyzDefault>
+
+
+/**
+ * `ok` when the control plane can serve requests: its database answers. Does not check the model gateway.
+ * @summary Readiness check
+ */
+export function useReadyzSuspense<TData = Awaited<ReturnType<typeof readyz>>, TError = ErrorType<Readyz503 | ReadyzDefault>>(
+  options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof readyz>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * `ok` when the control plane can serve requests: its database answers. Does not check the model gateway.
+ * @summary Readiness check
+ */
+export function useReadyzSuspense<TData = Awaited<ReturnType<typeof readyz>>, TError = ErrorType<Readyz503 | ReadyzDefault>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof readyz>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * `ok` when the control plane can serve requests: its database answers. Does not check the model gateway.
+ * @summary Readiness check
+ */
+export function useReadyzSuspense<TData = Awaited<ReturnType<typeof readyz>>, TError = ErrorType<Readyz503 | ReadyzDefault>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof readyz>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * `ok` when the control plane can serve requests: its database answers. Does not check the model gateway.
+ * @summary Readiness check
+ */
+export function useReadyzSuspense<TData = Awaited<ReturnType<typeof readyz>>, TError = ErrorType<Readyz503 | ReadyzDefault>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof readyz>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getReadyzSuspenseQueryOptions(options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2532,6 +2670,73 @@ export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>
 
 
 
+export const getListProjectsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>>(params?: ListProjectsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProjectsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProjects>>> = ({ signal }) => listProjects(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListProjectsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listProjects>>>
+export type ListProjectsSuspenseQueryError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>
+
+
+/**
+ * Active and stopped projects, newest first; deleted ones are omitted.
+ * @summary List projects
+ */
+export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>>(
+ params: undefined |  ListProjectsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Active and stopped projects, newest first; deleted ones are omitted.
+ * @summary List projects
+ */
+export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>>(
+ params?: ListProjectsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Active and stopped projects, newest first; deleted ones are omitted.
+ * @summary List projects
+ */
+export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>>(
+ params?: ListProjectsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Active and stopped projects, newest first; deleted ones are omitted.
+ * @summary List projects
+ */
+export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>>(
+ params?: ListProjectsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListProjectsSuspenseQueryOptions(params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetProjectUrl = (projectId: string,) => {
 
@@ -2637,6 +2842,73 @@ export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TE
   const queryOptions = getGetProjectQueryOptions(projectId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetProjectSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>>(projectId: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetProjectQueryKey(projectId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProject>>> = ({ signal }) => getProject(projectId, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetProjectSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getProject>>>
+export type GetProjectSuspenseQueryError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>
+
+
+/**
+ * The project and its current status.
+ * @summary Get a project
+ */
+export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>>(
+ projectId: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The project and its current status.
+ * @summary Get a project
+ */
+export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>>(
+ projectId: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The project and its current status.
+ * @summary Get a project
+ */
+export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>>(
+ projectId: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The project and its current status.
+ * @summary Get a project
+ */
+export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>>(
+ projectId: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetProjectSuspenseQueryOptions(projectId,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3156,6 +3428,78 @@ export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listPr
 
 
 
+export const getListProjectSandboxesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>>(projectId: string,
+    params?: ListProjectSandboxesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjectSandboxes>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProjectSandboxesQueryKey(projectId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProjectSandboxes>>> = ({ signal }) => listProjectSandboxes(projectId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjectSandboxes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListProjectSandboxesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listProjectSandboxes>>>
+export type ListProjectSandboxesSuspenseQueryError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>
+
+
+/**
+ * The project's sandboxes, live from Kubernetes, with the agents in each.
+ * @summary List a project's sandboxes
+ */
+export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>>(
+ projectId: string,
+    params: undefined |  ListProjectSandboxesParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjectSandboxes>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The project's sandboxes, live from Kubernetes, with the agents in each.
+ * @summary List a project's sandboxes
+ */
+export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>>(
+ projectId: string,
+    params?: ListProjectSandboxesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjectSandboxes>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The project's sandboxes, live from Kubernetes, with the agents in each.
+ * @summary List a project's sandboxes
+ */
+export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>>(
+ projectId: string,
+    params?: ListProjectSandboxesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjectSandboxes>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The project's sandboxes, live from Kubernetes, with the agents in each.
+ * @summary List a project's sandboxes
+ */
+export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>>(
+ projectId: string,
+    params?: ListProjectSandboxesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjectSandboxes>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListProjectSandboxesSuspenseQueryOptions(projectId,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListAgentDefinitionsUrl = (params?: ListAgentDefinitionsParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -3277,6 +3621,73 @@ export function useListAgentDefinitions<TData = Awaited<ReturnType<typeof listAg
 
 
 
+export const getListAgentDefinitionsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listAgentDefinitions>>, TError = ErrorType<ListAgentDefinitions422 | ListAgentDefinitions501 | ListAgentDefinitionsDefault>>(params?: ListAgentDefinitionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAgentDefinitions>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAgentDefinitionsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAgentDefinitions>>> = ({ signal }) => listAgentDefinitions(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAgentDefinitions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListAgentDefinitionsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listAgentDefinitions>>>
+export type ListAgentDefinitionsSuspenseQueryError = ErrorType<ListAgentDefinitions422 | ListAgentDefinitions501 | ListAgentDefinitionsDefault>
+
+
+/**
+ * Agent kinds a project can use, ordered by key.
+ * @summary List agent definitions
+ */
+export function useListAgentDefinitionsSuspense<TData = Awaited<ReturnType<typeof listAgentDefinitions>>, TError = ErrorType<ListAgentDefinitions422 | ListAgentDefinitions501 | ListAgentDefinitionsDefault>>(
+ params: undefined |  ListAgentDefinitionsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAgentDefinitions>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Agent kinds a project can use, ordered by key.
+ * @summary List agent definitions
+ */
+export function useListAgentDefinitionsSuspense<TData = Awaited<ReturnType<typeof listAgentDefinitions>>, TError = ErrorType<ListAgentDefinitions422 | ListAgentDefinitions501 | ListAgentDefinitionsDefault>>(
+ params?: ListAgentDefinitionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAgentDefinitions>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Agent kinds a project can use, ordered by key.
+ * @summary List agent definitions
+ */
+export function useListAgentDefinitionsSuspense<TData = Awaited<ReturnType<typeof listAgentDefinitions>>, TError = ErrorType<ListAgentDefinitions422 | ListAgentDefinitions501 | ListAgentDefinitionsDefault>>(
+ params?: ListAgentDefinitionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAgentDefinitions>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Agent kinds a project can use, ordered by key.
+ * @summary List agent definitions
+ */
+export function useListAgentDefinitionsSuspense<TData = Awaited<ReturnType<typeof listAgentDefinitions>>, TError = ErrorType<ListAgentDefinitions422 | ListAgentDefinitions501 | ListAgentDefinitionsDefault>>(
+ params?: ListAgentDefinitionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAgentDefinitions>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAgentDefinitionsSuspenseQueryOptions(params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetAgentDefinitionUrl = (agentKey: string,) => {
 
@@ -3382,6 +3793,73 @@ export function useGetAgentDefinition<TData = Awaited<ReturnType<typeof getAgent
   const queryOptions = getGetAgentDefinitionQueryOptions(agentKey,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetAgentDefinitionSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getAgentDefinition>>, TError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinition501 | GetAgentDefinitionDefault>>(agentKey: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getAgentDefinition>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAgentDefinitionQueryKey(agentKey);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAgentDefinition>>> = ({ signal }) => getAgentDefinition(agentKey, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getAgentDefinition>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetAgentDefinitionSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getAgentDefinition>>>
+export type GetAgentDefinitionSuspenseQueryError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinition501 | GetAgentDefinitionDefault>
+
+
+/**
+ * One agent definition: instructions, tools and capabilities.
+ * @summary Get an agent definition
+ */
+export function useGetAgentDefinitionSuspense<TData = Awaited<ReturnType<typeof getAgentDefinition>>, TError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinition501 | GetAgentDefinitionDefault>>(
+ agentKey: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getAgentDefinition>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One agent definition: instructions, tools and capabilities.
+ * @summary Get an agent definition
+ */
+export function useGetAgentDefinitionSuspense<TData = Awaited<ReturnType<typeof getAgentDefinition>>, TError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinition501 | GetAgentDefinitionDefault>>(
+ agentKey: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getAgentDefinition>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One agent definition: instructions, tools and capabilities.
+ * @summary Get an agent definition
+ */
+export function useGetAgentDefinitionSuspense<TData = Awaited<ReturnType<typeof getAgentDefinition>>, TError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinition501 | GetAgentDefinitionDefault>>(
+ agentKey: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getAgentDefinition>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One agent definition: instructions, tools and capabilities.
+ * @summary Get an agent definition
+ */
+export function useGetAgentDefinitionSuspense<TData = Awaited<ReturnType<typeof getAgentDefinition>>, TError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinition501 | GetAgentDefinitionDefault>>(
+ agentKey: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getAgentDefinition>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAgentDefinitionSuspenseQueryOptions(agentKey,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3597,6 +4075,78 @@ export function useListProjectAgents<TData = Awaited<ReturnType<typeof listProje
 
 
 
+export const getListProjectAgentsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listProjectAgents>>, TError = ErrorType<ListProjectAgents404 | ListProjectAgents422 | ListProjectAgents501 | ListProjectAgentsDefault>>(projectId: string,
+    params?: ListProjectAgentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjectAgents>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProjectAgentsQueryKey(projectId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProjectAgents>>> = ({ signal }) => listProjectAgents(projectId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjectAgents>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListProjectAgentsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listProjectAgents>>>
+export type ListProjectAgentsSuspenseQueryError = ErrorType<ListProjectAgents404 | ListProjectAgents422 | ListProjectAgents501 | ListProjectAgentsDefault>
+
+
+/**
+ * The project's agents, ordered by name, each with its sandbox and status.
+ * @summary List a project's agents
+ */
+export function useListProjectAgentsSuspense<TData = Awaited<ReturnType<typeof listProjectAgents>>, TError = ErrorType<ListProjectAgents404 | ListProjectAgents422 | ListProjectAgents501 | ListProjectAgentsDefault>>(
+ projectId: string,
+    params: undefined |  ListProjectAgentsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjectAgents>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The project's agents, ordered by name, each with its sandbox and status.
+ * @summary List a project's agents
+ */
+export function useListProjectAgentsSuspense<TData = Awaited<ReturnType<typeof listProjectAgents>>, TError = ErrorType<ListProjectAgents404 | ListProjectAgents422 | ListProjectAgents501 | ListProjectAgentsDefault>>(
+ projectId: string,
+    params?: ListProjectAgentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjectAgents>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The project's agents, ordered by name, each with its sandbox and status.
+ * @summary List a project's agents
+ */
+export function useListProjectAgentsSuspense<TData = Awaited<ReturnType<typeof listProjectAgents>>, TError = ErrorType<ListProjectAgents404 | ListProjectAgents422 | ListProjectAgents501 | ListProjectAgentsDefault>>(
+ projectId: string,
+    params?: ListProjectAgentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjectAgents>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The project's agents, ordered by name, each with its sandbox and status.
+ * @summary List a project's agents
+ */
+export function useListProjectAgentsSuspense<TData = Awaited<ReturnType<typeof listProjectAgents>>, TError = ErrorType<ListProjectAgents404 | ListProjectAgents422 | ListProjectAgents501 | ListProjectAgentsDefault>>(
+ projectId: string,
+    params?: ListProjectAgentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listProjectAgents>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListProjectAgentsSuspenseQueryOptions(projectId,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetProjectAgentUrl = (projectId: string,
     agentId: string,) => {
@@ -3710,6 +4260,78 @@ export function useGetProjectAgent<TData = Awaited<ReturnType<typeof getProjectA
   const queryOptions = getGetProjectAgentQueryOptions(projectId,agentId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetProjectAgentSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getProjectAgent>>, TError = ErrorType<GetProjectAgent404 | GetProjectAgent422 | GetProjectAgent501 | GetProjectAgentDefault>>(projectId: string,
+    agentId: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProjectAgent>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetProjectAgentQueryKey(projectId,agentId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProjectAgent>>> = ({ signal }) => getProjectAgent(projectId,agentId, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProjectAgent>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetProjectAgentSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getProjectAgent>>>
+export type GetProjectAgentSuspenseQueryError = ErrorType<GetProjectAgent404 | GetProjectAgent422 | GetProjectAgent501 | GetProjectAgentDefault>
+
+
+/**
+ * One of the project's agents, with its sandbox and status.
+ * @summary Get a project's agent
+ */
+export function useGetProjectAgentSuspense<TData = Awaited<ReturnType<typeof getProjectAgent>>, TError = ErrorType<GetProjectAgent404 | GetProjectAgent422 | GetProjectAgent501 | GetProjectAgentDefault>>(
+ projectId: string,
+    agentId: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProjectAgent>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One of the project's agents, with its sandbox and status.
+ * @summary Get a project's agent
+ */
+export function useGetProjectAgentSuspense<TData = Awaited<ReturnType<typeof getProjectAgent>>, TError = ErrorType<GetProjectAgent404 | GetProjectAgent422 | GetProjectAgent501 | GetProjectAgentDefault>>(
+ projectId: string,
+    agentId: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProjectAgent>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One of the project's agents, with its sandbox and status.
+ * @summary Get a project's agent
+ */
+export function useGetProjectAgentSuspense<TData = Awaited<ReturnType<typeof getProjectAgent>>, TError = ErrorType<GetProjectAgent404 | GetProjectAgent422 | GetProjectAgent501 | GetProjectAgentDefault>>(
+ projectId: string,
+    agentId: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProjectAgent>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One of the project's agents, with its sandbox and status.
+ * @summary Get a project's agent
+ */
+export function useGetProjectAgentSuspense<TData = Awaited<ReturnType<typeof getProjectAgent>>, TError = ErrorType<GetProjectAgent404 | GetProjectAgent422 | GetProjectAgent501 | GetProjectAgentDefault>>(
+ projectId: string,
+    agentId: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getProjectAgent>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetProjectAgentSuspenseQueryOptions(projectId,agentId,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3918,6 +4540,73 @@ export function useListAllProjects<TData = Awaited<ReturnType<typeof listAllProj
 
 
 
+export const getListAllProjectsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listAllProjects>>, TError = ErrorType<ListAllProjects422 | ListAllProjects501 | ListAllProjectsDefault>>(params?: ListAllProjectsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllProjects>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAllProjectsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAllProjects>>> = ({ signal }) => listAllProjects(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllProjects>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListAllProjectsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listAllProjects>>>
+export type ListAllProjectsSuspenseQueryError = ErrorType<ListAllProjects422 | ListAllProjects501 | ListAllProjectsDefault>
+
+
+/**
+ * Every project, including deleted ones, newest first.
+ * @summary List all projects
+ */
+export function useListAllProjectsSuspense<TData = Awaited<ReturnType<typeof listAllProjects>>, TError = ErrorType<ListAllProjects422 | ListAllProjects501 | ListAllProjectsDefault>>(
+ params: undefined |  ListAllProjectsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllProjects>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every project, including deleted ones, newest first.
+ * @summary List all projects
+ */
+export function useListAllProjectsSuspense<TData = Awaited<ReturnType<typeof listAllProjects>>, TError = ErrorType<ListAllProjects422 | ListAllProjects501 | ListAllProjectsDefault>>(
+ params?: ListAllProjectsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllProjects>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every project, including deleted ones, newest first.
+ * @summary List all projects
+ */
+export function useListAllProjectsSuspense<TData = Awaited<ReturnType<typeof listAllProjects>>, TError = ErrorType<ListAllProjects422 | ListAllProjects501 | ListAllProjectsDefault>>(
+ params?: ListAllProjectsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllProjects>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every project, including deleted ones, newest first.
+ * @summary List all projects
+ */
+export function useListAllProjectsSuspense<TData = Awaited<ReturnType<typeof listAllProjects>>, TError = ErrorType<ListAllProjects422 | ListAllProjects501 | ListAllProjectsDefault>>(
+ params?: ListAllProjectsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllProjects>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAllProjectsSuspenseQueryOptions(params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListAllSandboxesUrl = (params?: ListAllSandboxesParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -4030,6 +4719,73 @@ export function useListAllSandboxes<TData = Awaited<ReturnType<typeof listAllSan
   const queryOptions = getListAllSandboxesQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListAllSandboxesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listAllSandboxes>>, TError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>>(params?: ListAllSandboxesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllSandboxes>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAllSandboxesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAllSandboxes>>> = ({ signal }) => listAllSandboxes(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllSandboxes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListAllSandboxesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listAllSandboxes>>>
+export type ListAllSandboxesSuspenseQueryError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>
+
+
+/**
+ * Sandboxes across all projects, live from Kubernetes.
+ * @summary List all sandboxes
+ */
+export function useListAllSandboxesSuspense<TData = Awaited<ReturnType<typeof listAllSandboxes>>, TError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>>(
+ params: undefined |  ListAllSandboxesParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllSandboxes>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Sandboxes across all projects, live from Kubernetes.
+ * @summary List all sandboxes
+ */
+export function useListAllSandboxesSuspense<TData = Awaited<ReturnType<typeof listAllSandboxes>>, TError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>>(
+ params?: ListAllSandboxesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllSandboxes>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Sandboxes across all projects, live from Kubernetes.
+ * @summary List all sandboxes
+ */
+export function useListAllSandboxesSuspense<TData = Awaited<ReturnType<typeof listAllSandboxes>>, TError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>>(
+ params?: ListAllSandboxesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllSandboxes>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Sandboxes across all projects, live from Kubernetes.
+ * @summary List all sandboxes
+ */
+export function useListAllSandboxesSuspense<TData = Awaited<ReturnType<typeof listAllSandboxes>>, TError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>>(
+ params?: ListAllSandboxesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllSandboxes>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAllSandboxesSuspenseQueryOptions(params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

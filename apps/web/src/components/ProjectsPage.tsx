@@ -17,9 +17,9 @@ import {
   getListProjectsQueryKey,
   listProjects,
 } from "@/api/generated/controlPlane";
+import { AppPage } from "@/components/AppPage";
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
 import { PageHeading } from "@/components/PageHeading";
-import { PortalPage } from "@/components/PortalPage";
 import { ProjectRow } from "@/components/ProjectRow";
 import { RetryAlert } from "@/components/RetryAlert";
 
@@ -59,7 +59,7 @@ function ProjectList(): JSX.Element {
                   No projects yet
                 </Typography>
                 <Typography variant="body2" color="textSecondary">
-                  Choose New project to create your first workspace.
+                  Create one to brief a team of agents.
                 </Typography>
               </div>
             </div>
@@ -100,7 +100,7 @@ function ProjectList(): JSX.Element {
 export function ProjectsPage(): JSX.Element {
   const [creating, setCreating] = useState(false);
   return (
-    <PortalPage>
+    <AppPage>
       <PageHeading
         title="Projects"
         action={
@@ -123,6 +123,6 @@ export function ProjectsPage(): JSX.Element {
           }}
         />
       )}
-    </PortalPage>
+    </AppPage>
   );
 }

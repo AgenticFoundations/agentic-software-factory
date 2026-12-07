@@ -6,9 +6,8 @@ import type { JSX } from "react";
 
 import { useCurrentProject } from "@/components/useCurrentProject";
 
-export function ProjectOverview(): JSX.Element | null {
+export function ProjectOverview(): JSX.Element {
   const project = useCurrentProject();
-  if (!project) return null;
   const facts = [
     ["Sandbox limit", String(project.max_sandboxes)],
     ["Harness", `v${project.harness_version}`],
@@ -19,14 +18,14 @@ export function ProjectOverview(): JSX.Element | null {
         aria-labelledby="agents-heading"
         className="flex flex-col gap-1.5"
       >
-        <Typography id="agents-heading" component="h2" variant="h6">
+        <Typography id="agents-heading" component="h2" variant="subtitle1">
           Agents
         </Typography>
         <Paper
           variant="outlined"
           className="flex flex-col items-start gap-2 p-3 sm:flex-row sm:items-center"
         >
-          <Avatar aria-hidden="true">
+          <Avatar aria-hidden="true" variant="circular">
             <GroupsOutlined />
           </Avatar>
           <div className="flex max-w-prose flex-col gap-0.5">

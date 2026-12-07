@@ -4,17 +4,22 @@ import Avatar from "@mui/material/Avatar";
 import MuiLink from "@mui/material/Link";
 import Toolbar from "@mui/material/Toolbar";
 import Typography from "@mui/material/Typography";
-import { Link } from "@tanstack/react-router";
-import type { JSX, ReactNode } from "react";
+import useMediaQuery from "@mui/material/useMediaQuery";
+import { Link, useMatch } from "@tanstack/react-router";
+import type { JSX } from "react";
 
 import { AccountControl } from "@/components/AccountControl";
 import { ColorSchemeToggle } from "@/components/ColorSchemeToggle";
+import { MobileNavigation } from "@/components/Sidebar";
+import { theme } from "@/theme";
 
-export function TopBar({ start }: { readonly start?: ReactNode }): JSX.Element {
+export function TopBar(): JSX.Element {
+  const inApp = useMatch({ from: "/projects", shouldThrow: false });
+  const isDesktop = useMediaQuery(theme.breakpoints.up("md"));
   return (
     <AppBar color="transparent" elevation={0} position="static">
       <Toolbar disableGutters className="h-7 min-h-7 gap-1 px-2">
-        {start}
+        {inApp && !isDesktop && <MobileNavigation />}
         <MuiLink
           component={Link}
           to="/"

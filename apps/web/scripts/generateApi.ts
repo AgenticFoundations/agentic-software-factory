@@ -39,6 +39,7 @@ try {
             name: "request",
           },
           fetch: { includeHttpResponseReturnType: false },
+          query: { useSuspenseQuery: true },
         },
       },
     },

@@ -1,10 +1,14 @@
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import type { JSX, ReactNode } from "react";
 
 import type { Project } from "@/api/generated/controlPlane";
 import { CopyButton } from "@/components/CopyButton";
 import { DeleteProject } from "@/components/DeleteProject";
+import {
+  ProjectDescriptionInput,
+  ProjectNameInput,
+  SandboxLimitInput,
+} from "@/components/ProjectFieldInputs";
 import { SettingsForm } from "@/components/SettingsForm";
 import { SettingsSection } from "@/components/SettingsSection";
 import { useCurrentProject } from "@/components/useCurrentProject";
@@ -88,36 +92,21 @@ function ProjectDetails({
   );
 }
 
-export function ProjectConfig(): JSX.Element | null {
+export function ProjectSettings(): JSX.Element {
   const project = useCurrentProject();
-  if (!project) return null;
   return (
     <div className="flex max-w-5xl flex-col gap-6">
       <SettingsSection
         title="General"
-        description="Shown in the project list and at the top of every workspace page."
+        description="Shown in the project list and at the top of every project page."
       >
         <SettingsForm
           project={project}
           fields={["name", "description"]}
           label="General settings"
         >
-          <TextField
-            required
-            label="Project name"
-            name="name"
-            defaultValue={project.name}
-            slotProps={{ htmlInput: { maxLength: 100, pattern: ".*\\S.*" } }}
-          />
-          <TextField
-            multiline
-            minRows={3}
-            label="Description"
-            name="description"
-            defaultValue={project.description}
-            helperText="What the project is for. Up to 2,000 characters."
-            slotProps={{ htmlInput: { maxLength: 2000 } }}
-          />
+          <ProjectNameInput />
+          <ProjectDescriptionInput minRows={3} />
         </SettingsForm>
       </SettingsSection>
       <SettingsSection
@@ -129,16 +118,7 @@ export function ProjectConfig(): JSX.Element | null {
           fields={["max_sandboxes"]}
           label="Resource settings"
         >
-          <TextField
-            required
-            type="number"
-            label="Sandbox limit"
-            name="max_sandboxes"
-            defaultValue={project.max_sandboxes}
-            helperText="Maximum concurrent sandboxes, 1 to 10."
-            className="max-w-full sm:w-40"
-            slotProps={{ htmlInput: { min: 1, max: 10 } }}
-          />
+          <SandboxLimitInput />
         </SettingsForm>
       </SettingsSection>
       <SettingsSection

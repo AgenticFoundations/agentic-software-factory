@@ -1,12 +1,12 @@
 import { useParams } from "@tanstack/react-router";
 
-import { type Project, useGetProject } from "@/api/generated/controlPlane";
+import {
+  type Project,
+  useGetProjectSuspense,
+} from "@/api/generated/controlPlane";
 
-// Project tabs render under the project page, which already fetched the project; reuse its cache.
-export function useCurrentProject(): Project | undefined {
+// Valid only inside a project's pages, which load the project before rendering, so this never suspends.
+export function useCurrentProject(): Project {
   const { projectId } = useParams({ from: "/projects/$projectId" });
-  const { data } = useGetProject(projectId, {
-    query: { refetchOnMount: false },
-  });
-  return data;
+  return useGetProjectSuspense(projectId).data;
 }

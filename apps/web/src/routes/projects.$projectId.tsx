@@ -1,7 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { ProjectPage } from "@/components/ProjectPage";
+import { getGetProjectSuspenseQueryOptions } from "@/api/generated/controlPlane";
+import {
+  ProjectError,
+  ProjectLayout,
+  ProjectPending,
+} from "@/components/ProjectLayout";
 
 export const Route = createFileRoute("/projects/$projectId")({
-  component: ProjectPage,
+  loader: ({ context, params }) =>
+    context.queryClient.query({
+      ...getGetProjectSuspenseQueryOptions(params.projectId),
+      staleTime: "static",
+    }),
+  remountDeps: ({ params }) => params.projectId,
+  pendingComponent: ProjectPending,
+  errorComponent: ProjectError,
+  component: ProjectLayout,
 });

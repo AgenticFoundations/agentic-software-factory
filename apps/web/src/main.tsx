@@ -7,7 +7,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
-import { router } from "@/router";
+import { createAppRouter } from "@/router";
 import { theme } from "@/theme";
 
 const container = document.querySelector("#root");
@@ -16,6 +16,7 @@ if (!container) {
 }
 
 const queryClient = new QueryClient();
+const router = createAppRouter(queryClient);
 
 createRoot(container).render(
   <StrictMode>

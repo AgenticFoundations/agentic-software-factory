@@ -9,33 +9,31 @@ import MenuItem from "@mui/material/MenuItem";
 import { createLink } from "@tanstack/react-router";
 import { useId, useState, type JSX } from "react";
 
-import { useGetProject, useListProjects } from "@/api/generated/controlPlane";
+import { useListProjects } from "@/api/generated/controlPlane";
+import { useCurrentProject } from "@/components/useCurrentProject";
 
 const MenuLink = createLink(MenuItem);
-// The switcher is for jumping between recent projects; the full list lives on the Projects page.
+// The switcher jumps between the newest projects; the full list lives on the Projects page.
 const SWITCHER_LIMIT = 10;
 
-function ProjectMenu({
+function ProjectMenuItems({
   projectId,
-  anchor,
-  menuId,
   onClose,
 }: {
   readonly projectId: string;
-  readonly anchor: HTMLElement;
-  readonly menuId: string;
   readonly onClose: () => void;
 }): JSX.Element {
-  const { data } = useListProjects({ limit: SWITCHER_LIMIT });
+  const query = useListProjects({ limit: SWITCHER_LIMIT });
+  if (query.isPending) return <MenuItem disabled>Loading projects…</MenuItem>;
+  if (query.isError)
+    return (
+      <MenuItem onClick={() => void query.refetch()}>
+        Couldn&apos;t load projects. Retry
+      </MenuItem>
+    );
   return (
-    <Menu
-      id={menuId}
-      open
-      anchorEl={anchor}
-      onClose={onClose}
-      slotProps={{ list: { "aria-label": "Switch project", dense: true } }}
-    >
-      {data?.items.map((project) => (
+    <>
+      {query.data.items.map((project) => (
         <MenuLink
           key={project.id}
           to="/projects/$projectId"
@@ -57,22 +55,17 @@ function ProjectMenu({
           )}
         </MenuLink>
       ))}
-      <Divider />
-      <MenuLink to="/projects" onClick={onClose}>
-        All projects
-      </MenuLink>
-    </Menu>
+    </>
   );
 }
 
-export function ProjectSwitcher({
-  projectId,
-}: {
-  readonly projectId: string;
-}): JSX.Element {
-  const { data } = useGetProject(projectId, { query: { enabled: false } });
+export function ProjectSwitcher(): JSX.Element {
+  const project = useCurrentProject();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const menuId = useId();
+  const close = (): void => {
+    setAnchor(null);
+  };
   return (
     <>
       <Button
@@ -88,17 +81,22 @@ export function ProjectSwitcher({
         // Cancels the button's padding so the name sits as close to the separator as the link before it.
         className="-ml-1.5 min-w-0"
       >
-        <span className="truncate">{data?.name ?? "Project"}</span>
+        <span className="truncate">{project.name}</span>
       </Button>
       {anchor && (
-        <ProjectMenu
-          projectId={projectId}
-          anchor={anchor}
-          menuId={menuId}
-          onClose={() => {
-            setAnchor(null);
-          }}
-        />
+        <Menu
+          id={menuId}
+          open
+          anchorEl={anchor}
+          onClose={close}
+          slotProps={{ list: { "aria-label": "Switch project", dense: true } }}
+        >
+          <ProjectMenuItems projectId={project.id} onClose={close} />
+          <Divider />
+          <MenuLink to="/projects" onClick={close}>
+            All projects
+          </MenuLink>
+        </Menu>
       )}
     </>
   );

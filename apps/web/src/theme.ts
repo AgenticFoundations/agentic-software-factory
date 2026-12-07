@@ -1,4 +1,9 @@
-import { createTheme, type SxProps, type Theme } from "@mui/material/styles";
+import {
+  alpha,
+  createTheme,
+  type SxProps,
+  type Theme,
+} from "@mui/material/styles";
 
 declare module "@mui/material/styles" {
   interface CssThemeVariables {
@@ -71,7 +76,7 @@ export const theme = createTheme({
       fontWeight: 630,
       letterSpacing: "-0.045em",
     },
-    // App scale (14px body): h4 page titles, h6 section titles; the larger variants are for the public pages.
+    // App scale (14px body): h4 page titles, subtitle1 section titles; the larger variants are for the public pages.
     h4: {
       fontSize: "1.5rem",
       fontWeight: 650,
@@ -79,12 +84,6 @@ export const theme = createTheme({
       lineHeight: 1.25,
     },
     h5: { fontWeight: 640, letterSpacing: "-0.035em" },
-    h6: {
-      fontSize: "1rem",
-      fontWeight: 620,
-      letterSpacing: "-0.015em",
-      lineHeight: 1.4,
-    },
     subtitle1: {
       fontSize: "0.9375rem",
       fontWeight: 620,
@@ -125,17 +124,17 @@ export const theme = createTheme({
               props: { size: "small" },
               style: { paddingInline: 12, minHeight: 32 },
             },
-            // A disabled primary action stays recognisable as that action, just not ready yet.
-            {
-              props: { variant: "contained", color: "primary" },
+            // A disabled filled action stays recognisable as that action, just not ready yet.
+            ...(["primary", "error"] as const).map((color) => ({
+              props: { variant: "contained" as const, color },
               style: {
                 "&.Mui-disabled": {
-                  backgroundColor: theme.vars.palette.primary.main,
-                  color: theme.vars.palette.primary.contrastText,
+                  backgroundColor: theme.vars.palette[color].main,
+                  color: theme.vars.palette[color].contrastText,
                   opacity: 0.4,
                 },
               },
-            },
+            })),
           ],
         }),
       },
@@ -151,15 +150,16 @@ export const theme = createTheme({
         }),
       },
     },
+    // Avatar shape carries meaning: rounded for projects (the default), square for the brand, circular for agents.
     MuiAvatar: {
+      defaultProps: { variant: "rounded" },
       styleOverrides: {
-        // Square avatars are the ASF brand mark: an inverted tile that reads in both color schemes.
+        // An inverted tile, so the brand mark reads in both color schemes.
         square: ({ theme }) => ({
           borderRadius: 10,
           backgroundColor: theme.vars.palette.text.primary,
           color: theme.vars.palette.background.paper,
         }),
-        // Circular avatars stand for agents, the only place the secondary (orchid) color appears.
         circular: ({ theme }) => ({
           backgroundColor: `rgba(${theme.vars.palette.secondary.mainChannel} / 0.12)`,
           color: theme.vars.palette.secondary.main,
@@ -187,6 +187,31 @@ export const theme = createTheme({
     },
     // 40px fields: the density of a working tool, not a marketing form.
     MuiTextField: { defaultProps: { size: "small" } },
+    // Small fields are 37px at the 14px body size; 10px vertical padding makes them 40px, level with buttons.
+    MuiOutlinedInput: {
+      styleOverrides: {
+        root: {
+          variants: [
+            {
+              props: { size: "small" },
+              style: {
+                "& .MuiOutlinedInput-input:not(textarea)": { paddingBlock: 10 },
+                "&.MuiInputBase-multiline": { paddingBlock: 10 },
+              },
+            },
+          ],
+        },
+      },
+    },
+    MuiInputLabel: {
+      styleOverrides: {
+        sizeSmall: {
+          "&:not(.MuiInputLabel-shrink)": {
+            transform: "translate(14px, 10px) scale(1)",
+          },
+        },
+      },
+    },
     MuiTableCell: {
       styleOverrides: {
         root: ({ theme }) => ({
@@ -236,7 +261,7 @@ export const coverStyles: SxProps<Theme> = (theme) => ({
   },
   [theme.breakpoints.down("sm")]: {
     "&::before": {
-      background: `linear-gradient(90deg, ${coverInk} 5%, rgb(5 16 15 / 85%) 48%, rgb(5 16 15 / 12%))`,
+      background: `linear-gradient(90deg, ${coverInk} 5%, ${alpha(coverInk, 0.85)} 48%, ${alpha(coverInk, 0.12)})`,
     },
   },
   "& .MuiTypography-body1": { color: zinc[300] },

@@ -13,7 +13,7 @@ const workflow = [
   {
     title: "Brief the team",
     description:
-      "Describe what you want to build to the project manager agent and refine the requirements together.",
+      "Describe what you want to build to the product manager agent and refine the requirements together.",
     icon: <ForumOutlined />,
   },
   {
@@ -57,7 +57,8 @@ export function HomePage(): JSX.Element {
           </Typography>
           <Typography variant="body1" className="max-w-sm text-pretty">
             Agentic Software Factory is a self-hostable platform for building
-            software with a team of agents. Each project has its own workspace.
+            software with a team of agents. Each project gets its own runtime
+            and sandboxes.
           </Typography>
         </div>
       </Paper>

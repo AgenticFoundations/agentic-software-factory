@@ -9,7 +9,7 @@ import type { JSX } from "react";
 import type { Project } from "@/api/generated/controlPlane";
 import { ProjectStatusChip } from "@/components/ProjectStatusChip";
 
-const WorkspaceLink = createLink(MuiLink);
+const ProjectLink = createLink(MuiLink);
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 export function ProjectRow({
@@ -25,7 +25,7 @@ export function ProjectRow({
             {project.name.trim().slice(0, 2).toLocaleUpperCase()}
           </Avatar>
           <div className="min-w-0">
-            <WorkspaceLink
+            <ProjectLink
               to="/projects/$projectId"
               params={{ projectId: project.id }}
               variant="subtitle1"
@@ -35,7 +35,7 @@ export function ProjectRow({
               title={project.name}
             >
               {project.name}
-            </WorkspaceLink>
+            </ProjectLink>
             <Typography
               variant="body2"
               color="textSecondary"

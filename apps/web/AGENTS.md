@@ -11,6 +11,7 @@ Use the official MUI MCP for component documentation when available.
 - `pnpm check` must pass; `pnpm fix` autofixes lint and formatting.
 - A suppression is allowed only temporarily, with a description and a TODO linking its ticket.
 - Pages and their parts live in `src/components`; route files only wire a path to a component.
+- Every API call handles loading and error states, not only success. A route's data loads in its `loader`, with `pendingComponent` and `errorComponent`.
 
 ## Styling
 
@@ -21,5 +22,6 @@ Use the official MUI MCP for component documentation when available.
 
 Design guidance (reviewed, not enforced by tools):
 
-- Color roles: primary (teal) for actions, links, focus and selection; secondary (orchid) only for agents and agent-generated content; success, warning, error and info only for status, always with an icon and label.
+- Color roles: primary (teal) for actions, links, focus and selection; secondary (orchid) only for agents and agent-generated content; success, warning, error and info only for status, always with an icon and label. Error also marks destructive actions.
+- Avatar shapes carry meaning: rounded for projects (the default), square for the ASF brand mark, circular for agents.
 - Target mix on any screen: about 85% neutrals, 10% teal, 3% orchid, 2% status colors. A screen that drifts far from it needs a design reason.
