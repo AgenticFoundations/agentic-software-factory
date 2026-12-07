@@ -1,0 +1,133 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import CheckCircleOutlined from "@mui/icons-material/CheckCircleOutlined";
+import Alert from "@mui/material/Alert";
+import Button from "@mui/material/Button";
+import Typography from "@mui/material/Typography";
+import type { JSX, ReactNode } from "react";
+import { FormProvider, useForm } from "react-hook-form";
+import type { z } from "zod";
+
+import { type Project, useUpdateProject } from "@/api/generated/controlPlane";
+import { projectFieldError, projectSchema } from "@/components/projectSchema";
+import { useCacheProject } from "@/components/useCacheProject";
+
+type EditableField = "name" | "description" | "max_sandboxes";
+
+const editableSchema = projectSchema.omit({ slug: true }).partial();
+
+function editableValues(
+  project: Project,
+  fields: readonly EditableField[],
+): z.input<typeof editableSchema> {
+  const values = {
+    name: project.name,
+    // Browsers normalize textarea line breaks to LF; normalize the stored value too so a CRLF description isn't an edit.
+    description: project.description.replaceAll("\r\n", "\n"),
+    max_sandboxes: project.max_sandboxes,
+  };
+  return Object.fromEntries(fields.map((field) => [field, values[field]]));
+}
+
+function SaveStatus({
+  dirty,
+  saved,
+}: {
+  readonly dirty: boolean;
+  readonly saved: boolean;
+}): JSX.Element {
+  return (
+    <div aria-live="polite" className="mr-auto flex items-center gap-0.5">
+      {dirty && (
+        <Typography variant="body2" color="textSecondary">
+          Unsaved changes
+        </Typography>
+      )}
+      {!dirty && saved && (
+        <>
+          <CheckCircleOutlined fontSize="small" color="success" />
+          <Typography variant="body2" color="textSecondary">
+            Saved
+          </Typography>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function ProjectSettingsForm({
+  project,
+  fields,
+  label,
+  children,
+}: {
+  readonly project: Project;
+  readonly fields: readonly EditableField[];
+  readonly label: string;
+  readonly children: ReactNode;
+}): JSX.Element {
+  const form = useForm({
+    resolver: zodResolver(editableSchema, { error: projectFieldError }),
+    values: editableValues(project, fields),
+    // A refetch updates untouched fields but keeps what the user is typing.
+    resetOptions: { keepDirtyValues: true },
+  });
+  const cacheProject = useCacheProject();
+  const update = useUpdateProject({
+    mutation: {
+      onSuccess: async (saved) => {
+        await cacheProject(saved);
+        // Explicit resets inherit resetOptions, so turn draft-keeping off for these.
+        form.reset(editableValues(saved, fields), { keepDirtyValues: false });
+      },
+    },
+  });
+  const { isDirty, dirtyFields } = form.formState;
+  const submit = form.handleSubmit((values) => {
+    const changes = Object.fromEntries(
+      Object.entries(values).filter(
+        ([field]) => dirtyFields[field as EditableField] === true,
+      ),
+    );
+    update.mutate({ projectId: project.id, data: changes });
+  });
+
+  return (
+    <FormProvider {...form}>
+      <form
+        aria-label={label}
+        noValidate
+        onSubmit={(event) => void submit(event)}
+      >
+        <fieldset
+          disabled={update.isPending}
+          className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-3 pb-2"
+        >
+          {children}
+          {update.isError && (
+            <Alert severity="error">{update.error.message}</Alert>
+          )}
+        </fieldset>
+        <div className="flex flex-wrap items-center justify-end gap-1 px-3 pb-3">
+          <SaveStatus dirty={isDirty} saved={update.isSuccess} />
+          <Button
+            disabled={!isDirty || update.isPending}
+            onClick={() => {
+              form.reset(undefined, { keepDirtyValues: false });
+              update.reset();
+            }}
+          >
+            Discard
+          </Button>
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={!isDirty}
+            loading={update.isPending}
+          >
+            Save
+          </Button>
+        </div>
+      </form>
+    </FormProvider>
+  );
+}
