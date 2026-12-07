@@ -9,9 +9,11 @@ export function ColorSchemeToggle(): JSX.Element {
   const isDark = (mode === "system" ? systemMode : mode) === "dark";
   const nextMode = isDark ? "light" : "dark";
 
+  const label = `Switch to ${nextMode} mode`;
   return (
     <IconButton
-      aria-label={`Switch to ${nextMode} mode`}
+      title={label}
+      aria-label={label}
       color="inherit"
       onClick={() => {
         setMode(nextMode);
