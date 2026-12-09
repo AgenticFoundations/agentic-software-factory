@@ -5,7 +5,16 @@ from asf_control_plane.pagination import InvalidCursorError
 from asf_control_plane.params import PageParams, ProjectIdPath
 from asf_control_plane.projects import service
 from asf_control_plane.projects.entities import ProjectRecord
-from asf_control_plane.projects.errors import ProjectNotFoundError, SlugTakenError
+from asf_control_plane.projects.errors import (
+    ClusterRejectedError,
+    ClusterUnavailableError,
+    ProjectDeletedError,
+    ProjectNotActiveError,
+    ProjectNotFoundError,
+    ProjectNotStoppedError,
+    SlugTakenError,
+)
+from asf_control_plane.projects.namespaces import ProjectNamespacesDep
 from asf_control_plane.projects.schemas import Project, ProjectCreate, ProjectList, ProjectUpdate
 from asf_control_plane.responses import (
     NOT_IMPLEMENTED_RESPONSES,
@@ -15,6 +24,8 @@ from asf_control_plane.responses import (
 from asf_control_plane.sandboxes.schemas import SandboxList
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+
+CLUSTER_ERROR_RESPONSES = {502: ClusterRejectedError.detail, 503: ClusterUnavailableError.detail}
 
 
 def to_project(record: ProjectRecord) -> Project:
@@ -26,17 +37,22 @@ def to_project(record: ProjectRecord) -> Project:
     status_code=status.HTTP_201_CREATED,
     summary="Create a project",
     description=(
-        "Creates the project with status `active`. No Kubernetes resources are provisioned."
+        "Creates the project with status `active` and provisions its isolated Kubernetes "
+        "namespace before responding. If provisioning fails, the project is not created."
     ),
     responses={
         201: created_response("The new project."),
-        **error_responses({409: SlugTakenError.detail}),
+        **error_responses({409: SlugTakenError.detail, **CLUSTER_ERROR_RESPONSES}),
     },
 )
 def create_project(
-    body: ProjectCreate, session: SessionDep, request: Request, response: Response
+    body: ProjectCreate,
+    session: SessionDep,
+    namespaces: ProjectNamespacesDep,
+    request: Request,
+    response: Response,
 ) -> Project:
-    record = service.create_project(session, body)
+    record = service.create_project(session, body, namespaces)
     response.headers["Location"] = request.app.url_path_for("get_project", project_id=record.id)
     return to_project(record)
 
@@ -71,10 +87,10 @@ def get_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
 @router.patch(
     "/{project_id}",
     summary="Update a project",
-    description="Changes name, description or `max_sandboxes`.",
+    description="Changes name, description or `max_sandboxes`. A deleted project can't be changed.",
     responses={
         200: {"description": "The updated project."},
-        **error_responses({404: ProjectNotFoundError.detail}),
+        **error_responses({404: ProjectNotFoundError.detail, 409: ProjectDeletedError.detail}),
     },
 )
 def update_project(project_id: ProjectIdPath, body: ProjectUpdate, session: SessionDep) -> Project:
@@ -84,52 +100,52 @@ def update_project(project_id: ProjectIdPath, body: ProjectUpdate, session: Sess
 @router.post(
     "/{project_id}/stop",
     summary="Stop development",
-    description=(
-        "Halts the agents and removes the sandboxes. Files, config and the runtime are kept, "
-        "so chat history stays readable."
-    ),
+    description="Marks the project `stopped`; its namespace and config are kept.",
     responses={
-        **NOT_IMPLEMENTED_RESPONSES,
         200: {"description": "The project, now `stopped`."},
-        **error_responses({404: ProjectNotFoundError.detail, 409: "The project is not active."}),
+        **error_responses({404: ProjectNotFoundError.detail, 409: ProjectNotActiveError.detail}),
     },
 )
-def stop_project(project_id: ProjectIdPath) -> Project:
-    raise NotImplementedError
+def stop_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
+    return to_project(service.stop_project(session, project_id))
 
 
 @router.post(
     "/{project_id}/start",
     summary="Resume development",
-    description=("Recreates sandboxes for the agents, up to `max_sandboxes`, and resumes them."),
+    description="Marks a `stopped` project `active` again.",
     responses={
-        **NOT_IMPLEMENTED_RESPONSES,
         200: {"description": "The project, now `active`."},
-        **error_responses({404: ProjectNotFoundError.detail, 409: "The project is not stopped."}),
+        **error_responses({404: ProjectNotFoundError.detail, 409: ProjectNotStoppedError.detail}),
     },
 )
-def start_project(project_id: ProjectIdPath) -> Project:
-    raise NotImplementedError
+def start_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
+    return to_project(service.start_project(session, project_id))
 
 
 @router.delete(
     "/{project_id}",
     summary="Delete a project",
     description=(
-        "Soft delete: pushes the latest work to GitHub, then removes the namespace and "
-        "everything in it, including conversations. Config is kept (status `deleted`) for "
-        "restore."
+        "Soft delete: removes the project's namespace and everything in it; removal may still be "
+        "finishing when the response arrives. Config is kept (status `deleted`) and the slug "
+        "stays taken. Safe to retry if the cluster fails."
     ),
     responses={
-        **NOT_IMPLEMENTED_RESPONSES,
         200: {"description": "The project, now `deleted`."},
         **error_responses(
-            {404: ProjectNotFoundError.detail, 409: "The project is already deleted."}
+            {
+                404: ProjectNotFoundError.detail,
+                409: ProjectDeletedError.detail,
+                **CLUSTER_ERROR_RESPONSES,
+            }
         ),
     },
 )
-def delete_project(project_id: ProjectIdPath) -> Project:
-    raise NotImplementedError
+def delete_project(
+    project_id: ProjectIdPath, session: SessionDep, namespaces: ProjectNamespacesDep
+) -> Project:
+    return to_project(service.delete_project(session, project_id, namespaces))
 
 
 @router.post(

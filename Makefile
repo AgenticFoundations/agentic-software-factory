@@ -5,6 +5,7 @@ AUDIT_IGNORE =
 ALEMBIC = uv run alembic -c apps/control_plane/alembic.ini
 WEB_DIR = apps/web
 COMPOSE = docker compose -f infrastructure/compose/compose.yaml --env-file .env
+DEV_CLUSTER = asf-dev
 
 .DEFAULT_GOAL := help
 .PHONY: help install fix test check build dev dc-up dc-down db-revision db-reset
@@ -48,19 +49,22 @@ build: ## Build the artifacts without publishing them: Python packages (wheels),
 
 dev: dc-up ## Start dependencies, migrate, run the API and web UI with hot reload (UI http://127.0.0.1:5173, API docs :8000/docs)
 	$(ALEMBIC) upgrade head
-	ASF_LOG_FORMAT=console uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000 & \
+	ASF_LOG_FORMAT=console ASF_KUBE_CONTEXT=k3d-$(DEV_CLUSTER) uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000 & \
 	pnpm --dir $(WEB_DIR) dev --host 127.0.0.1 --port 5173 --strictPort & \
 	trap 'kill 0' INT TERM; wait
 
-dc-up: ## Start dev dependencies (Postgres)
+dc-up: ## Start dev dependencies (Postgres, local Kubernetes cluster)
 	$(COMPOSE) up -d --wait
+	if k3d cluster list $(DEV_CLUSTER) >/dev/null 2>&1; then k3d cluster start $(DEV_CLUSTER); else k3d cluster create --config infrastructure/k3d/dev-cluster.yaml; fi
 
 dc-down: ## Stop dev dependencies, keeping their data
 	$(COMPOSE) down
+	if k3d cluster list $(DEV_CLUSTER) >/dev/null 2>&1; then k3d cluster stop $(DEV_CLUSTER); fi
 
 db-revision: dc-up ## Create a migration from model changes: make db-revision MSG="add projects"
 	$(ALEMBIC) upgrade head
 	$(ALEMBIC) revision --autogenerate -m "$(MSG)"
 
-db-reset: ## Wipe the dev database; the next make dev recreates it
+db-reset: ## Wipe the dev database and local cluster; the next make dev recreates them
 	$(COMPOSE) down -v
+	if k3d cluster list $(DEV_CLUSTER) >/dev/null 2>&1; then k3d cluster delete $(DEV_CLUSTER); fi
