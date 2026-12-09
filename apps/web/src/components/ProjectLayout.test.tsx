@@ -83,7 +83,7 @@ describe("project layout", () => {
       );
     });
     expect(name).toHaveValue("Atlas II");
-    expect(general.getByText("Unsaved changes")).toBeInTheDocument();
+    expect(await general.findByText("Unsaved changes")).toBeInTheDocument();
   });
 
   it("offers a retry when the project can't load", async () => {
