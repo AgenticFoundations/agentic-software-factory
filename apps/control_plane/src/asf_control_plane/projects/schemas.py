@@ -2,9 +2,20 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from asf_control_plane.common import EXAMPLE_PROJECT_ID, EXAMPLE_TIME, Page, RequestModel, example
+
+# The project's namespace is `asf-<slug>`; these would take an ASF infrastructure namespace.
+RESERVED_SLUGS = {"system"}
+RESERVED_SLUG_MESSAGE = "This slug is reserved."
+
+
+def not_reserved(slug: str) -> str:
+    if slug in RESERVED_SLUGS:
+        raise ValueError(RESERVED_SLUG_MESSAGE)
+    return slug
+
 
 # Up to 40: `asf-<slug>` and names derived from it must fit Kubernetes' 63-character limit.
 Slug = Annotated[
@@ -12,9 +23,10 @@ Slug = Annotated[
     Field(
         pattern=r"^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$",
         description="Unique, URL-safe name: lowercase letters, digits and dashes, 1-40 "
-        "characters, starting and ending alphanumeric. Immutable, and never reused by "
-        "another project.",
+        "characters, starting and ending alphanumeric; `system` is reserved. Immutable, and "
+        "never reused by another project, even after it is deleted.",
     ),
+    AfterValidator(not_reserved),
 ]
 NAME_DOC = "Human-readable name, shown in the UI."
 DESCRIPTION_DOC = "What the project is for."
@@ -75,8 +87,8 @@ class Project(BaseModel):
     name: Name
     description: Description
     status: ProjectStatus = Field(
-        description="`active`: agents can work. `stopped`: sandboxes removed, runtime up for "
-        "chat history. `deleted`: resources removed, config kept for restore."
+        description="`active`: in development. `stopped`: development paused. `deleted`: "
+        "namespace removed; config kept."
     )
     max_sandboxes: MaxSandboxes
     harness_version: str = Field(

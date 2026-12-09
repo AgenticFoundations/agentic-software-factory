@@ -29,7 +29,7 @@ export const PingModelBody = zod.object({
 
 
 /**
- * Creates the project with status `active`. No Kubernetes resources are provisioned.
+ * Creates the project with status `active` and provisions its isolated Kubernetes namespace before responding. If provisioning fails, nothing is created.
  * @summary Create a project
  */
 export const createProjectBodySlugRegExp = new RegExp('^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$');
@@ -50,7 +50,7 @@ export const createProjectBodyMaxSandboxesMax = 10;
 
 
 export const CreateProjectBody = zod.object({
-  "slug": zod.string().regex(createProjectBodySlugRegExp).describe('Unique, URL-safe name: lowercase letters, digits and dashes, 1-40 characters, starting and ending alphanumeric. Immutable, and never reused by another project.'),
+  "slug": zod.string().regex(createProjectBodySlugRegExp).describe('Unique, URL-safe name: lowercase letters, digits and dashes, 1-40 characters, starting and ending alphanumeric; `system` is reserved. Immutable, and never reused by another project, even after it is deleted.'),
   "name": zod.string().min(createProjectBodyNameMin).max(createProjectBodyNameMax).regex(createProjectBodyNameRegExp).describe('Human-readable name, shown in the UI.'),
   "description": zod.string().max(createProjectBodyDescriptionMax).regex(createProjectBodyDescriptionRegExp).default(createProjectBodyDescriptionDefault).describe('What the project is for.'),
   "max_sandboxes": zod.int().min(createProjectBodyMaxSandboxesMin).max(createProjectBodyMaxSandboxesMax).default(createProjectBodyMaxSandboxesDefault).describe('Maximum concurrent sandboxes for the project\'s agents.')

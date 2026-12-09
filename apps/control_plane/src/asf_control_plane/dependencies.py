@@ -6,6 +6,7 @@ from typing import Annotated
 from asf_model_client import build_model, load_config
 from dotenv import dotenv_values
 from fastapi import Depends
+from kubernetes import client, config
 from pydantic_ai.models import Model
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -48,3 +49,16 @@ def get_session(engine: Annotated[Engine, Depends(get_engine)]) -> Iterator[Sess
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+@lru_cache
+def get_kube_client() -> client.ApiClient:
+    load_asf_env(".env")
+    # A kubeconfig context outside the cluster; unset inside it, where the pod's service account
+    # is used.
+    context = os.environ.get("ASF_KUBE_CONTEXT")
+    if context:
+        return config.new_client_from_config(context=context)
+    configuration = client.Configuration()
+    config.load_incluster_config(client_configuration=configuration)
+    return client.ApiClient(configuration)

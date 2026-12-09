@@ -9,7 +9,11 @@ from alembic import command
 from alembic.config import Config
 from asf_control_plane.db import create_db_engine
 from asf_control_plane.dependencies import get_engine
+from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.main import create_app
+from asf_control_plane.projects.entities import ProjectRecord
+from asf_control_plane.projects.errors import ClusterUnavailableError
+from asf_control_plane.projects.namespaces import get_project_namespaces
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
@@ -27,10 +31,32 @@ def engine(alembic_config: Config, database_url: str) -> Iterator[Engine]:
     engine.dispose()
 
 
+class FakeNamespaces:
+    def __init__(self) -> None:
+        self.slugs: set[str] = set()
+        self.error: ControlPlaneError | None = None
+
+    def create(self, project: ProjectRecord) -> None:
+        if self.error:
+            raise self.error
+        self.slugs.add(project.slug)
+
+    def delete(self, project: ProjectRecord) -> None:
+        if self.error:
+            raise self.error
+        self.slugs.discard(project.slug)
+
+
 @pytest.fixture
-def client(engine: Engine) -> TestClient:
+def namespaces() -> FakeNamespaces:
+    return FakeNamespaces()
+
+
+@pytest.fixture
+def client(engine: Engine, namespaces: FakeNamespaces) -> TestClient:
     app = create_app()
     app.dependency_overrides[get_engine] = lambda: engine
+    app.dependency_overrides[get_project_namespaces] = lambda: namespaces
     return TestClient(app, base_url="http://localhost")
 
 
@@ -67,6 +93,23 @@ def test_create_returns_the_project_and_its_location(
     assert client.get(response.headers["location"]).json() == project
 
 
+def test_create_provisions_the_namespace(client: TestClient, namespaces: FakeNamespaces) -> None:
+    create(client)
+    assert namespaces.slugs == {"demo"}
+
+
+def test_create_leaves_nothing_when_the_cluster_fails(
+    client: TestClient, namespaces: FakeNamespaces
+) -> None:
+    namespaces.error = ClusterUnavailableError()
+    response = client.post(PROJECTS, json=DEMO)
+    assert response.status_code == 503
+    assert response.json()["detail"] == ClusterUnavailableError.detail
+    assert client.get(PROJECTS).json()["items"] == []
+    namespaces.error = None
+    create(client)
+
+
 def test_create_rejects_a_taken_slug(client: TestClient) -> None:
     create(client)
     response = client.post(PROJECTS, json=DEMO)
@@ -78,6 +121,7 @@ def test_create_rejects_a_taken_slug(client: TestClient) -> None:
     ("method", "path", "body", "field"),
     [
         pytest.param("POST", "", {**DEMO, "slug": "Demo"}, "slug", id="bad-slug"),
+        pytest.param("POST", "", {**DEMO, "slug": "system"}, "slug", id="reserved-slug"),
         pytest.param("POST", "", {**DEMO, "name": "a\x00b"}, "name", id="nul-in-name"),
         pytest.param("POST", "", {**DEMO, "max_sandboxes": 0}, "max_sandboxes", id="no-sandboxes"),
         pytest.param("PATCH", "/{id}", {"slug": "other"}, "slug", id="slug-is-immutable"),
@@ -154,12 +198,78 @@ def test_update_changes_only_the_fields_sent(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize(
-    ("method", "body"),
-    [pytest.param("GET", None, id="get"), pytest.param("PATCH", {"name": "x"}, id="update")],
+    ("method", "path", "body"),
+    [
+        pytest.param("GET", "", None, id="get"),
+        pytest.param("PATCH", "", {"name": "x"}, id="update"),
+        pytest.param("POST", "/stop", None, id="stop"),
+        pytest.param("POST", "/start", None, id="start"),
+        pytest.param("DELETE", "", None, id="delete"),
+    ],
 )
 def test_unknown_project_is_404(
-    client: TestClient, method: str, body: dict[str, str] | None
+    client: TestClient, method: str, path: str, body: dict[str, str] | None
 ) -> None:
-    response = client.request(method, f"{PROJECTS}/{uuid4()}", json=body)
+    response = client.request(method, f"{PROJECTS}/{uuid4()}{path}", json=body)
     assert response.status_code == 404
     assert response.json()["detail"] == "Project not found."
+
+
+def lifecycle(client: TestClient, project: dict[str, Any], action: str) -> tuple[int, Any]:
+    url = f"{PROJECTS}/{project['id']}"
+    response = client.delete(url) if action == "delete" else client.post(f"{url}/{action}")
+    return response.status_code, response.json()
+
+
+@pytest.mark.parametrize(
+    ("steps", "status"),
+    [
+        pytest.param(["stop"], "stopped", id="stop"),
+        pytest.param(["stop", "start"], "active", id="start"),
+        pytest.param(["delete"], "deleted", id="delete-active"),
+        pytest.param(["stop", "delete"], "deleted", id="delete-stopped"),
+    ],
+)
+def test_lifecycle_changes_the_status(client: TestClient, steps: list[str], status: str) -> None:
+    project = create(client)
+    results = [lifecycle(client, project, step) for step in steps]
+    assert all(code == 200 for code, _ in results)
+    assert results[-1][1]["status"] == status
+    assert client.get(f"{PROJECTS}/{project['id']}").json()["status"] == status
+
+
+@pytest.mark.parametrize(
+    ("steps", "detail"),
+    [
+        pytest.param(["stop", "stop"], "The project is not active.", id="stop-stopped"),
+        pytest.param(["delete", "stop"], "The project is not active.", id="stop-deleted"),
+        pytest.param(["start"], "The project is not stopped.", id="start-active"),
+        pytest.param(["delete", "start"], "The project is not stopped.", id="start-deleted"),
+        pytest.param(["delete", "delete"], "The project is already deleted.", id="delete-twice"),
+    ],
+)
+def test_invalid_transition_is_409(client: TestClient, steps: list[str], detail: str) -> None:
+    project = create(client)
+    *before, last = steps
+    for step in before:
+        assert lifecycle(client, project, step)[0] == 200
+    code, body = lifecycle(client, project, last)
+    assert (code, body["detail"]) == (409, detail)
+
+
+def test_delete_removes_the_namespace_and_keeps_the_slug_taken(
+    client: TestClient, namespaces: FakeNamespaces
+) -> None:
+    project = create(client)
+    assert lifecycle(client, project, "delete")[0] == 200
+    assert namespaces.slugs == set()
+    assert client.post(PROJECTS, json=DEMO).status_code == 409
+
+
+def test_delete_keeps_the_project_when_the_cluster_fails(
+    client: TestClient, namespaces: FakeNamespaces
+) -> None:
+    project = create(client)
+    namespaces.error = ClusterUnavailableError()
+    assert lifecycle(client, project, "delete")[0] == 503
+    assert client.get(f"{PROJECTS}/{project['id']}").json()["status"] == "active"

@@ -18,6 +18,9 @@ dependencies = [
     "asgi-correlation-id",
     "starlette",
     "sqlakeyset",
+    "kubernetes",
+    "urllib3",
+    "pyyaml",
 ]
 
 [build-system]

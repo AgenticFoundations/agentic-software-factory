@@ -27,7 +27,7 @@ dev = [
     "pre-commit",
     "pip-audit",
     "detect-secrets",
-    "testcontainers[postgres]",
+    "testcontainers[postgres,k3s]",
 ]
 
 [tool.uv]
@@ -168,7 +168,7 @@ forbidden_modules = ["asf_control_plane.*.router"]
 ignore_imports = ["asf_control_plane.main -> asf_control_plane.*.router"]
 
 [[tool.importlinter.contracts]]
-name = "Control plane features are layered: router, service, then errors, schemas, entities"
+name = "Control plane features are layered: router, service, cluster access, then errors, schemas, entities"
 type = "layers"
 containers = [
   "asf_control_plane.admin",
@@ -178,7 +178,7 @@ containers = [
   "asf_control_plane.projects",
   "asf_control_plane.sandboxes",
 ]
-layers = ["(router)", "(service)", "(errors) | (schemas) | (entities)"]
+layers = ["(router)", "(service)", "(namespaces)", "(errors) | (schemas) | (entities)"]
 
 [[tool.importlinter.contracts]]
 name = "The control plane never execs into sandboxes"

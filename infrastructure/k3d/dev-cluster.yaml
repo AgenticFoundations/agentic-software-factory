@@ -1,0 +1,21 @@
+# Local cluster for `make dev`, separate from the deployed one so development can never touch it.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: asf-dev
+servers: 1
+agents: 0
+image: rancher/k3s:v1.36.4-k3s1
+kubeAPI:
+  hostIP: 127.0.0.1
+options:
+  kubeconfig:
+    updateDefaultKubeconfig: true
+    switchCurrentContext: false
+  k3d:
+    disableLoadbalancer: true
+  k3s:
+    extraArgs:
+      # Nothing local is reached through an ingress or needs metrics; they would only use memory.
+      - arg: --disable=traefik,metrics-server
+        nodeFilters: [server:*]
