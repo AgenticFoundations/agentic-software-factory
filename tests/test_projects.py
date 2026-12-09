@@ -12,10 +12,16 @@ from asf_control_plane.dependencies import get_engine
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.main import create_app
 from asf_control_plane.projects.entities import ProjectRecord
-from asf_control_plane.projects.errors import ClusterUnavailableError
+from asf_control_plane.projects.errors import (
+    ClusterRejectedError,
+    ClusterUnavailableError,
+    SlugTakenError,
+)
 from asf_control_plane.projects.namespaces import get_project_namespaces
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 PROJECTS = "/api/v1/projects"
 DEMO = {"slug": "demo", "name": "Demo"}
@@ -98,16 +104,35 @@ def test_create_provisions_the_namespace(client: TestClient, namespaces: FakeNam
     assert namespaces.slugs == {"demo"}
 
 
-def test_create_leaves_nothing_when_the_cluster_fails(
-    client: TestClient, namespaces: FakeNamespaces
+CLUSTER_FAILURES = [
+    pytest.param(ClusterRejectedError(), id="rejected"),
+    pytest.param(ClusterUnavailableError(), id="unreachable"),
+    pytest.param(SlugTakenError(), id="namespace-exists"),
+]
+
+
+@pytest.mark.parametrize("error", CLUSTER_FAILURES)
+def test_create_leaves_no_project_when_provisioning_fails(
+    client: TestClient, namespaces: FakeNamespaces, error: ControlPlaneError
 ) -> None:
-    namespaces.error = ClusterUnavailableError()
+    namespaces.error = error
     response = client.post(PROJECTS, json=DEMO)
-    assert response.status_code == 503
-    assert response.json()["detail"] == ClusterUnavailableError.detail
+    assert (response.status_code, response.json()["detail"]) == (error.status, error.detail)
     assert client.get(PROJECTS).json()["items"] == []
-    namespaces.error = None
-    create(client)
+
+
+def test_create_removes_the_namespace_when_saving_fails(
+    client: TestClient, namespaces: FakeNamespaces, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(_session: Session) -> None:
+        raise OperationalError("COMMIT", {}, Exception("connection lost"))
+
+    monkeypatch.setattr(Session, "commit", fail)
+    unraised = TestClient(client.app, base_url="http://localhost", raise_server_exceptions=False)
+    assert unraised.post(PROJECTS, json=DEMO).status_code == 500
+    monkeypatch.undo()
+    assert namespaces.slugs == set()
+    assert client.get(PROJECTS).json()["items"] == []
 
 
 def test_create_rejects_a_taken_slug(client: TestClient) -> None:
@@ -215,9 +240,14 @@ def test_unknown_project_is_404(
     assert response.json()["detail"] == "Project not found."
 
 
-def lifecycle(client: TestClient, project: dict[str, Any], action: str) -> tuple[int, Any]:
+def run_action(client: TestClient, project: dict[str, Any], action: str) -> tuple[int, Any]:
     url = f"{PROJECTS}/{project['id']}"
-    response = client.delete(url) if action == "delete" else client.post(f"{url}/{action}")
+    if action == "delete":
+        response = client.delete(url)
+    elif action == "update":
+        response = client.patch(url, json={"name": "Renamed"})
+    else:
+        response = client.post(f"{url}/{action}")
     return response.status_code, response.json()
 
 
@@ -232,7 +262,7 @@ def lifecycle(client: TestClient, project: dict[str, Any], action: str) -> tuple
 )
 def test_lifecycle_changes_the_status(client: TestClient, steps: list[str], status: str) -> None:
     project = create(client)
-    results = [lifecycle(client, project, step) for step in steps]
+    results = [run_action(client, project, step) for step in steps]
     assert all(code == 200 for code, _ in results)
     assert results[-1][1]["status"] == status
     assert client.get(f"{PROJECTS}/{project['id']}").json()["status"] == status
@@ -246,14 +276,15 @@ def test_lifecycle_changes_the_status(client: TestClient, steps: list[str], stat
         pytest.param(["start"], "The project is not stopped.", id="start-active"),
         pytest.param(["delete", "start"], "The project is not stopped.", id="start-deleted"),
         pytest.param(["delete", "delete"], "The project is already deleted.", id="delete-twice"),
+        pytest.param(["delete", "update"], "The project is already deleted.", id="update-deleted"),
     ],
 )
 def test_invalid_transition_is_409(client: TestClient, steps: list[str], detail: str) -> None:
     project = create(client)
     *before, last = steps
     for step in before:
-        assert lifecycle(client, project, step)[0] == 200
-    code, body = lifecycle(client, project, last)
+        assert run_action(client, project, step)[0] == 200
+    code, body = run_action(client, project, last)
     assert (code, body["detail"]) == (409, detail)
 
 
@@ -261,15 +292,16 @@ def test_delete_removes_the_namespace_and_keeps_the_slug_taken(
     client: TestClient, namespaces: FakeNamespaces
 ) -> None:
     project = create(client)
-    assert lifecycle(client, project, "delete")[0] == 200
+    assert run_action(client, project, "delete")[0] == 200
     assert namespaces.slugs == set()
     assert client.post(PROJECTS, json=DEMO).status_code == 409
 
 
+@pytest.mark.parametrize("error", CLUSTER_FAILURES[:2])
 def test_delete_keeps_the_project_when_the_cluster_fails(
-    client: TestClient, namespaces: FakeNamespaces
+    client: TestClient, namespaces: FakeNamespaces, error: ControlPlaneError
 ) -> None:
     project = create(client)
-    namespaces.error = ClusterUnavailableError()
-    assert lifecycle(client, project, "delete")[0] == 503
+    namespaces.error = error
+    assert run_action(client, project, "delete")[0] == error.status
     assert client.get(f"{PROJECTS}/{project['id']}").json()["status"] == "active"

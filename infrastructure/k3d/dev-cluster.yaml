@@ -1,4 +1,4 @@
-# Local cluster for `make dev`, separate from the deployed one so development can never touch it.
+# Local development cluster, apart from the deployed one: local code runs with admin rights here.
 apiVersion: k3d.io/v1alpha5
 kind: Simple
 metadata:

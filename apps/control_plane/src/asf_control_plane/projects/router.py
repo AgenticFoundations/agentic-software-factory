@@ -14,7 +14,7 @@ from asf_control_plane.projects.errors import (
     ProjectNotStoppedError,
     SlugTakenError,
 )
-from asf_control_plane.projects.namespaces import NamespacesDep
+from asf_control_plane.projects.namespaces import ProjectNamespacesDep
 from asf_control_plane.projects.schemas import Project, ProjectCreate, ProjectList, ProjectUpdate
 from asf_control_plane.responses import (
     NOT_IMPLEMENTED_RESPONSES,
@@ -25,7 +25,7 @@ from asf_control_plane.sandboxes.schemas import SandboxList
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
-CLUSTER_ERRORS = {502: ClusterRejectedError.detail, 503: ClusterUnavailableError.detail}
+CLUSTER_ERROR_RESPONSES = {502: ClusterRejectedError.detail, 503: ClusterUnavailableError.detail}
 
 
 def to_project(record: ProjectRecord) -> Project:
@@ -38,17 +38,17 @@ def to_project(record: ProjectRecord) -> Project:
     summary="Create a project",
     description=(
         "Creates the project with status `active` and provisions its isolated Kubernetes "
-        "namespace before responding. If provisioning fails, nothing is created."
+        "namespace before responding. If provisioning fails, the project is not created."
     ),
     responses={
         201: created_response("The new project."),
-        **error_responses({409: SlugTakenError.detail, **CLUSTER_ERRORS}),
+        **error_responses({409: SlugTakenError.detail, **CLUSTER_ERROR_RESPONSES}),
     },
 )
 def create_project(
     body: ProjectCreate,
     session: SessionDep,
-    namespaces: NamespacesDep,
+    namespaces: ProjectNamespacesDep,
     request: Request,
     response: Response,
 ) -> Project:
@@ -87,10 +87,10 @@ def get_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
 @router.patch(
     "/{project_id}",
     summary="Update a project",
-    description="Changes name, description or `max_sandboxes`.",
+    description="Changes name, description or `max_sandboxes`. A deleted project can't be changed.",
     responses={
         200: {"description": "The updated project."},
-        **error_responses({404: ProjectNotFoundError.detail}),
+        **error_responses({404: ProjectNotFoundError.detail, 409: ProjectDeletedError.detail}),
     },
 )
 def update_project(project_id: ProjectIdPath, body: ProjectUpdate, session: SessionDep) -> Project:
@@ -100,7 +100,7 @@ def update_project(project_id: ProjectIdPath, body: ProjectUpdate, session: Sess
 @router.post(
     "/{project_id}/stop",
     summary="Stop development",
-    description="Pauses development; nothing is removed.",
+    description="Marks the project `stopped`; its namespace and config are kept.",
     responses={
         200: {"description": "The project, now `stopped`."},
         **error_responses({404: ProjectNotFoundError.detail, 409: ProjectNotActiveError.detail}),
@@ -113,7 +113,7 @@ def stop_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
 @router.post(
     "/{project_id}/start",
     summary="Resume development",
-    description="Resumes development of a stopped project.",
+    description="Marks a `stopped` project `active` again.",
     responses={
         200: {"description": "The project, now `active`."},
         **error_responses({404: ProjectNotFoundError.detail, 409: ProjectNotStoppedError.detail}),
@@ -127,18 +127,23 @@ def start_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
     "/{project_id}",
     summary="Delete a project",
     description=(
-        "Soft delete: removes the project's namespace and everything in it. Config is kept "
-        "(status `deleted`) and the slug stays taken. Safe to retry if the cluster fails."
+        "Soft delete: removes the project's namespace and everything in it; removal may still be "
+        "finishing when the response arrives. Config is kept (status `deleted`) and the slug "
+        "stays taken. Safe to retry if the cluster fails."
     ),
     responses={
         200: {"description": "The project, now `deleted`."},
         **error_responses(
-            {404: ProjectNotFoundError.detail, 409: ProjectDeletedError.detail, **CLUSTER_ERRORS}
+            {
+                404: ProjectNotFoundError.detail,
+                409: ProjectDeletedError.detail,
+                **CLUSTER_ERROR_RESPONSES,
+            }
         ),
     },
 )
 def delete_project(
-    project_id: ProjectIdPath, session: SessionDep, namespaces: NamespacesDep
+    project_id: ProjectIdPath, session: SessionDep, namespaces: ProjectNamespacesDep
 ) -> Project:
     return to_project(service.delete_project(session, project_id, namespaces))
 

@@ -29,7 +29,7 @@ export const PingModelBody = zod.object({
 
 
 /**
- * Creates the project with status `active` and provisions its isolated Kubernetes namespace before responding. If provisioning fails, nothing is created.
+ * Creates the project with status `active` and provisions its isolated Kubernetes namespace before responding. If provisioning fails, the project is not created.
  * @summary Create a project
  */
 export const createProjectBodySlugRegExp = new RegExp('^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$');
@@ -58,7 +58,7 @@ export const CreateProjectBody = zod.object({
 
 
 /**
- * Changes name, description or `max_sandboxes`.
+ * Changes name, description or `max_sandboxes`. A deleted project can't be changed.
  * @summary Update a project
  */
 export const updateProjectBodyNameOneMin = 1;

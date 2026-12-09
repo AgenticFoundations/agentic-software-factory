@@ -87,8 +87,8 @@ class Project(BaseModel):
     name: Name
     description: Description
     status: ProjectStatus = Field(
-        description="`active`: in development. `stopped`: development paused. `deleted`: "
-        "namespace removed; config kept."
+        description="`active`: in development. `stopped`: paused until started again. "
+        "`deleted`: namespace removed; config kept and the slug stays taken."
     )
     max_sandboxes: MaxSandboxes
     harness_version: str = Field(

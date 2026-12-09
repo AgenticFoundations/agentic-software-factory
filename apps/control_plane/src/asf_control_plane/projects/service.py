@@ -1,3 +1,4 @@
+from contextlib import suppress
 from uuid import UUID
 
 import structlog
@@ -8,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.pagination import paginate
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_control_plane.projects.errors import (
@@ -18,7 +20,7 @@ from asf_control_plane.projects.errors import (
     SlugTakenError,
 )
 from asf_control_plane.projects.namespaces import ProjectNamespaces
-from asf_control_plane.projects.schemas import ProjectCreate, ProjectUpdate
+from asf_control_plane.projects.schemas import ProjectCreate, ProjectStatus, ProjectUpdate
 
 log = structlog.stdlib.get_logger(__name__)
 
@@ -51,8 +53,10 @@ def create_project(
     namespaces.create(project)
     try:
         session.commit()
-    except Exception:
-        namespaces.delete(project)
+    except Exception as exc:
+        log.warning("project_save_failed", log_id="3af0dd", error_type=type(exc).__name__)
+        with suppress(ControlPlaneError):
+            namespaces.delete(project)
         raise
     session.refresh(project)
     log.info("project_created", log_id="6da25f", project_id=str(project.id), slug=project.slug)
@@ -78,7 +82,9 @@ def get_project(session: Session, project_id: UUID) -> ProjectRecord:
 
 
 def update_project(session: Session, project_id: UUID, changes: ProjectUpdate) -> ProjectRecord:
-    project = get_project(session, project_id)
+    project = get_project_for_update(session, project_id)
+    if project.status == "deleted":
+        raise ProjectDeletedError
     for field, value in changes.model_dump(exclude_unset=True, exclude_none=True).items():
         setattr(project, field, value)
     session.commit()
@@ -87,15 +93,15 @@ def update_project(session: Session, project_id: UUID, changes: ProjectUpdate) -
     return project
 
 
-def lock_project(session: Session, project_id: UUID) -> ProjectRecord:
-    # Row lock: concurrent lifecycle requests for one project run one after the other.
+def get_project_for_update(session: Session, project_id: UUID) -> ProjectRecord:
+    # Concurrent changes to one project run one after the other.
     project = session.get(ProjectRecord, project_id, with_for_update=True)
     if project is None:
         raise ProjectNotFoundError
     return project
 
 
-def set_status(session: Session, project: ProjectRecord, status: str) -> ProjectRecord:
+def save_status(session: Session, project: ProjectRecord, status: ProjectStatus) -> ProjectRecord:
     project.status = status
     session.commit()
     session.refresh(project)
@@ -104,25 +110,25 @@ def set_status(session: Session, project: ProjectRecord, status: str) -> Project
 
 
 def stop_project(session: Session, project_id: UUID) -> ProjectRecord:
-    project = lock_project(session, project_id)
+    project = get_project_for_update(session, project_id)
     if project.status != "active":
         raise ProjectNotActiveError
-    return set_status(session, project, "stopped")
+    return save_status(session, project, "stopped")
 
 
 def start_project(session: Session, project_id: UUID) -> ProjectRecord:
-    project = lock_project(session, project_id)
+    project = get_project_for_update(session, project_id)
     if project.status != "stopped":
         raise ProjectNotStoppedError
-    return set_status(session, project, "active")
+    return save_status(session, project, "active")
 
 
 def delete_project(
     session: Session, project_id: UUID, namespaces: ProjectNamespaces
 ) -> ProjectRecord:
-    project = lock_project(session, project_id)
+    project = get_project_for_update(session, project_id)
     if project.status == "deleted":
         raise ProjectDeletedError
     # Namespace first: if the cluster fails, the project stays as it was and a retry is safe.
     namespaces.delete(project)
-    return set_status(session, project, "deleted")
+    return save_status(session, project, "deleted")

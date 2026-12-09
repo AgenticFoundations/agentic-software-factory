@@ -86,7 +86,7 @@ flowchart TB
 - **Quota:** caps sandboxes at the project's `max_sandboxes`.
 - **Workspace volume:** outlives pods, so recreating a sandbox loses no work.
 
-The cluster is [k3d](https://k3d.io/) (k3s in Docker). Local development (`make dev`) uses its own disposable cluster, `asf-dev`, so it can never touch the deployed one.
+The cluster is [k3d](https://k3d.io/) (k3s in Docker). Local development (`make dev`) uses its own disposable cluster, `asf-dev`, rather than the deployed one, because local code runs there with admin rights.
 
 ## Delivery: continuous deployment with Argo CD
 
@@ -108,7 +108,7 @@ flowchart LR
 - **Two repositories:** this one builds the image; the deploy repo holds everything that runs in the cluster (cluster config, Argo CD, manifests). The image and its environment variables are the only contract between them.
 - **Every sync** applies Postgres, runs the migration, then rolls out the control plane. A failed migration stops the sync and the running version keeps serving. Rollback is a revert of the tag commit.
 - **Front door:** Traefik routes requests by host name. Each app declares its host in an Ingress, and the control plane relies on the gateway to refuse unknown hosts (outside the cluster it checks them itself).
-- **Control plane permissions:** its service account may only create, read and delete namespaces and create what a project namespace holds. An admission policy confines it to namespaces labelled `app.kubernetes.io/managed-by=asf` with Pod Security `restricted`, and stops it changing those labels, so it can never reach `kube-system`, `asf-system` or other apps. It has no exec, logs or secrets rights.
+- **Control plane permissions:** its service account may only create, read and delete namespaces and create what a project namespace holds. An admission policy confines it to namespaces named `asf-<slug>` and labelled `app.kubernetes.io/managed-by=asf` with Pod Security `restricted`, so it can never reach `kube-system`, `asf-system` or other apps. It has no exec, logs or secrets rights.
 - **Postgres** runs under the CloudNativePG operator. Migrations run as the account that owns the tables; the control plane's account may only read and write data.
 - **Secrets** live in GitHub Secrets and reach the cluster encrypted (Sealed Secrets); Kubernetes stores them encrypted at rest.
 

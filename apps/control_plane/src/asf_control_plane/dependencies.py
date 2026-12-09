@@ -6,7 +6,8 @@ from typing import Annotated
 from asf_model_client import build_model, load_config
 from dotenv import dotenv_values
 from fastapi import Depends
-from kubernetes import client, config
+from kubernetes import client
+from kubernetes import config as kube_config
 from pydantic_ai.models import Model
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -57,8 +58,11 @@ def get_kube_client() -> client.ApiClient:
     # A kubeconfig context outside the cluster; unset inside it, where the pod's service account
     # is used.
     context = os.environ.get("ASF_KUBE_CONTEXT")
-    if context:
-        return config.new_client_from_config(context=context)
     configuration = client.Configuration()
-    config.load_incluster_config(client_configuration=configuration)
+    if context:
+        kube_config.load_kube_config(context=context, client_configuration=configuration)
+    else:
+        kube_config.load_incluster_config(client_configuration=configuration)
+    # No silent retries (urllib3 would retry three times), so a call never outlasts its timeout.
+    configuration.retries = False
     return client.ApiClient(configuration)

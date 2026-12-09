@@ -14,6 +14,7 @@ from asf_control_plane.projects.namespaces import ProjectNamespaces
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
 from testcontainers.community.k3s import K3SContainer
+from urllib3.exceptions import ProtocolError
 
 K3S_IMAGE = "rancher/k3s:v1.36.4-k3s1"
 
@@ -49,7 +50,7 @@ def namespace_phase(api_client: client.ApiClient, name: str) -> str | None:
     return as_dict(api_client, namespace)["status"]["phase"]
 
 
-def is_gone(api_client: client.ApiClient, name: str) -> bool:
+def is_gone_or_terminating(api_client: client.ApiClient, name: str) -> bool:
     return namespace_phase(api_client, name) in {None, "Terminating"}
 
 
@@ -69,11 +70,7 @@ def test_create_provisions_a_locked_down_namespace(
         client.NetworkingV1Api(api_client).read_namespaced_network_policy("deny-all", name),
     )
     assert deny_all["spec"] == {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}
-    resources = [
-        deny_all,
-        as_dict(api_client, core.read_namespaced_service_account("runtime", name)),
-    ]
-    assert [resource["metadata"]["labels"] for resource in resources] == [labels] * 2
+    assert deny_all["metadata"]["labels"] == labels
 
 
 def test_create_refuses_an_existing_namespace(namespaces: ProjectNamespaces) -> None:
@@ -89,11 +86,29 @@ def test_create_removes_a_half_made_namespace(
     def reject(*_args: object, **_kwargs: object) -> None:
         raise ApiException(status=500)
 
-    monkeypatch.setattr(client.CoreV1Api, "create_namespaced_service_account", reject)
+    monkeypatch.setattr(client.NetworkingV1Api, "create_namespaced_network_policy", reject)
     project = new_project()
     with pytest.raises(ClusterRejectedError):
         namespaces.create(project)
-    assert is_gone(api_client, f"asf-{project.slug}")
+    assert is_gone_or_terminating(api_client, f"asf-{project.slug}")
+
+
+def test_create_removes_a_namespace_whose_response_was_lost(
+    namespaces: ProjectNamespaces, api_client: client.ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    create_namespace = client.CoreV1Api(api_client).create_namespace
+
+    def create_then_lose_the_response(
+        _api: client.CoreV1Api, body: client.V1Namespace, **_kwargs: object
+    ) -> None:
+        create_namespace(body)
+        raise ProtocolError
+
+    monkeypatch.setattr(client.CoreV1Api, "create_namespace", create_then_lose_the_response)
+    project = new_project()
+    with pytest.raises(ClusterUnavailableError):
+        namespaces.create(project)
+    assert is_gone_or_terminating(api_client, f"asf-{project.slug}")
 
 
 def test_delete_removes_the_namespace(
@@ -102,7 +117,7 @@ def test_delete_removes_the_namespace(
     project = new_project()
     namespaces.create(project)
     namespaces.delete(project)
-    assert is_gone(api_client, f"asf-{project.slug}")
+    assert is_gone_or_terminating(api_client, f"asf-{project.slug}")
     namespaces.delete(project)
 
 
@@ -116,7 +131,7 @@ def test_delete_leaves_a_namespace_owned_by_another_project(
 
 
 @pytest.mark.parametrize(
-    ("action"),
+    "action",
     [pytest.param("create", id="create"), pytest.param("delete", id="delete")],
 )
 def test_an_unreachable_cluster_is_reported(action: str) -> None:

@@ -55,11 +55,11 @@ dev: dc-up ## Start dependencies, migrate, run the API and web UI with hot reloa
 
 dc-up: ## Start dev dependencies (Postgres, local Kubernetes cluster)
 	$(COMPOSE) up -d --wait
-	k3d cluster start $(DEV_CLUSTER) 2>/dev/null || k3d cluster create --config infrastructure/k3d/dev-cluster.yaml
+	if k3d cluster list $(DEV_CLUSTER) >/dev/null 2>&1; then k3d cluster start $(DEV_CLUSTER); else k3d cluster create --config infrastructure/k3d/dev-cluster.yaml; fi
 
 dc-down: ## Stop dev dependencies, keeping their data
 	$(COMPOSE) down
-	k3d cluster stop $(DEV_CLUSTER)
+	if k3d cluster list $(DEV_CLUSTER) >/dev/null 2>&1; then k3d cluster stop $(DEV_CLUSTER); fi
 
 db-revision: dc-up ## Create a migration from model changes: make db-revision MSG="add projects"
 	$(ALEMBIC) upgrade head
@@ -67,4 +67,4 @@ db-revision: dc-up ## Create a migration from model changes: make db-revision MS
 
 db-reset: ## Wipe the dev database and local cluster; the next make dev recreates them
 	$(COMPOSE) down -v
-	k3d cluster delete $(DEV_CLUSTER)
+	if k3d cluster list $(DEV_CLUSTER) >/dev/null 2>&1; then k3d cluster delete $(DEV_CLUSTER); fi
