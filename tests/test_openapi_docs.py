@@ -1,3 +1,4 @@
+import re
 from typing import Any
 
 import pytest
@@ -70,3 +71,30 @@ def test_request_bodies_reject_unknown_fields(spec: Spec) -> None:
         if ref := body.get("schema", {}).get("$ref"):
             schema = spec["components"]["schemas"][ref.rsplit("/", 1)[-1]]
             assert schema.get("additionalProperties") is False, f"{where} accepts unknown fields"
+
+
+# The contract describes what clients observe, never how it is built.
+IMPLEMENTATION_TERMS = re.compile(r"\b(kubernetes|k8s|k3[ds]|namespaces?|clusters?|pods?)\b", re.I)
+
+
+def texts(node: object, where: str = "") -> list[tuple[str, str]]:
+    if isinstance(node, dict):
+        return [
+            found
+            for key, value in node.items()
+            for found in (
+                [(f"{where}/{key}", value)]
+                if key in {"summary", "description", "detail"} and isinstance(value, str)
+                else texts(value, f"{where}/{key}")
+            )
+        ]
+    if isinstance(node, list):
+        return [
+            found for index, item in enumerate(node) for found in texts(item, f"{where}/{index}")
+        ]
+    return []
+
+
+def test_the_contract_names_no_implementation_details(spec: Spec) -> None:
+    leaks = [f"{where}: {text}" for where, text in texts(spec) if IMPLEMENTATION_TERMS.search(text)]
+    assert not leaks, "\n".join(leaks)

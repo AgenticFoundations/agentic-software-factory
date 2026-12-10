@@ -8,16 +8,16 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from asf_control_plane.db import create_db_engine
-from asf_control_plane.dependencies import get_engine
+from asf_control_plane.dependencies import get_engine, get_resources
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.main import create_app
-from asf_control_plane.projects.entities import ProjectRecord
-from asf_control_plane.projects.errors import (
-    ClusterRejectedError,
-    ClusterUnavailableError,
-    SlugTakenError,
+from asf_control_plane.projects.errors import SlugTakenError
+from asf_control_plane.resources.interface import (
+    ProjectRef,
+    ResourcesConflictError,
+    ResourcesRejectedError,
+    ResourcesUnavailableError,
 )
-from asf_control_plane.projects.namespaces import get_project_namespaces
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
@@ -37,32 +37,34 @@ def engine(alembic_config: Config, database_url: str) -> Iterator[Engine]:
     engine.dispose()
 
 
-class FakeNamespaces:
+class FakeResources:
     def __init__(self) -> None:
         self.slugs: set[str] = set()
+        self.removed: list[str] = []
         self.error: ControlPlaneError | None = None
 
-    def create(self, project: ProjectRecord) -> None:
+    def ensure(self, project: ProjectRef) -> None:
         if self.error:
             raise self.error
         self.slugs.add(project.slug)
 
-    def delete(self, project: ProjectRecord) -> None:
+    def remove(self, project: ProjectRef) -> None:
+        self.removed.append(project.slug)
         if self.error:
             raise self.error
         self.slugs.discard(project.slug)
 
 
 @pytest.fixture
-def namespaces() -> FakeNamespaces:
-    return FakeNamespaces()
+def resources() -> FakeResources:
+    return FakeResources()
 
 
 @pytest.fixture
-def client(engine: Engine, namespaces: FakeNamespaces) -> TestClient:
+def client(engine: Engine, resources: FakeResources) -> TestClient:
     app = create_app()
     app.dependency_overrides[get_engine] = lambda: engine
-    app.dependency_overrides[get_project_namespaces] = lambda: namespaces
+    app.dependency_overrides[get_resources] = lambda: resources
     return TestClient(app, base_url="http://localhost")
 
 
@@ -99,30 +101,39 @@ def test_create_returns_the_project_and_its_location(
     assert client.get(response.headers["location"]).json() == project
 
 
-def test_create_provisions_the_namespace(client: TestClient, namespaces: FakeNamespaces) -> None:
+def test_create_ensures_the_resources(client: TestClient, resources: FakeResources) -> None:
     create(client)
-    assert namespaces.slugs == {"demo"}
+    assert resources.slugs == {"demo"}
 
 
-CLUSTER_FAILURES = [
-    pytest.param(ClusterRejectedError(), id="rejected"),
-    pytest.param(ClusterUnavailableError(), id="unreachable"),
-    pytest.param(SlugTakenError(), id="namespace-exists"),
+RESOURCE_FAILURES = [
+    pytest.param(ResourcesRejectedError(), id="rejected"),
+    pytest.param(ResourcesUnavailableError(), id="unavailable"),
 ]
 
 
-@pytest.mark.parametrize("error", CLUSTER_FAILURES)
-def test_create_leaves_no_project_when_provisioning_fails(
-    client: TestClient, namespaces: FakeNamespaces, error: ControlPlaneError
+@pytest.mark.parametrize("error", RESOURCE_FAILURES)
+def test_create_leaves_nothing_when_resources_fail(
+    client: TestClient, resources: FakeResources, error: ControlPlaneError
 ) -> None:
-    namespaces.error = error
+    resources.error = error
     response = client.post(PROJECTS, json=DEMO)
     assert (response.status_code, response.json()["detail"]) == (error.status, error.detail)
     assert client.get(PROJECTS).json()["items"] == []
+    assert resources.removed == ["demo"]
 
 
-def test_create_removes_the_namespace_when_saving_fails(
-    client: TestClient, namespaces: FakeNamespaces, monkeypatch: pytest.MonkeyPatch
+def test_create_reports_a_name_held_by_other_resources_as_a_taken_slug(
+    client: TestClient, resources: FakeResources
+) -> None:
+    resources.error = ResourcesConflictError()
+    response = client.post(PROJECTS, json=DEMO)
+    assert (response.status_code, response.json()["detail"]) == (409, SlugTakenError.detail)
+    assert resources.removed == []
+
+
+def test_create_removes_the_resources_when_saving_fails(
+    client: TestClient, resources: FakeResources, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fail(_session: Session) -> None:
         raise OperationalError("COMMIT", {}, Exception("connection lost"))
@@ -131,7 +142,7 @@ def test_create_removes_the_namespace_when_saving_fails(
     unraised = TestClient(client.app, base_url="http://localhost", raise_server_exceptions=False)
     assert unraised.post(PROJECTS, json=DEMO).status_code == 500
     monkeypatch.undo()
-    assert namespaces.slugs == set()
+    assert resources.slugs == set()
     assert client.get(PROJECTS).json()["items"] == []
 
 
@@ -288,20 +299,20 @@ def test_invalid_transition_is_409(client: TestClient, steps: list[str], detail:
     assert (code, body["detail"]) == (409, detail)
 
 
-def test_delete_removes_the_namespace_and_keeps_the_slug_taken(
-    client: TestClient, namespaces: FakeNamespaces
+def test_delete_removes_the_resources_and_keeps_the_slug_taken(
+    client: TestClient, resources: FakeResources
 ) -> None:
     project = create(client)
     assert run_action(client, project, "delete")[0] == 200
-    assert namespaces.slugs == set()
+    assert resources.slugs == set()
     assert client.post(PROJECTS, json=DEMO).status_code == 409
 
 
-@pytest.mark.parametrize("error", CLUSTER_FAILURES[:2])
-def test_delete_keeps_the_project_when_the_cluster_fails(
-    client: TestClient, namespaces: FakeNamespaces, error: ControlPlaneError
+@pytest.mark.parametrize("error", RESOURCE_FAILURES)
+def test_delete_keeps_the_project_when_resources_fail(
+    client: TestClient, resources: FakeResources, error: ControlPlaneError
 ) -> None:
     project = create(client)
-    namespaces.error = error
+    resources.error = error
     assert run_action(client, project, "delete")[0] == error.status
     assert client.get(f"{PROJECTS}/{project['id']}").json()["status"] == "active"

@@ -6,7 +6,7 @@ from pydantic import AfterValidator, BaseModel, Field
 
 from asf_control_plane.common import EXAMPLE_PROJECT_ID, EXAMPLE_TIME, Page, RequestModel, example
 
-# The project's namespace is `asf-<slug>`; these would take an ASF infrastructure namespace.
+# Resources are named `asf-<slug>`; these slugs would collide with ASF's own (`asf-system`).
 RESERVED_SLUGS = {"system"}
 RESERVED_SLUG_MESSAGE = "This slug is reserved."
 
@@ -17,7 +17,7 @@ def not_reserved(slug: str) -> str:
     return slug
 
 
-# Up to 40: `asf-<slug>` and names derived from it must fit Kubernetes' 63-character limit.
+# Up to 40: resource names derived from the slug must fit a 63-character limit.
 Slug = Annotated[
     str,
     Field(
@@ -39,7 +39,7 @@ Name = Annotated[
 Description = Annotated[
     str, Field(max_length=2000, pattern=NO_NUL_PATTERN, description=DESCRIPTION_DOC)
 ]
-# Up to 10: caps one project's share of the cluster.
+# Up to 10: caps one project's share of the shared capacity.
 MaxSandboxes = Annotated[int, Field(ge=1, le=10, description=MAX_SANDBOXES_DOC)]
 ProjectStatus = Literal["active", "stopped", "deleted"]
 
@@ -88,7 +88,7 @@ class Project(BaseModel):
     description: Description
     status: ProjectStatus = Field(
         description="`active`: in development. `stopped`: paused until started again. "
-        "`deleted`: namespace removed; config kept and the slug stays taken."
+        "`deleted`: removed; settings kept and the slug stays taken."
     )
     max_sandboxes: MaxSandboxes
     harness_version: str = Field(
