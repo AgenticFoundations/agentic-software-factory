@@ -103,7 +103,7 @@ export interface PingResponse {
 }
 
 /**
- * `active`: in development. `stopped`: paused until started again. `deleted`: namespace removed; config kept and the slug stays taken.
+ * `active`: in development. `stopped`: paused until started again. `deleted`: everything it ran and stored is removed; settings are kept and the slug stays taken.
  */
 export type ProjectStatus = typeof ProjectStatus[keyof typeof ProjectStatus];
 
@@ -115,7 +115,7 @@ export const ProjectStatus = {
 } as const;
 
 /**
- * A project: its config and lifecycle status.
+ * A project: its settings and lifecycle status.
  */
 export interface Project {
   /** Unique id, assigned by the server. */
@@ -138,7 +138,7 @@ export interface Project {
      * @pattern ^[^\x00]*$
      */
   description: string;
-  /** `active`: in development. `stopped`: paused until started again. `deleted`: namespace removed; config kept and the slug stays taken. */
+  /** `active`: in development. `stopped`: paused until started again. `deleted`: everything it ran and stored is removed; settings are kept and the slug stays taken. */
   status: ProjectStatus;
   /**
      * Maximum concurrent sandboxes for the project's agents.
@@ -257,28 +257,28 @@ export interface ProjectUpdate {
 }
 
 /**
- * Kubernetes pod phase.
+ * `starting`: not ready yet. `ready`: accepts commands. `stopped`: no longer running. `failed`: stopped by an error. `unknown`: its state can't be read.
  */
 export type SandboxPhase = typeof SandboxPhase[keyof typeof SandboxPhase];
 
 
 export const SandboxPhase = {
-  Pending: 'Pending',
-  Running: 'Running',
-  Succeeded: 'Succeeded',
-  Failed: 'Failed',
-  Unknown: 'Unknown',
+  starting: 'starting',
+  ready: 'ready',
+  stopped: 'stopped',
+  failed: 'failed',
+  unknown: 'unknown',
 } as const;
 
 /**
- * An isolated environment where agents run commands, as reported by Kubernetes.
+ * An isolated environment where agents run commands.
  */
 export interface Sandbox {
   /** Id of the project the sandbox belongs to. */
   project_id: string;
-  /** Name of the sandbox's Kubernetes pod. */
+  /** The sandbox's name, unique within its project. */
   name: string;
-  /** Kubernetes pod phase. */
+  /** `starting`: not ready yet. `ready`: accepts commands. `stopped`: no longer running. `failed`: stopped by an error. `unknown`: its state can't be read. */
   phase: SandboxPhase;
   /** Agents using this sandbox. */
   agent_ids: string[];
@@ -2525,7 +2525,7 @@ export const getCreateProjectUrl = () => {
 }
 
 /**
- * Creates the project with status `active` and provisions its isolated Kubernetes namespace before responding. If provisioning fails, the project is not created.
+ * Creates the project with status `active` and provisions its resources before responding. If provisioning fails, the project is not created.
  * @summary Create a project
  */
 export const createProject = async (projectCreate: ProjectCreate, options?: Parameters<typeof request>[1]): Promise<Project> => {
@@ -2578,7 +2578,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateProjectMutationVariables = {data: ProjectCreate}
 
     /**
- * Creates the project with status `active` and provisions its isolated Kubernetes namespace before responding. If provisioning fails, the project is not created.
+ * Creates the project with status `active` and provisions its resources before responding. If provisioning fails, the project is not created.
  * @summary Create a project
  */
 export const useCreateProject = <TError = ErrorType<CreateProject409 | CreateProject422 | CreateProject502 | CreateProject503 | CreateProjectDefault>,
@@ -3047,7 +3047,7 @@ export const getDeleteProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Soft delete: removes the project's namespace and everything in it; removal may still be finishing when the response arrives. Config is kept (status `deleted`) and the slug stays taken. Safe to retry if the cluster fails.
+ * Soft delete: removes everything the project ran and stored; removal may still be finishing when the response arrives. Its settings are kept (status `deleted`) and the slug stays taken. Safe to retry.
  * @summary Delete a project
  */
 export const deleteProject = async (projectId: string, options?: Parameters<typeof request>[1]): Promise<Project> => {
@@ -3100,7 +3100,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteProjectMutationVariables = {projectId: string}
 
     /**
- * Soft delete: removes the project's namespace and everything in it; removal may still be finishing when the response arrives. Config is kept (status `deleted`) and the slug stays taken. Safe to retry if the cluster fails.
+ * Soft delete: removes everything the project ran and stored; removal may still be finishing when the response arrives. Its settings are kept (status `deleted`) and the slug stays taken. Safe to retry.
  * @summary Delete a project
  */
 export const useDeleteProject = <TError = ErrorType<DeleteProject404 | DeleteProject409 | DeleteProject422 | DeleteProject502 | DeleteProject503 | DeleteProjectDefault>,
@@ -3123,7 +3123,7 @@ export const getStopProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Marks the project `stopped`; its namespace and config are kept.
+ * Marks the project `stopped`; its settings and stored data are kept.
  * @summary Stop development
  */
 export const stopProject = async (projectId: string, options?: Parameters<typeof request>[1]): Promise<Project> => {
@@ -3176,7 +3176,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StopProjectMutationVariables = {projectId: string}
 
     /**
- * Marks the project `stopped`; its namespace and config are kept.
+ * Marks the project `stopped`; its settings and stored data are kept.
  * @summary Stop development
  */
 export const useStopProject = <TError = ErrorType<StopProject404 | StopProject409 | StopProject422 | StopProjectDefault>,
@@ -3275,7 +3275,7 @@ export const getRestoreProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Re-provisions the project from its saved config and clones its code from GitHub. Conversations are not restored.
+ * Sets the project up again from its saved settings and clones its code from GitHub. Conversations are not restored.
  * @summary Restore a deleted project
  */
 export const restoreProject = async (projectId: string, options?: Parameters<typeof request>[1]): Promise<Project> => {
@@ -3328,7 +3328,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RestoreProjectMutationVariables = {projectId: string}
 
     /**
- * Re-provisions the project from its saved config and clones its code from GitHub. Conversations are not restored.
+ * Sets the project up again from its saved settings and clones its code from GitHub. Conversations are not restored.
  * @summary Restore a deleted project
  */
 export const useRestoreProject = <TError = ErrorType<RestoreProject404 | RestoreProject409 | RestoreProject422 | RestoreProject501 | RestoreProjectDefault>,
@@ -3359,7 +3359,7 @@ export const getListProjectSandboxesUrl = (projectId: string,
 }
 
 /**
- * The project's sandboxes, live from Kubernetes, with the agents in each.
+ * The project's sandboxes as they are now, with the agents in each.
  * @summary List a project's sandboxes
  */
 export const listProjectSandboxes = async (projectId: string,
@@ -3410,7 +3410,7 @@ export type ListProjectSandboxesQueryError = ErrorType<ListProjectSandboxes404 |
 
 
 /**
- * The project's sandboxes, live from Kubernetes, with the agents in each.
+ * The project's sandboxes as they are now, with the agents in each.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>>(
@@ -3425,7 +3425,7 @@ export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listPr
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's sandboxes, live from Kubernetes, with the agents in each.
+ * The project's sandboxes as they are now, with the agents in each.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>>(
@@ -3440,7 +3440,7 @@ export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listPr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's sandboxes, live from Kubernetes, with the agents in each.
+ * The project's sandboxes as they are now, with the agents in each.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>>(
@@ -3449,7 +3449,7 @@ export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listPr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's sandboxes, live from Kubernetes, with the agents in each.
+ * The project's sandboxes as they are now, with the agents in each.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>>(
@@ -3494,7 +3494,7 @@ export type ListProjectSandboxesSuspenseQueryError = ErrorType<ListProjectSandbo
 
 
 /**
- * The project's sandboxes, live from Kubernetes, with the agents in each.
+ * The project's sandboxes as they are now, with the agents in each.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>>(
@@ -3503,7 +3503,7 @@ export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeo
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's sandboxes, live from Kubernetes, with the agents in each.
+ * The project's sandboxes as they are now, with the agents in each.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>>(
@@ -3512,7 +3512,7 @@ export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeo
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's sandboxes, live from Kubernetes, with the agents in each.
+ * The project's sandboxes as they are now, with the agents in each.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>>(
@@ -3521,7 +3521,7 @@ export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeo
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's sandboxes, live from Kubernetes, with the agents in each.
+ * The project's sandboxes as they are now, with the agents in each.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes501 | ListProjectSandboxesDefault>>(
@@ -4666,7 +4666,7 @@ export const getListAllSandboxesUrl = (params?: ListAllSandboxesParams,) => {
 }
 
 /**
- * Sandboxes across all projects, live from Kubernetes.
+ * Sandboxes across all projects, as they are now.
  * @summary List all sandboxes
  */
 export const listAllSandboxes = async (params?: ListAllSandboxesParams, options?: Parameters<typeof request>[1]): Promise<SandboxList> => {
@@ -4714,7 +4714,7 @@ export type ListAllSandboxesQueryError = ErrorType<ListAllSandboxes422 | ListAll
 
 
 /**
- * Sandboxes across all projects, live from Kubernetes.
+ * Sandboxes across all projects, as they are now.
  * @summary List all sandboxes
  */
 export function useListAllSandboxes<TData = Awaited<ReturnType<typeof listAllSandboxes>>, TError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>>(
@@ -4728,7 +4728,7 @@ export function useListAllSandboxes<TData = Awaited<ReturnType<typeof listAllSan
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Sandboxes across all projects, live from Kubernetes.
+ * Sandboxes across all projects, as they are now.
  * @summary List all sandboxes
  */
 export function useListAllSandboxes<TData = Awaited<ReturnType<typeof listAllSandboxes>>, TError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>>(
@@ -4742,7 +4742,7 @@ export function useListAllSandboxes<TData = Awaited<ReturnType<typeof listAllSan
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Sandboxes across all projects, live from Kubernetes.
+ * Sandboxes across all projects, as they are now.
  * @summary List all sandboxes
  */
 export function useListAllSandboxes<TData = Awaited<ReturnType<typeof listAllSandboxes>>, TError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>>(
@@ -4750,7 +4750,7 @@ export function useListAllSandboxes<TData = Awaited<ReturnType<typeof listAllSan
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Sandboxes across all projects, live from Kubernetes.
+ * Sandboxes across all projects, as they are now.
  * @summary List all sandboxes
  */
 export function useListAllSandboxes<TData = Awaited<ReturnType<typeof listAllSandboxes>>, TError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>>(
@@ -4793,7 +4793,7 @@ export type ListAllSandboxesSuspenseQueryError = ErrorType<ListAllSandboxes422 |
 
 
 /**
- * Sandboxes across all projects, live from Kubernetes.
+ * Sandboxes across all projects, as they are now.
  * @summary List all sandboxes
  */
 export function useListAllSandboxesSuspense<TData = Awaited<ReturnType<typeof listAllSandboxes>>, TError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>>(
@@ -4801,7 +4801,7 @@ export function useListAllSandboxesSuspense<TData = Awaited<ReturnType<typeof li
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Sandboxes across all projects, live from Kubernetes.
+ * Sandboxes across all projects, as they are now.
  * @summary List all sandboxes
  */
 export function useListAllSandboxesSuspense<TData = Awaited<ReturnType<typeof listAllSandboxes>>, TError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>>(
@@ -4809,7 +4809,7 @@ export function useListAllSandboxesSuspense<TData = Awaited<ReturnType<typeof li
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Sandboxes across all projects, live from Kubernetes.
+ * Sandboxes across all projects, as they are now.
  * @summary List all sandboxes
  */
 export function useListAllSandboxesSuspense<TData = Awaited<ReturnType<typeof listAllSandboxes>>, TError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>>(
@@ -4817,7 +4817,7 @@ export function useListAllSandboxesSuspense<TData = Awaited<ReturnType<typeof li
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Sandboxes across all projects, live from Kubernetes.
+ * Sandboxes across all projects, as they are now.
  * @summary List all sandboxes
  */
 export function useListAllSandboxesSuspense<TData = Awaited<ReturnType<typeof listAllSandboxes>>, TError = ErrorType<ListAllSandboxes422 | ListAllSandboxes501 | ListAllSandboxesDefault>>(
@@ -4848,7 +4848,7 @@ export const getForceDeleteSandboxUrl = (projectId: string,
 }
 
 /**
- * Deletes a stuck sandbox. The project's files stay in its workspace volume, and the sandbox is recreated if the project still needs it.
+ * Deletes a stuck sandbox. The project's files are kept, and the sandbox is recreated if the project still needs it.
  * @summary Force-delete a sandbox
  */
 export const forceDeleteSandbox = async (projectId: string,
@@ -4902,7 +4902,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ForceDeleteSandboxMutationVariables = {projectId: string;sandboxName: string}
 
     /**
- * Deletes a stuck sandbox. The project's files stay in its workspace volume, and the sandbox is recreated if the project still needs it.
+ * Deletes a stuck sandbox. The project's files are kept, and the sandbox is recreated if the project still needs it.
  * @summary Force-delete a sandbox
  */
 export const useForceDeleteSandbox = <TError = ErrorType<ForceDeleteSandbox404 | ForceDeleteSandbox422 | ForceDeleteSandbox501 | ForceDeleteSandboxDefault>,

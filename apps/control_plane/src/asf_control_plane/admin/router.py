@@ -29,7 +29,7 @@ def list_all_projects(page: PageParams) -> ProjectList:
 @router.get(
     "/sandboxes",
     summary="List all sandboxes",
-    description="Sandboxes across all projects, live from Kubernetes.",
+    description="Sandboxes across all projects, as they are now.",
     responses={200: {"description": "A page of sandboxes."}},
 )
 def list_all_sandboxes(page: PageParams) -> SandboxList:
@@ -41,7 +41,7 @@ def list_all_sandboxes(page: PageParams) -> SandboxList:
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Force-delete a sandbox",
     description=(
-        "Deletes a stuck sandbox. The project's files stay in its workspace volume, and the "
+        "Deletes a stuck sandbox. The project's files are kept, and the "
         "sandbox is recreated if the project still needs it."
     ),
     responses={

@@ -24,13 +24,3 @@ class ProjectNotStoppedError(ControlPlaneError):
 class ProjectDeletedError(ControlPlaneError):
     status = 409
     detail = "The project is already deleted."
-
-
-class ClusterRejectedError(ControlPlaneError):
-    status = 502
-    detail = "The cluster rejected the request."
-
-
-class ClusterUnavailableError(ControlPlaneError):
-    status = 503
-    detail = "The cluster is unreachable. Try again later."

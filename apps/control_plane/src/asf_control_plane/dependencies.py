@@ -6,13 +6,13 @@ from typing import Annotated
 from asf_model_client import build_model, load_config
 from dotenv import dotenv_values
 from fastapi import Depends
-from kubernetes import client
-from kubernetes import config as kube_config
 from pydantic_ai.models import Model
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from asf_control_plane.db import DatabaseSettings, create_db_engine
+from asf_control_plane.resources.interface import Resources
+from asf_control_plane.resources.kubernetes import KubernetesResources, create_api_client
 
 RoleModelFactory = Callable[[str], Model]
 
@@ -53,16 +53,9 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 
 @lru_cache
-def get_kube_client() -> client.ApiClient:
+def get_resources() -> Resources:
     load_asf_env(".env")
-    # A kubeconfig context outside the cluster; unset inside it, where the pod's service account
-    # is used.
-    context = os.environ.get("ASF_KUBE_CONTEXT")
-    configuration = client.Configuration()
-    if context:
-        kube_config.load_kube_config(context=context, client_configuration=configuration)
-    else:
-        kube_config.load_incluster_config(client_configuration=configuration)
-    # No silent retries (urllib3 would retry three times), so a call never outlasts its timeout.
-    configuration.retries = False
-    return client.ApiClient(configuration)
+    return KubernetesResources(create_api_client())
+
+
+ResourcesDep = Annotated[Resources, Depends(get_resources)]

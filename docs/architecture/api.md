@@ -12,7 +12,7 @@ The live, detailed reference is the control plane's OpenAPI docs at `/docs` (Swa
 ### Projects
 | Method | Path | Does |
 |---|---|---|
-| `POST` | `/projects` | Create a project (namespace and runtime; sandboxes come on demand) |
+| `POST` | `/projects` | Create a project (its isolated resources and runtime; sandboxes come on demand) |
 | `GET` | `/projects` | List projects |
 | `GET` | `/projects/{project_id}` | Get a project |
 | `PATCH` | `/projects/{project_id}` | Update name, description or `max_sandboxes` |
@@ -20,7 +20,7 @@ The live, detailed reference is the control plane's OpenAPI docs at `/docs` (Swa
 | `POST` | `/projects/{project_id}/start` | Resume development |
 | `DELETE` | `/projects/{project_id}` | Delete (soft): resources removed, config kept, restorable |
 | `POST` | `/projects/{project_id}/restore` | Restore a deleted project from its config and its GitHub repository |
-| `GET` | `/projects/{project_id}/sandboxes` | The project's sandboxes, live from Kubernetes, with the agents in each |
+| `GET` | `/projects/{project_id}/sandboxes` | The project's sandboxes as they are now, with the agents in each |
 
 ### Agents
 | Method | Path | Does |
@@ -38,7 +38,7 @@ Admins see every provisioned resource, never project content.
 | Method | Path | Does |
 |---|---|---|
 | `GET` | `/admin/projects` | All projects, including deleted |
-| `GET` | `/admin/sandboxes` | All sandboxes across projects, live from Kubernetes |
+| `GET` | `/admin/sandboxes` | All sandboxes across projects, as they are now |
 | `DELETE` | `/admin/projects/{project_id}/sandboxes/{sandbox_name}` | Force-delete a stuck sandbox |
 
 ### Runtime proxy

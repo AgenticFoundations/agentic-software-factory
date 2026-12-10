@@ -1,3 +1,5 @@
+import json
+import re
 from typing import Any
 
 import pytest
@@ -70,3 +72,14 @@ def test_request_bodies_reject_unknown_fields(spec: Spec) -> None:
         if ref := body.get("schema", {}).get("$ref"):
             schema = spec["components"]["schemas"][ref.rsplit("/", 1)[-1]]
             assert schema.get("additionalProperties") is False, f"{where} accepts unknown fields"
+
+
+IMPLEMENTATION_TERMS = re.compile(r"\b(kubernetes|k8s|k3[ds]|namespaces?|clusters?|pods?)\b", re.I)
+
+
+def test_the_contract_names_no_implementation_details(spec: Spec) -> None:
+    text = json.dumps(spec)
+    leaks = [
+        text[max(0, m.start() - 60) : m.end() + 20] for m in IMPLEMENTATION_TERMS.finditer(text)
+    ]
+    assert not leaks, "\n".join(leaks)
