@@ -39,7 +39,7 @@ Name = Annotated[
 Description = Annotated[
     str, Field(max_length=2000, pattern=NO_NUL_PATTERN, description=DESCRIPTION_DOC)
 ]
-# Up to 10: caps one project's share of the shared capacity.
+# Up to 10: caps one project's share of the platform's capacity.
 MaxSandboxes = Annotated[int, Field(ge=1, le=10, description=MAX_SANDBOXES_DOC)]
 ProjectStatus = Literal["active", "stopped", "deleted"]
 
@@ -66,7 +66,7 @@ class ProjectUpdate(RequestModel):
 
 
 class Project(BaseModel):
-    """A project: its config and lifecycle status."""
+    """A project: its settings and lifecycle status."""
 
     model_config = example(
         {
@@ -88,7 +88,8 @@ class Project(BaseModel):
     description: Description
     status: ProjectStatus = Field(
         description="`active`: in development. `stopped`: paused until started again. "
-        "`deleted`: removed; settings kept and the slug stays taken."
+        "`deleted`: everything it ran and stored is removed; settings are kept and the slug "
+        "stays taken."
     )
     max_sandboxes: MaxSandboxes
     harness_version: str = Field(

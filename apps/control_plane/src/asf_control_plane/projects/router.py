@@ -8,7 +8,6 @@ from asf_control_plane.projects.entities import ProjectRecord
 from asf_control_plane.projects.errors import (
     ProjectDeletedError,
     ProjectNotActiveError,
-    ProjectNotDeletedError,
     ProjectNotFoundError,
     ProjectNotStoppedError,
     SlugTakenError,
@@ -105,7 +104,7 @@ def update_project(project_id: ProjectIdPath, body: ProjectUpdate, session: Sess
 @router.post(
     "/{project_id}/stop",
     summary="Stop development",
-    description="Marks the project `stopped`; nothing is removed.",
+    description="Marks the project `stopped`; its settings and stored data are kept.",
     responses={
         200: {"description": "The project, now `stopped`."},
         **error_responses({404: ProjectNotFoundError.detail, 409: ProjectNotActiveError.detail}),
@@ -166,7 +165,7 @@ def delete_project(
         **error_responses(
             {
                 404: ProjectNotFoundError.detail,
-                409: ProjectNotDeletedError.detail,
+                409: "The project is not deleted.",
             }
         ),
     },

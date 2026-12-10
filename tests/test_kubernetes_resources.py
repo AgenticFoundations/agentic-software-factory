@@ -87,6 +87,20 @@ def test_ensure_refuses_a_name_another_project_owns(resources: KubernetesResourc
         resources.ensure(ProjectRef(id=uuid4(), slug=project.slug))
 
 
+def test_ensure_and_remove_leave_an_unlabelled_namespace_alone(
+    resources: KubernetesResources, api_client: client.ApiClient
+) -> None:
+    project = new_project()
+    name = f"asf-{project.slug}"
+    client.CoreV1Api(api_client).create_namespace(
+        client.V1Namespace(metadata=client.V1ObjectMeta(name=name))
+    )
+    with pytest.raises(ResourcesConflictError):
+        resources.ensure(project)
+    resources.remove(project)
+    assert namespace_phase(api_client, name) == "Active"
+
+
 def test_ensure_reports_a_rejected_request(
     resources: KubernetesResources, monkeypatch: pytest.MonkeyPatch
 ) -> None:

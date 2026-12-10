@@ -13,7 +13,7 @@ from asf_control_plane.common import (
     example,
 )
 
-SandboxPhase = Literal["Pending", "Running", "Succeeded", "Failed", "Unknown"]
+SandboxPhase = Literal["starting", "ready", "stopped", "failed", "unknown"]
 
 
 class Sandbox(BaseModel):
@@ -23,7 +23,7 @@ class Sandbox(BaseModel):
         {
             "project_id": EXAMPLE_PROJECT_ID,
             "name": EXAMPLE_SANDBOX_NAME,
-            "phase": "Running",
+            "phase": "ready",
             "agent_ids": [EXAMPLE_AGENT_ID],
             "created_at": EXAMPLE_TIME,
         }
@@ -32,8 +32,8 @@ class Sandbox(BaseModel):
     project_id: UUID = Field(description="Id of the project the sandbox belongs to.")
     name: str = Field(description="The sandbox's name, unique within its project.")
     phase: SandboxPhase = Field(
-        description="`Pending`: starting. `Running`: ready for commands. `Succeeded` or "
-        "`Failed`: stopped. `Unknown`: its state can't be read."
+        description="`starting`: not ready yet. `ready`: accepts commands. `stopped`: no longer "
+        "running. `failed`: stopped by an error. `unknown`: its state can't be read."
     )
     agent_ids: list[UUID] = Field(description="Agents using this sandbox.")
     created_at: datetime = Field(description="When the sandbox was created (UTC).")

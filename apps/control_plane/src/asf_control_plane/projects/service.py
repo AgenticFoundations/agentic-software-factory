@@ -38,7 +38,7 @@ def project_ref(project: ProjectRecord) -> ProjectRef:
 
 
 def best_effort_remove(resources: Resources, project: ProjectRecord) -> None:
-    # Best effort: the original error matters more than a failed cleanup.
+    # A failed cleanup must not hide the error that caused it.
     with suppress(ControlPlaneError):
         resources.remove(project_ref(project))
 
@@ -59,8 +59,8 @@ def create_project(
         if isinstance(orig, UniqueViolation) and orig.diag.constraint_name == SLUG_CONSTRAINT:
             raise SlugTakenError from exc
         raise
-    # Flushed, not committed: a failed create leaves no row and no resources (they may exist
-    # even if ensure failed).
+    # Flushed, not committed: a failed create leaves no row and no resources; provisioning can
+    # fail after creating some.
     try:
         resources.ensure(project_ref(project))
     except ResourcesConflictError as exc:

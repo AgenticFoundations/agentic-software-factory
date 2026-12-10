@@ -13,7 +13,7 @@ class ProjectRef:
 
 class Resources(Protocol):
     def ensure(self, project: ProjectRef) -> None:
-        """Idempotent: creates what is missing, keeps what the project owns."""
+        """Idempotent: creates what is missing. A name another project holds is a conflict."""
 
     def remove(self, project: ProjectRef) -> None:
         """Missing resources, or ones owned by another project, are left alone."""

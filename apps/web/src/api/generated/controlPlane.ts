@@ -103,7 +103,7 @@ export interface PingResponse {
 }
 
 /**
- * `active`: in development. `stopped`: paused until started again. `deleted`: removed; settings kept and the slug stays taken.
+ * `active`: in development. `stopped`: paused until started again. `deleted`: everything it ran and stored is removed; settings are kept and the slug stays taken.
  */
 export type ProjectStatus = typeof ProjectStatus[keyof typeof ProjectStatus];
 
@@ -115,7 +115,7 @@ export const ProjectStatus = {
 } as const;
 
 /**
- * A project: its config and lifecycle status.
+ * A project: its settings and lifecycle status.
  */
 export interface Project {
   /** Unique id, assigned by the server. */
@@ -138,7 +138,7 @@ export interface Project {
      * @pattern ^[^\x00]*$
      */
   description: string;
-  /** `active`: in development. `stopped`: paused until started again. `deleted`: removed; settings kept and the slug stays taken. */
+  /** `active`: in development. `stopped`: paused until started again. `deleted`: everything it ran and stored is removed; settings are kept and the slug stays taken. */
   status: ProjectStatus;
   /**
      * Maximum concurrent sandboxes for the project's agents.
@@ -257,17 +257,17 @@ export interface ProjectUpdate {
 }
 
 /**
- * `Pending`: starting. `Running`: ready for commands. `Succeeded` or `Failed`: stopped. `Unknown`: its state can't be read.
+ * `starting`: not ready yet. `ready`: accepts commands. `stopped`: no longer running. `failed`: stopped by an error. `unknown`: its state can't be read.
  */
 export type SandboxPhase = typeof SandboxPhase[keyof typeof SandboxPhase];
 
 
 export const SandboxPhase = {
-  Pending: 'Pending',
-  Running: 'Running',
-  Succeeded: 'Succeeded',
-  Failed: 'Failed',
-  Unknown: 'Unknown',
+  starting: 'starting',
+  ready: 'ready',
+  stopped: 'stopped',
+  failed: 'failed',
+  unknown: 'unknown',
 } as const;
 
 /**
@@ -278,7 +278,7 @@ export interface Sandbox {
   project_id: string;
   /** The sandbox's name, unique within its project. */
   name: string;
-  /** `Pending`: starting. `Running`: ready for commands. `Succeeded` or `Failed`: stopped. `Unknown`: its state can't be read. */
+  /** `starting`: not ready yet. `ready`: accepts commands. `stopped`: no longer running. `failed`: stopped by an error. `unknown`: its state can't be read. */
   phase: SandboxPhase;
   /** Agents using this sandbox. */
   agent_ids: string[];
@@ -3123,7 +3123,7 @@ export const getStopProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Marks the project `stopped`; nothing is removed.
+ * Marks the project `stopped`; its settings and stored data are kept.
  * @summary Stop development
  */
 export const stopProject = async (projectId: string, options?: Parameters<typeof request>[1]): Promise<Project> => {
@@ -3176,7 +3176,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StopProjectMutationVariables = {projectId: string}
 
     /**
- * Marks the project `stopped`; nothing is removed.
+ * Marks the project `stopped`; its settings and stored data are kept.
  * @summary Stop development
  */
 export const useStopProject = <TError = ErrorType<StopProject404 | StopProject409 | StopProject422 | StopProjectDefault>,

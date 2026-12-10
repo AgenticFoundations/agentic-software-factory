@@ -24,8 +24,3 @@ class ProjectNotStoppedError(ControlPlaneError):
 class ProjectDeletedError(ControlPlaneError):
     status = 409
     detail = "The project is already deleted."
-
-
-class ProjectNotDeletedError(ControlPlaneError):
-    status = 409
-    detail = "The project is not deleted."

@@ -27,7 +27,9 @@ PROJECT_ID_LABEL = "asf.dev/project-id"
 # indefinitely.
 REQUEST_TIMEOUT = 10
 
-TEMPLATE = list(yaml.safe_load_all((Path(__file__).parent / "kubernetes.yaml").read_text()))
+MANIFEST_TEMPLATE = list(
+    yaml.safe_load_all((Path(__file__).parent / "kubernetes.yaml").read_text())
+)
 
 
 def create_api_client() -> client.ApiClient:
@@ -49,7 +51,7 @@ def namespace_name(project: ProjectRef) -> str:
 
 
 def render_manifests(project: ProjectRef) -> list[dict[str, Any]]:
-    manifests = copy.deepcopy(TEMPLATE)
+    manifests = copy.deepcopy(MANIFEST_TEMPLATE)
     labels = {MANAGED_BY_LABEL: "asf", PROJECT_ID_LABEL: str(project.id)}
     for manifest in manifests:
         manifest["metadata"].setdefault("labels", {}).update(labels)
@@ -87,7 +89,8 @@ class KubernetesResources:
                 self._api_client, manifest, namespace=namespace, _request_timeout=REQUEST_TIMEOUT
             )
         except utils.FailToCreateError as exc:
-            # create_from_dict wraps the API error; unwrap it.
+            # One object per call, so the library's wrapper holds exactly one API error; unwrapped,
+            # it is handled like any other call's.
             raise exc.api_exceptions[0] from exc
 
     def _read_metadata(self, name: str) -> client.V1ObjectMeta | None:
@@ -102,7 +105,7 @@ class KubernetesResources:
 
     def ensure(self, project: ProjectRef) -> None:
         name = namespace_name(project)
-        namespace_manifest, *resource_manifests = render_manifests(project)
+        namespace_manifest, *namespaced_manifests = render_manifests(project)
         with translate_errors():
             try:
                 self._create_object(namespace_manifest, name)
@@ -111,8 +114,9 @@ class KubernetesResources:
                     raise
                 metadata = self._read_metadata(name)
                 if metadata is None or not is_owned(metadata, project):
+                    log.warning("namespace_not_owned", log_id="daf122", namespace=name)
                     raise ResourcesConflictError from exc
-            for manifest in resource_manifests:
+            for manifest in namespaced_manifests:
                 try:
                     self._create_object(manifest, name)
                 except ApiException as exc:
