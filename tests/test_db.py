@@ -7,6 +7,7 @@ from asf_control_plane.dependencies import get_engine, get_session
 from asf_control_plane.main import create_app
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 UNREACHABLE = "postgresql+psycopg://asf:x@127.0.0.1:1/asf"
@@ -57,10 +58,15 @@ def test_downgrade_waits_until_no_project_is_changing_state(
         " VALUES (gen_random_uuid(), 'demo', 'Demo', '', 'deleting', 1, '0.1.0')",
     )
     try:
-        with pytest.raises(RuntimeError, match="still changing state"):
+        with pytest.raises(DBAPIError, match="still changing state"):
             command.downgrade(alembic_config, "base")
     finally:
         run_sql(database_url, "TRUNCATE projects")
+
+
+def test_migrations_can_be_generated_as_sql(alembic_config: Config) -> None:
+    command.upgrade(alembic_config, "base:head", sql=True)
+    command.downgrade(alembic_config, "head:base", sql=True)
 
 
 def test_ready_when_the_database_answers(database_url: str) -> None:

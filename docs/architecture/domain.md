@@ -119,7 +119,7 @@ Editing a project's settings is accepted in any state but `deleting` and `delete
 stateDiagram-v2
     direction LR
     [*] --> due : the state changed, or a retry or recheck is due
-    due --> attempted : on the next pass (every 10 s)
+    due --> attempted : on the next pass (transitions first, then a few rechecks)
     attempted --> settled : resources in line (the in-progress state moves on)
     attempted --> retrying : attempt failed, state_reason set
     attempted --> due : state changed meanwhile, result dropped

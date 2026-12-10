@@ -14,7 +14,7 @@ from asf_control_plane.resources.interface import ProjectRef, Resources
 
 log = structlog.stdlib.get_logger(__name__)
 
-# Seconds between passes: the longest a change waits before work on it starts.
+# Seconds the reconciler idles between passes.
 POLL_SECONDS = 10
 # Settled projects, deleted ones included, are checked again this often: resources changed by hand
 # are put back, and any left behind after a delete are removed.
@@ -23,6 +23,9 @@ RECHECK_SECONDS = 300
 # load while something stays broken. Attempts never stop, so a fix elsewhere heals it unaided.
 FIRST_RETRY_SECONDS = 30
 MAX_RETRY_SECONDS = 300
+# Rechecks of settled projects per pass, after all transitions: however many projects there are,
+# new work waits behind only a few rechecks. The rest stay due for the next pass.
+MAX_RECHECKS_PER_PASS = 10
 STOP_TIMEOUT_SECONDS = 15
 # Names the Postgres advisory lock that elects the one running reconciler; any number works as
 # long as every replica uses the same one.
@@ -144,18 +147,24 @@ class Reconciler:
         # No transaction stays open while attempts run, so requests never wait on the reconciler.
         connection.commit()
         self._checks = {p.id: self._checks[p.id] for p in projects if p.id in self._checks}
-        for project in projects:
+        due = [p for p in projects if self._is_due(p)]
+        transitions = [p for p in due if p.state != TARGET[p.state]]
+        rechecks = [p for p in due if p.state == TARGET[p.state]][:MAX_RECHECKS_PER_PASS]
+        for project in transitions + rechecks:
             if self._stopping.is_set():
                 return
-            check = self._checks.get(project.id)
-            if check is None or check.state != project.state or self._clock() >= check.due_at:
-                self._reconcile(connection, project)
+            self._reconcile(connection, project)
+
+    def _is_due(self, project: ProjectRow) -> bool:
+        check = self._checks.get(project.id)
+        return check is None or check.state != project.state or self._clock() >= check.due_at
 
     def _reconcile(self, connection: Connection, project: ProjectRow) -> None:
         ref = ProjectRef(id=project.id, slug=project.slug)
         done, reason = attempt(ref, project.state, self._get_resources)
         state = TARGET[project.state] if done else project.state
-        if not save(connection, project, state, reason):
+        changed = (state, reason) != (project.state, project.state_reason)
+        if changed and not save(connection, project, state, reason):
             self._checks.pop(project.id, None)
             return
         if reason:

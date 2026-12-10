@@ -29,12 +29,12 @@ def upgrade() -> None:
 def downgrade() -> None:
     # The older schema has no in-progress states, and guessing one could mark a project deleted
     # while its resources still exist; the running version settles them within seconds.
-    unsettled = op.get_bind().scalar(
-        sa.text("SELECT count(*) FROM projects WHERE state NOT IN ('active', 'stopped', 'deleted')")
+    # A DO block, so the check also runs when the downgrade is applied as generated SQL.
+    op.execute(
+        "DO $$ BEGIN IF EXISTS (SELECT 1 FROM projects "
+        "WHERE state NOT IN ('active', 'stopped', 'deleted')) THEN RAISE EXCEPTION "
+        "'Projects are still changing state; downgrade once they settle.'; END IF; END $$"
     )
-    if unsettled:
-        message = f"{unsettled} project(s) are still changing state; downgrade once they settle."
-        raise RuntimeError(message)
     op.drop_column("projects", "state_reason")
     op.drop_constraint(op.f("ck_projects_state"), "projects", type_="check")
     op.alter_column("projects", "state", new_column_name="status")

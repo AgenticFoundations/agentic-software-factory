@@ -15,6 +15,7 @@ from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.main import create_app
 from asf_control_plane.projects.reconciler import (
     FIRST_RETRY_SECONDS,
+    MAX_RECHECKS_PER_PASS,
     MAX_RETRY_SECONDS,
     RECHECK_SECONDS,
     UNEXPECTED_ERROR,
@@ -50,6 +51,7 @@ def engine(alembic_config: Config, database_url: str) -> Iterator[Engine]:
 class FakeResources:
     def __init__(self) -> None:
         self.slugs: set[str] = set()
+        self.ensured: list[str] = []
         self.removed: list[str] = []
         self.error: ControlPlaneError | None = None
         self.crash_on: str | None = None
@@ -63,6 +65,7 @@ class FakeResources:
             raise RuntimeError
         if self.error:
             raise self.error
+        self.ensured.append(project.slug)
         self.slugs.add(project.slug)
 
     def remove(self, project: ProjectRef) -> bool:
@@ -304,6 +307,23 @@ def test_a_result_for_a_state_changed_meanwhile_is_discarded(
     reconcile()
     assert project_of(client, project)["state"] == "deleted"
     assert resources.slugs == set()
+
+
+def test_new_work_goes_first_and_rechecks_per_pass_are_bounded(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None], clock: Clock
+) -> None:
+    for i in range(MAX_RECHECKS_PER_PASS + 2):
+        create(client, slug=f"p{i}")
+    reconcile()
+    clock.now += RECHECK_SECONDS
+    create(client, slug="new")
+    resources.ensured.clear()
+    reconcile()
+    assert resources.ensured[0] == "new"
+    assert len(resources.ensured) == 1 + MAX_RECHECKS_PER_PASS
+    resources.ensured.clear()
+    reconcile()
+    assert len(resources.ensured) == 2
 
 
 def test_only_one_reconciler_runs_at_a_time(engine: Engine) -> None:
