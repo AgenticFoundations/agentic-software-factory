@@ -282,7 +282,7 @@ def test_the_reconciler_never_changes_when_a_project_was_last_updated(
 def test_requests_dont_wait_while_a_project_is_being_synced(
     client: TestClient, engine: Engine, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    create(client)
+    project = create(client)
 
     def lock_without_waiting() -> None:
         with engine.begin() as connection:
@@ -290,6 +290,7 @@ def test_requests_dont_wait_while_a_project_is_being_synced(
 
     resources.during_ensure = lock_without_waiting
     reconcile()
+    assert project_of(client, project)["state"] == "active"
 
 
 def test_a_result_for_a_state_changed_meanwhile_is_discarded(
@@ -511,12 +512,30 @@ def test_delete_settles_only_once_everything_is_gone_and_keeps_the_slug_taken(
     assert client.post(PROJECTS, json=DEMO).status_code == 409
 
 
-def test_a_deleted_project_is_not_checked_again(
+def test_a_deleted_project_is_rechecked_and_leftovers_are_removed(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None], clock: Clock
 ) -> None:
     project = create(client)
     run_action(client, project, "delete")
     reconcile()
+    resources.slugs.add("demo")
     clock.now += RECHECK_SECONDS
     reconcile()
-    assert resources.removed == ["demo"]
+    assert resources.removed == ["demo", "demo"]
+    assert resources.slugs == set()
+    assert project_of(client, project)["state"] == "deleted"
+
+
+def test_a_failure_reason_clears_once_removal_is_under_way(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None], clock: Clock
+) -> None:
+    project = create(client)
+    run_action(client, project, "delete")
+    resources.error = ResourcesUnavailableError()
+    reconcile()
+    resources.error = None
+    resources.removal_finished = False
+    clock.now += FIRST_RETRY_SECONDS
+    reconcile()
+    removing = project_of(client, project)
+    assert (removing["state"], removing["state_reason"]) == ("deleting", None)

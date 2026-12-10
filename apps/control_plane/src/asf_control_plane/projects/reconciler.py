@@ -16,7 +16,8 @@ log = structlog.stdlib.get_logger(__name__)
 
 # Seconds between passes: the longest a change waits before work on it starts.
 POLL_SECONDS = 10
-# Settled projects are checked again this often, so resources changed by hand are put back.
+# Settled projects, deleted ones included, are checked again this often: resources changed by hand
+# are put back, and any left behind after a delete are removed.
 RECHECK_SECONDS = 300
 # Failed attempts back off exponentially between these: fast recovery from a brief outage, little
 # load while something stays broken. Attempts never stop, so a fix elsewhere heals it unaided.
@@ -37,6 +38,7 @@ TARGET = {
     "stopping": "stopped",
     "stopped": "stopped",
     "deleting": "deleted",
+    "deleted": "deleted",
 }
 
 
@@ -137,14 +139,14 @@ class Reconciler:
                 ProjectRecord.slug,
                 ProjectRecord.state,
                 ProjectRecord.state_reason,
-            )
-            .where(ProjectRecord.state != "deleted")
-            .order_by(ProjectRecord.created_at)
+            ).order_by(ProjectRecord.created_at)
         ).all()
         # No transaction stays open while attempts run, so requests never wait on the reconciler.
         connection.commit()
         self._checks = {p.id: self._checks[p.id] for p in projects if p.id in self._checks}
         for project in projects:
+            if self._stopping.is_set():
+                return
             check = self._checks.get(project.id)
             if check is None or check.state != project.state or self._clock() >= check.due_at:
                 self._reconcile(connection, project)
@@ -152,9 +154,8 @@ class Reconciler:
     def _reconcile(self, connection: Connection, project: ProjectRow) -> None:
         ref = ProjectRef(id=project.id, slug=project.slug)
         done, reason = attempt(ref, project.state, self._get_resources)
-        state = project.state if reason else TARGET[project.state]
-        # Not done without a reason: removal is under way and is checked on the next pass.
-        if not (done or reason) or not save(connection, project, state, reason):
+        state = TARGET[project.state] if done else project.state
+        if not save(connection, project, state, reason):
             self._checks.pop(project.id, None)
             return
         if reason:
@@ -172,7 +173,11 @@ class Reconciler:
             return
         if state != project.state or project.state_reason:
             log.info("project_synced", log_id="f70277", project_id=str(project.id), state=state)
-        self._checks[project.id] = Check(state, self._clock() + RECHECK_SECONDS)
+        if done:
+            self._checks[project.id] = Check(state, self._clock() + RECHECK_SECONDS)
+        else:
+            # Removal is under way: checked again on the next pass.
+            self._checks.pop(project.id, None)
 
     def _run(self) -> None:
         while not self._stopping.is_set():

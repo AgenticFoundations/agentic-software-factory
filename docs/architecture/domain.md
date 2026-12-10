@@ -125,7 +125,7 @@ stateDiagram-v2
     attempted --> due : state changed meanwhile, result dropped
     attempted --> due : deletion still finishing
     retrying --> due : backoff passed (30 s, doubling, at most 5 min)
-    settled --> due : recheck every 5 min (not for deleted)
+    settled --> due : recheck every 5 min (deleted too, removing leftovers)
 ```
 
 - **One reconciler at a time.** Every replica runs the loop, but only the one holding a Postgres advisory lock reconciles; the others wait to take over. Attempts on a project therefore never overlap, even while a rollout runs two replicas.
