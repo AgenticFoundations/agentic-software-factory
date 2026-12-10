@@ -12,3 +12,6 @@ metadata:
 spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
+  # Stated as empty, not omitted, so applying the template removes rules anyone has added.
+  ingress: []
+  egress: []

@@ -56,6 +56,3 @@ SessionDep = Annotated[Session, Depends(get_session)]
 def get_resources() -> Resources:
     load_asf_env(".env")
     return KubernetesResources(create_api_client())
-
-
-ResourcesDep = Annotated[Resources, Depends(get_resources)]

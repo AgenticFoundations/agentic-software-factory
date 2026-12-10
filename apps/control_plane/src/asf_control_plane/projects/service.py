@@ -1,4 +1,4 @@
-from contextlib import suppress
+from datetime import UTC, datetime
 from uuid import UUID
 
 import structlog
@@ -9,7 +9,6 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.pagination import paginate
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_control_plane.projects.errors import (
@@ -20,7 +19,6 @@ from asf_control_plane.projects.errors import (
     SlugTakenError,
 )
 from asf_control_plane.projects.schemas import ProjectCreate, ProjectStatus, ProjectUpdate
-from asf_control_plane.resources.interface import ProjectRef, Resources, ResourcesConflictError
 
 log = structlog.stdlib.get_logger(__name__)
 
@@ -33,46 +31,19 @@ class HarnessSettings(BaseSettings):
     version: str = Field(default="0.1.0", pattern=r"^\d+\.\d+\.\d+$", max_length=40)
 
 
-def project_ref(project: ProjectRecord) -> ProjectRef:
-    return ProjectRef(id=project.id, slug=project.slug)
-
-
-def best_effort_remove(resources: Resources, project: ProjectRecord) -> None:
-    # A failed cleanup must not hide the error that caused it.
-    with suppress(ControlPlaneError):
-        resources.remove(project_ref(project))
-
-
-def create_project(
-    session: Session, new_project: ProjectCreate, resources: Resources
-) -> ProjectRecord:
+def create_project(session: Session, new_project: ProjectCreate) -> ProjectRecord:
     project = ProjectRecord(
         **new_project.model_dump(),
         harness_version=HarnessSettings.model_validate({}).version,
     )
     session.add(project)
     try:
-        session.flush()
+        session.commit()
     except IntegrityError as exc:
         session.rollback()
         orig = exc.orig
         if isinstance(orig, UniqueViolation) and orig.diag.constraint_name == SLUG_CONSTRAINT:
             raise SlugTakenError from exc
-        raise
-    # Flushed, not committed: a failed create leaves no row and no resources; provisioning can
-    # fail after creating some.
-    try:
-        resources.ensure(project_ref(project))
-    except ResourcesConflictError as exc:
-        raise SlugTakenError from exc
-    except ControlPlaneError:
-        best_effort_remove(resources, project)
-        raise
-    try:
-        session.commit()
-    except Exception as exc:
-        log.warning("project_save_failed", log_id="3af0dd", error_type=type(exc).__name__)
-        best_effort_remove(resources, project)
         raise
     session.refresh(project)
     log.info("project_created", log_id="6da25f", project_id=str(project.id), slug=project.slug)
@@ -119,6 +90,9 @@ def update_project(session: Session, project_id: UUID, changes: ProjectUpdate) -
 
 def save_status(session: Session, project: ProjectRecord, status: ProjectStatus) -> ProjectRecord:
     project.status = status
+    project.sync_state = "pending"
+    project.sync_attempts = 0
+    project.next_sync_at = datetime.now(UTC)
     session.commit()
     session.refresh(project)
     log.info("project_status_changed", log_id="ed5853", project_id=str(project.id), status=status)
@@ -139,10 +113,17 @@ def start_project(session: Session, project_id: UUID) -> ProjectRecord:
     return save_status(session, project, "active")
 
 
-def delete_project(session: Session, project_id: UUID, resources: Resources) -> ProjectRecord:
+def delete_project(session: Session, project_id: UUID) -> ProjectRecord:
     project = get_project_for_update(session, project_id)
     if project.status == "deleted":
         raise ProjectDeletedError
-    # Resources first: if removing them fails, the project stays as it was and a retry is safe.
-    resources.remove(project_ref(project))
     return save_status(session, project, "deleted")
+
+
+def sync_project_now(session: Session, project_id: UUID) -> ProjectRecord:
+    project = get_project_for_update(session, project_id)
+    project.next_sync_at = datetime.now(UTC)
+    session.commit()
+    session.refresh(project)
+    log.info("project_sync_requested", log_id="a006e0", project_id=str(project.id))
+    return project

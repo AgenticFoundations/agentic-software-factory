@@ -10,6 +10,7 @@ import yaml
 from kubernetes import client, utils
 from kubernetes import config as kube_config
 from kubernetes.client.exceptions import ApiException
+from kubernetes.dynamic import DynamicClient
 from urllib3.exceptions import HTTPError
 
 from asf_control_plane.resources.interface import (
@@ -26,6 +27,7 @@ PROJECT_ID_LABEL = "asf.dev/project-id"
 # Seconds per Kubernetes call; without it, a silent API server can hold a request thread
 # indefinitely.
 REQUEST_TIMEOUT = 10
+FIELD_MANAGER = "asf-control-plane"
 
 MANIFEST_TEMPLATE = list(
     yaml.safe_load_all((Path(__file__).parent / "kubernetes.yaml").read_text())
@@ -82,6 +84,7 @@ class KubernetesResources:
     def __init__(self, api_client: client.ApiClient) -> None:
         self._api_client = api_client
         self._core = client.CoreV1Api(api_client)
+        self._dynamic: DynamicClient | None = None
 
     def _create_object(self, manifest: dict[str, Any], namespace: str) -> None:
         try:
@@ -92,6 +95,23 @@ class KubernetesResources:
             # One object per call, so the library's wrapper holds exactly one API error; unwrapped,
             # it is handled like any other call's.
             raise exc.api_exceptions[0] from exc
+
+    def _apply(self, manifest: dict[str, Any], namespace: str) -> None:
+        # Server-side apply creates the object, or puts back whatever was changed since; forcing
+        # takes over fields someone else has set.
+        if self._dynamic is None:
+            self._dynamic = DynamicClient(self._api_client)
+        resource = self._dynamic.resources.get(
+            api_version=manifest["apiVersion"], kind=manifest["kind"]
+        )
+        self._dynamic.server_side_apply(
+            resource,
+            body=manifest,
+            namespace=namespace,
+            field_manager=FIELD_MANAGER,
+            force_conflicts=True,
+            _request_timeout=REQUEST_TIMEOUT,
+        )
 
     def _read_metadata(self, name: str) -> client.V1ObjectMeta | None:
         """None when the namespace is missing."""
@@ -116,12 +136,10 @@ class KubernetesResources:
                 if metadata is None or not is_owned(metadata, project):
                     log.warning("namespace_not_owned", log_id="daf122", namespace=name)
                     raise ResourcesConflictError from exc
+                if metadata.deletion_timestamp is not None:
+                    raise ResourcesUnavailableError from exc
             for manifest in namespaced_manifests:
-                try:
-                    self._create_object(manifest, name)
-                except ApiException as exc:
-                    if exc.status != 409:
-                        raise
+                self._apply(manifest, name)
         log.info("namespace_ensured", log_id="bc2498", namespace=name)
 
     def remove(self, project: ProjectRef) -> None:

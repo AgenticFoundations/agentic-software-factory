@@ -1,6 +1,6 @@
 import base64
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -11,7 +11,8 @@ from asf_control_plane.db import create_db_engine
 from asf_control_plane.dependencies import get_engine, get_resources
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.main import create_app
-from asf_control_plane.projects.errors import SlugTakenError
+from asf_control_plane.projects.entities import ProjectRecord
+from asf_control_plane.projects.reconciler import UNEXPECTED_ERROR, retry_delay, sync_next
 from asf_control_plane.resources.interface import (
     ProjectRef,
     ResourcesConflictError,
@@ -19,9 +20,9 @@ from asf_control_plane.resources.interface import (
     ResourcesUnavailableError,
 )
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
+from structlog.testing import capture_logs
 
 PROJECTS = "/api/v1/projects"
 DEMO = {"slug": "demo", "name": "Demo"}
@@ -42,8 +43,11 @@ class FakeResources:
         self.slugs: set[str] = set()
         self.removed: list[str] = []
         self.error: ControlPlaneError | None = None
+        self.crash_on: str | None = None
 
     def ensure(self, project: ProjectRef) -> None:
+        if project.slug == self.crash_on:
+            raise RuntimeError
         if self.error:
             raise self.error
         self.slugs.add(project.slug)
@@ -93,6 +97,8 @@ def test_create_returns_the_project_and_its_location(
         "name": "Demo",
         "description": "",
         "status": "active",
+        "sync_state": "pending",
+        "sync_error": None,
         "max_sandboxes": 2,
         "harness_version": "1.2.3",
         "created_at": None,
@@ -101,49 +107,94 @@ def test_create_returns_the_project_and_its_location(
     assert client.get(response.headers["location"]).json() == project
 
 
-def test_create_ensures_the_resources(client: TestClient, resources: FakeResources) -> None:
-    create(client)
+def reconcile(engine: Engine, resources: FakeResources) -> None:
+    with Session(engine) as session:
+        while sync_next(session, resources):
+            pass
+
+
+def project_of(client: TestClient, project: dict[str, Any]) -> dict[str, Any]:
+    return client.get(f"{PROJECTS}/{project['id']}").json()
+
+
+def test_resources_follow_a_new_project_in_the_background(
+    client: TestClient, engine: Engine, resources: FakeResources
+) -> None:
+    project = create(client)
+    assert resources.slugs == set()
+    reconcile(engine, resources)
     assert resources.slugs == {"demo"}
+    assert (
+        project_of(client, project)["sync_state"],
+        project_of(client, project)["sync_error"],
+    ) == (
+        "synced",
+        None,
+    )
 
 
 RESOURCE_FAILURES = [
     pytest.param(ResourcesRejectedError(), id="rejected"),
     pytest.param(ResourcesUnavailableError(), id="unavailable"),
+    pytest.param(ResourcesConflictError(), id="name-taken"),
 ]
 
 
 @pytest.mark.parametrize("error", RESOURCE_FAILURES)
-def test_create_leaves_nothing_when_resources_fail(
-    client: TestClient, resources: FakeResources, error: ControlPlaneError
+def test_a_failed_sync_is_shown_and_retried_later(
+    client: TestClient, engine: Engine, resources: FakeResources, error: ControlPlaneError
 ) -> None:
+    project = create(client)
     resources.error = error
-    response = client.post(PROJECTS, json=DEMO)
-    assert (response.status_code, response.json()["detail"]) == (error.status, error.detail)
-    assert client.get(PROJECTS).json()["items"] == []
-    assert resources.removed == ["demo"]
+    reconcile(engine, resources)
+    synced = project_of(client, project)
+    assert (synced["sync_state"], synced["sync_error"]) == ("failed", error.detail)
+    resources.error = None
+    reconcile(engine, resources)
+    assert project_of(client, project)["sync_state"] == "failed"
+    assert client.post(f"{PROJECTS}/{project['id']}/sync").status_code == 200
+    reconcile(engine, resources)
+    assert project_of(client, project)["sync_state"] == "synced"
 
 
-def test_create_reports_a_name_held_by_other_resources_as_a_taken_slug(
-    client: TestClient, resources: FakeResources
+@pytest.mark.parametrize(
+    ("attempts", "seconds"),
+    [
+        pytest.param(1, 30, id="first"),
+        pytest.param(2, 60, id="doubles"),
+        pytest.param(5, 480, id="keeps-doubling"),
+        pytest.param(6, 900, id="capped"),
+        pytest.param(10_000, 900, id="never-overflows"),
+    ],
+)
+def test_retries_back_off_exponentially(attempts: int, seconds: int) -> None:
+    assert retry_delay(attempts) == timedelta(seconds=seconds)
+
+
+def test_a_repeated_failure_is_logged_once(
+    client: TestClient, engine: Engine, resources: FakeResources
 ) -> None:
-    resources.error = ResourcesConflictError()
-    response = client.post(PROJECTS, json=DEMO)
-    assert (response.status_code, response.json()["detail"]) == (409, SlugTakenError.detail)
-    assert resources.removed == []
+    create(client)
+    resources.error = ResourcesUnavailableError()
+    with capture_logs() as logs:
+        for _ in range(3):
+            reconcile(engine, resources)
+            run_sql(engine, "UPDATE projects SET next_sync_at = now()")
+    assert [log["event"] for log in logs].count("project_sync_failed") == 1
+    with Session(engine) as session:
+        assert session.scalars(select(ProjectRecord.sync_attempts)).one() == 3
 
 
-def test_create_removes_the_resources_when_saving_fails(
-    client: TestClient, resources: FakeResources, monkeypatch: pytest.MonkeyPatch
+def test_an_unexpected_error_does_not_stop_the_reconciler(
+    client: TestClient, engine: Engine, resources: FakeResources
 ) -> None:
-    def fail(_session: Session) -> None:
-        raise OperationalError("COMMIT", {}, Exception("connection lost"))
-
-    monkeypatch.setattr(Session, "commit", fail)
-    unraised = TestClient(client.app, base_url="http://localhost", raise_server_exceptions=False)
-    assert unraised.post(PROJECTS, json=DEMO).status_code == 500
-    monkeypatch.undo()
-    assert resources.slugs == set()
-    assert client.get(PROJECTS).json()["items"] == []
+    create(client, slug="broken")
+    create(client, slug="fine")
+    resources.crash_on = "broken"
+    reconcile(engine, resources)
+    assert resources.slugs == {"fine"}
+    broken = client.get(PROJECTS).json()["items"][1]
+    assert (broken["sync_state"], broken["sync_error"]) == ("failed", UNEXPECTED_ERROR)
 
 
 def test_create_rejects_a_taken_slug(client: TestClient) -> None:
@@ -241,6 +292,7 @@ def test_update_changes_only_the_fields_sent(client: TestClient) -> None:
         pytest.param("POST", "/stop", None, id="stop"),
         pytest.param("POST", "/start", None, id="start"),
         pytest.param("DELETE", "", None, id="delete"),
+        pytest.param("POST", "/sync", None, id="sync"),
     ],
 )
 def test_unknown_project_is_404(
@@ -299,20 +351,25 @@ def test_invalid_transition_is_409(client: TestClient, steps: list[str], detail:
     assert (code, body["detail"]) == (409, detail)
 
 
-def test_delete_removes_the_resources_and_keeps_the_slug_taken(
-    client: TestClient, resources: FakeResources
+def test_delete_removes_the_resources_in_the_background_and_keeps_the_slug_taken(
+    client: TestClient, engine: Engine, resources: FakeResources
 ) -> None:
     project = create(client)
-    assert run_action(client, project, "delete")[0] == 200
+    reconcile(engine, resources)
+    code, deleted = run_action(client, project, "delete")
+    assert (code, deleted["status"], deleted["sync_state"]) == (200, "deleted", "pending")
+    reconcile(engine, resources)
     assert resources.slugs == set()
+    assert project_of(client, project)["sync_state"] == "synced"
     assert client.post(PROJECTS, json=DEMO).status_code == 409
 
 
-@pytest.mark.parametrize("error", RESOURCE_FAILURES)
-def test_delete_keeps_the_project_when_resources_fail(
-    client: TestClient, resources: FakeResources, error: ControlPlaneError
+def test_a_deleted_project_is_not_checked_again(
+    client: TestClient, engine: Engine, resources: FakeResources
 ) -> None:
     project = create(client)
-    resources.error = error
-    assert run_action(client, project, "delete")[0] == error.status
-    assert client.get(f"{PROJECTS}/{project['id']}").json()["status"] == "active"
+    run_action(client, project, "delete")
+    reconcile(engine, resources)
+    run_sql(engine, "UPDATE projects SET synced_at = NULL")
+    reconcile(engine, resources)
+    assert resources.removed == ["demo"]

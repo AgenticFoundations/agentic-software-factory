@@ -13,6 +13,7 @@ from asf_control_plane.resources.interface import (
 from asf_control_plane.resources.kubernetes import KubernetesResources
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
+from kubernetes.dynamic import DynamicClient
 from testcontainers.community.k3s import K3SContainer
 
 K3S_IMAGE = "rancher/k3s:v1.36.4-k3s1"
@@ -80,6 +81,36 @@ def test_ensure_again_keeps_what_the_project_owns(
     assert namespace_phase(api_client, f"asf-{project.slug}") == "Active"
 
 
+def test_ensure_restores_a_loosened_network_policy(
+    resources: KubernetesResources, api_client: client.ApiClient
+) -> None:
+    project = new_project()
+    name = f"asf-{project.slug}"
+    resources.ensure(project)
+    allow_all = {"spec": {"ingress": [{}], "egress": [{}]}}
+    networking = client.NetworkingV1Api(api_client)
+    networking.patch_namespaced_network_policy("deny-all", name, allow_all)
+    resources.ensure(project)
+    deny_all = as_dict(api_client, networking.read_namespaced_network_policy("deny-all", name))
+    assert (deny_all["spec"].get("ingress"), deny_all["spec"].get("egress")) == (None, None)
+
+
+def test_ensure_asks_to_retry_while_the_namespace_is_being_removed(
+    resources: KubernetesResources, api_client: client.ApiClient
+) -> None:
+    project = new_project()
+    name = f"asf-{project.slug}"
+    resources.ensure(project)
+    core = client.CoreV1Api(api_client)
+    # A finalizer the test controls keeps the namespace terminating until it is removed.
+    held = client.V1ConfigMap(metadata=client.V1ObjectMeta(name="held", finalizers=["test/hold"]))
+    core.create_namespaced_config_map(name, held)
+    resources.remove(project)
+    with pytest.raises(ResourcesUnavailableError):
+        resources.ensure(project)
+    core.patch_namespaced_config_map("held", name, {"metadata": {"finalizers": None}})
+
+
 def test_ensure_refuses_a_name_another_project_owns(resources: KubernetesResources) -> None:
     project = new_project()
     resources.ensure(project)
@@ -107,7 +138,7 @@ def test_ensure_reports_a_rejected_request(
     def reject(*_args: object, **_kwargs: object) -> None:
         raise ApiException(status=500)
 
-    monkeypatch.setattr(client.NetworkingV1Api, "create_namespaced_network_policy", reject)
+    monkeypatch.setattr(DynamicClient, "server_side_apply", reject)
     with pytest.raises(ResourcesRejectedError):
         resources.ensure(new_project())
 

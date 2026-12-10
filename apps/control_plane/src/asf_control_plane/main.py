@@ -11,11 +11,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from asf_control_plane.admin.router import router as admin_router
 from asf_control_plane.agents.router import router as agents_router
-from asf_control_plane.dependencies import get_engine, get_role_model_factory
+from asf_control_plane.dependencies import get_engine, get_resources, get_role_model_factory
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.health.router import router as health_router
 from asf_control_plane.llm.router import router as llm_router
 from asf_control_plane.logs import AccessLogMiddleware, bind_path_params, configure_logging
+from asf_control_plane.projects.reconciler import Reconciler
 from asf_control_plane.projects.router import router as projects_router
 from asf_control_plane.responses import (
     NOT_IMPLEMENTED_DETAIL,
@@ -52,9 +53,12 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Fail on bad config at startup. The engine connects lazily: a down database won't block it.
     get_role_model_factory()
     engine = get_engine()
+    reconciler = Reconciler(engine, get_resources)
+    reconciler.start()
     try:
         yield
     finally:
+        reconciler.stop()
         engine.dispose()
 
 

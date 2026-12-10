@@ -29,7 +29,7 @@ export const PingModelBody = zod.object({
 
 
 /**
- * Creates the project with status `active` and provisions its resources before responding. If provisioning fails, the project is not created.
+ * Creates the project with status `active` and responds at once; its resources are provisioned in the background, as `sync_state` shows.
  * @summary Create a project
  */
 export const createProjectBodySlugRegExp = new RegExp('^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$');

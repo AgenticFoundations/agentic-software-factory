@@ -51,6 +51,8 @@ flowchart LR
 | **LLM gateway** | OpenAI-compatible model endpoint (external). | |
 | **GitHub** | Where project source code lives. | Source code |
 
+**Provisioning follows the database.** API requests only record what users want (a project's `status`). A reconciler loop in the control plane brings each project's resources in line through the `Resources` interface, retries failures with exponential backoff (never giving up, so a fix elsewhere heals them), and rechecks synced projects so resources changed by hand are put back. Each project's `sync_state` shows the outcome.
+
 ## Boundaries
 
 - **The control plane never stores project content.** It owns config and resources; conversations and working data stay in the project. Model prompts pass through its proxy but are never stored.

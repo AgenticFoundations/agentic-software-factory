@@ -169,7 +169,7 @@ forbidden_modules = ["asf_control_plane.*.router"]
 ignore_imports = ["asf_control_plane.main -> asf_control_plane.*.router"]
 
 [[tool.importlinter.contracts]]
-name = "Control plane features are layered: router, service, then errors, schemas, entities"
+name = "Control plane features are layered: router and reconciler, service, then errors, schemas, entities"
 type = "layers"
 containers = [
   "asf_control_plane.admin",
@@ -179,7 +179,7 @@ containers = [
   "asf_control_plane.projects",
   "asf_control_plane.sandboxes",
 ]
-layers = ["(router)", "(service)", "(errors) | (schemas) | (entities)"]
+layers = ["(router) | (reconciler)", "(service)", "(errors) | (schemas) | (entities)"]
 
 [[tool.importlinter.contracts]]
 name = "Only the Kubernetes implementation of Resources imports the Kubernetes client"

@@ -12,6 +12,8 @@ export const project: Project = {
   slug: "atlas",
   description: "Build an observatory",
   status: "active",
+  sync_state: "synced",
+  sync_error: null,
   created_at: "2026-12-01T12:00:00Z",
   updated_at: "2026-12-01T12:00:00Z",
   max_sandboxes: 1,

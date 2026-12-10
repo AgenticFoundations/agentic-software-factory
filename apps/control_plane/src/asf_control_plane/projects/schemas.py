@@ -42,6 +42,7 @@ Description = Annotated[
 # Up to 10: caps one project's share of the platform's capacity.
 MaxSandboxes = Annotated[int, Field(ge=1, le=10, description=MAX_SANDBOXES_DOC)]
 ProjectStatus = Literal["active", "stopped", "deleted"]
+SyncState = Literal["pending", "synced", "failed"]
 
 
 class ProjectCreate(RequestModel):
@@ -75,6 +76,8 @@ class Project(BaseModel):
             "name": "Demo",
             "description": "",
             "status": "active",
+            "sync_state": "synced",
+            "sync_error": None,
             "max_sandboxes": 2,
             "harness_version": "0.1.0",
             "created_at": EXAMPLE_TIME,
@@ -90,6 +93,14 @@ class Project(BaseModel):
         description="`active`: in development. `stopped`: paused until started again. "
         "`deleted`: everything it ran and stored is removed; settings are kept and the slug "
         "stays taken."
+    )
+    sync_state: SyncState = Field(
+        description="Whether the project's resources match its `status`, updated in the "
+        "background. `pending`: being brought in line. `synced`: they match. `failed`: the last "
+        "attempt failed; it is retried automatically and `sync_error` says why."
+    )
+    sync_error: str | None = Field(
+        description="Why the last attempt failed, when `sync_state` is `failed`; otherwise null."
     )
     max_sandboxes: MaxSandboxes
     harness_version: str = Field(

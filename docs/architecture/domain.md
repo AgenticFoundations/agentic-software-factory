@@ -90,6 +90,8 @@ stateDiagram-v2
     deleted --> active : restore
 ```
 
+A project's `status` is what the user asked for; its `sync_state` says whether its resources match yet (`pending`, `synced`, or `failed` with a reason, retried automatically).
+
 | Status | Runtime | Sandboxes | Data |
 |---|---|---|---|
 | **active** | running | on demand, agents working | kept |

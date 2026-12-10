@@ -2,21 +2,25 @@
 
 ## Create a project
 
+Requests only record what the user wants; the reconciler, a loop in the control plane, makes the resources match, so requests return at once and any failure is retried.
+
 ```mermaid
 sequenceDiagram
     actor User
     participant CP as Control plane
+    participant R as Reconciler
     participant DB as Postgres
     participant K8s as Kubernetes
 
     User->>CP: POST /projects {slug, name, max_sandboxes, agents}
-    CP->>DB: insert project (active)
-    CP->>K8s: create namespace asf-<slug><br/>(security, network, quota, runtime identity, volume)
-    CP->>K8s: start runtime pod
-    opt agents given
-        CP->>CP: add each agent (below)
-    end
+    CP->>DB: insert project (active, sync pending)
     CP-->>User: 201 project + Location
+    loop every 10 seconds, and every 5 minutes per synced project
+        R->>DB: take a due project (locked, skipping ones another reconciler holds)
+        R->>K8s: ensure namespace asf-<slug><br/>(security, network, quota, runtime identity, volume)
+        R->>K8s: start runtime pod
+        R->>DB: sync synced, or failed with the reason and a retry
+    end
 ```
 
 ## Add an agent to a project
@@ -97,10 +101,13 @@ sequenceDiagram
     participant GH as GitHub
 
     User->>CP: DELETE /projects/{id}
+    CP->>DB: status = deleted, sync pending (config kept)
+    CP-->>User: 200
+    Note over CP,K8s: the reconciler, in the background
     CP->>K8s: run git sync job: push latest work
     K8s->>GH: push (hooks disabled, repo config ignored)
     CP->>K8s: delete namespace
-    CP->>DB: status = deleted (config kept)
+    CP->>DB: sync synced
     User->>CP: POST /projects/{id}/restore
     CP->>K8s: create namespace and runtime
     CP->>K8s: run git sync job: clone
