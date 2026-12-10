@@ -198,6 +198,14 @@ ignore_imports = ["asf_control_plane.dependencies -> asf_control_plane.resources
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
+name = "Requests only record what users want; only the reconciler acts on resources"
+type = "forbidden"
+source_modules = ["asf_control_plane.*.router", "asf_control_plane.*.service"]
+forbidden_modules = ["asf_control_plane.resources"]
+# Routers reach the database session through dependencies, which also wires the reconciler.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
 name = "The control plane never execs into sandboxes"
 type = "forbidden"
 source_modules = ["asf_control_plane"]

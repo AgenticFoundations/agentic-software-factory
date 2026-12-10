@@ -1,4 +1,4 @@
-"""add project sync.
+"""add project states and background sync.
 
 Revision ID: f3b6f0606051
 Revises: b23b3e1ae788
@@ -16,18 +16,19 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+STATES = "('creating', 'active', 'stopping', 'stopped', 'starting', 'deleting', 'deleted')"
+
+
 def upgrade() -> None:
-    # Existing projects start pending, so the reconciler provisions whatever they lack.
-    op.add_column(
-        "projects",
-        sa.Column("sync_state", sa.String(length=20), server_default="pending", nullable=False),
-    )
-    op.add_column("projects", sa.Column("sync_error", sa.Text(), nullable=True))
+    op.drop_constraint(op.f("ck_projects_status"), "projects", type_="check")
+    op.alter_column("projects", "status", new_column_name="state")
+    op.create_check_constraint(op.f("ck_projects_state"), "projects", f"state IN {STATES}")
+    op.add_column("projects", sa.Column("state_reason", sa.Text(), nullable=True))
     op.add_column(
         "projects",
         sa.Column("sync_attempts", sa.Integer(), server_default="0", nullable=False),
     )
-    op.add_column("projects", sa.Column("synced_at", sa.DateTime(timezone=True), nullable=True))
+    # Due now, so the reconciler checks every existing project once.
     op.add_column(
         "projects",
         sa.Column(
@@ -38,16 +39,21 @@ def upgrade() -> None:
         ),
     )
     op.create_index(op.f("ix_projects_next_sync_at"), "projects", ["next_sync_at"])
-    op.create_check_constraint(
-        op.f("ck_projects_sync_state"), "projects", "sync_state IN ('pending', 'synced', 'failed')"
-    )
 
 
 def downgrade() -> None:
-    op.drop_constraint(op.f("ck_projects_sync_state"), "projects", type_="check")
     op.drop_index(op.f("ix_projects_next_sync_at"), table_name="projects")
     op.drop_column("projects", "next_sync_at")
-    op.drop_column("projects", "synced_at")
     op.drop_column("projects", "sync_attempts")
-    op.drop_column("projects", "sync_error")
-    op.drop_column("projects", "sync_state")
+    op.drop_column("projects", "state_reason")
+    op.drop_constraint(op.f("ck_projects_state"), "projects", type_="check")
+    # Each -ing state becomes the state it was heading to.
+    op.execute(
+        "UPDATE projects SET state = CASE state WHEN 'stopping' THEN 'stopped' "
+        "WHEN 'deleting' THEN 'deleted' WHEN 'creating' THEN 'active' "
+        "WHEN 'starting' THEN 'active' ELSE state END"
+    )
+    op.alter_column("projects", "state", new_column_name="status")
+    op.create_check_constraint(
+        op.f("ck_projects_status"), "projects", "status IN ('active', 'stopped', 'deleted')"
+    )

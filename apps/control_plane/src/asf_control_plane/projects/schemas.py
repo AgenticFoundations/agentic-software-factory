@@ -41,8 +41,9 @@ Description = Annotated[
 ]
 # Up to 10: caps one project's share of the platform's capacity.
 MaxSandboxes = Annotated[int, Field(ge=1, le=10, description=MAX_SANDBOXES_DOC)]
-ProjectStatus = Literal["active", "stopped", "deleted"]
-SyncState = Literal["pending", "synced", "failed"]
+ProjectState = Literal[
+    "creating", "active", "stopping", "stopped", "starting", "deleting", "deleted"
+]
 
 
 class ProjectCreate(RequestModel):
@@ -67,7 +68,7 @@ class ProjectUpdate(RequestModel):
 
 
 class Project(BaseModel):
-    """A project: its settings and lifecycle status."""
+    """A project: its settings and lifecycle state."""
 
     model_config = example(
         {
@@ -75,9 +76,8 @@ class Project(BaseModel):
             "slug": "demo",
             "name": "Demo",
             "description": "",
-            "status": "active",
-            "sync_state": "synced",
-            "sync_error": None,
+            "state": "active",
+            "state_reason": None,
             "max_sandboxes": 2,
             "harness_version": "0.1.0",
             "created_at": EXAMPLE_TIME,
@@ -89,18 +89,17 @@ class Project(BaseModel):
     slug: Slug
     name: Name
     description: Description
-    status: ProjectStatus = Field(
-        description="`active`: in development. `stopped`: paused until started again. "
-        "`deleted`: everything it ran and stored is removed; settings are kept and the slug "
-        "stays taken."
+    state: ProjectState = Field(
+        description="Where the project is in its lifecycle. Settled: `active` (ready), "
+        "`stopped` (paused until started again), `deleted` (everything it ran and stored is "
+        "gone; settings are kept and the slug stays taken). In progress, moving there in the "
+        "background: `creating` and `starting` (to `active`), `stopping` (to `stopped`), "
+        "`deleting` (to `deleted`). Failed attempts are retried automatically; the state stays "
+        "the same and `state_reason` says what is wrong."
     )
-    sync_state: SyncState = Field(
-        description="Whether the project's resources match its `status`, updated in the "
-        "background. `pending`: being brought in line. `synced`: they match. `failed`: the last "
-        "attempt failed; it is retried automatically and `sync_error` says why."
-    )
-    sync_error: str | None = Field(
-        description="Why the last attempt failed, when `sync_state` is `failed`; otherwise null."
+    state_reason: str | None = Field(
+        description="Why the project isn't moving on, or what can't be repaired while it is "
+        "settled; null when nothing is wrong."
     )
     max_sandboxes: MaxSandboxes
     harness_version: str = Field(

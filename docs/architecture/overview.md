@@ -51,7 +51,7 @@ flowchart LR
 | **LLM gateway** | OpenAI-compatible model endpoint (external). | |
 | **GitHub** | Where project source code lives. | Source code |
 
-**Provisioning follows the database.** API requests only record what users want (a project's `status`). A reconciler loop in the control plane brings each project's resources in line through the `Resources` interface, retries failures with exponential backoff (never giving up, so a fix elsewhere heals them), and rechecks synced projects so resources changed by hand are put back. Each project's `sync_state` shows the outcome.
+**Provisioning follows the database.** API requests only record what users want (a project's `state`). A reconciler loop in the control plane brings each project's resources in line through the `Resources` interface, retries failures with exponential backoff (never giving up, so a fix elsewhere heals them), and rechecks synced projects so resources changed by hand are put back. A project's `state` shows the progress, and `state_reason` what is wrong if an attempt failed.
 
 ## Boundaries
 

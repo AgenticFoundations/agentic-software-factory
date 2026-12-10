@@ -1,6 +1,6 @@
 import copy
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -10,7 +10,6 @@ import yaml
 from kubernetes import client, utils
 from kubernetes import config as kube_config
 from kubernetes.client.exceptions import ApiException
-from kubernetes.dynamic import DynamicClient
 from urllib3.exceptions import HTTPError
 
 from asf_control_plane.resources.interface import (
@@ -28,6 +27,7 @@ PROJECT_ID_LABEL = "asf.dev/project-id"
 # indefinitely.
 REQUEST_TIMEOUT = 10
 FIELD_MANAGER = "asf-control-plane"
+APPLY_PATCH = "application/apply-patch+yaml"
 
 MANIFEST_TEMPLATE = list(
     yaml.safe_load_all((Path(__file__).parent / "kubernetes.yaml").read_text())
@@ -84,7 +84,7 @@ class KubernetesResources:
     def __init__(self, api_client: client.ApiClient) -> None:
         self._api_client = api_client
         self._core = client.CoreV1Api(api_client)
-        self._dynamic: DynamicClient | None = None
+        self._networking = client.NetworkingV1Api(api_client)
 
     def _create_object(self, manifest: dict[str, Any], namespace: str) -> None:
         try:
@@ -96,20 +96,15 @@ class KubernetesResources:
             # it is handled like any other call's.
             raise exc.api_exceptions[0] from exc
 
-    def _apply(self, manifest: dict[str, Any], namespace: str) -> None:
-        # Server-side apply creates the object, or puts back whatever was changed since; forcing
+    def _apply(self, patch: Callable[..., object], *names: str, manifest: dict[str, Any]) -> None:
+        # Server-side apply creates the object or puts back whatever was changed since; forcing
         # takes over fields someone else has set.
-        if self._dynamic is None:
-            self._dynamic = DynamicClient(self._api_client)
-        resource = self._dynamic.resources.get(
-            api_version=manifest["apiVersion"], kind=manifest["kind"]
-        )
-        self._dynamic.server_side_apply(
-            resource,
-            body=manifest,
-            namespace=namespace,
+        patch(
+            *names,
+            manifest,
             field_manager=FIELD_MANAGER,
-            force_conflicts=True,
+            force=True,
+            _content_type=APPLY_PATCH,
             _request_timeout=REQUEST_TIMEOUT,
         )
 
@@ -138,27 +133,37 @@ class KubernetesResources:
                     raise ResourcesConflictError from exc
                 if metadata.deletion_timestamp is not None:
                     raise ResourcesUnavailableError from exc
+            # Only after the ownership check: applying would otherwise take over a namespace
+            # another project owns. It puts back labels changed by hand, Pod Security included.
+            self._apply(self._core.patch_namespace, name, manifest=namespace_manifest)
             for manifest in namespaced_manifests:
-                self._apply(manifest, name)
+                patch = {"NetworkPolicy": self._networking.patch_namespaced_network_policy}
+                self._apply(
+                    patch[manifest["kind"]], manifest["metadata"]["name"], name, manifest=manifest
+                )
         log.info("namespace_ensured", log_id="bc2498", namespace=name)
 
-    def remove(self, project: ProjectRef) -> None:
+    def remove(self, project: ProjectRef) -> bool:
         name = namespace_name(project)
         with translate_errors():
             metadata = self._read_metadata(name)
             if metadata is None:
-                return
+                return True
             if not is_owned(metadata, project):
                 log.warning("namespace_not_owned", log_id="ee9a66", namespace=name)
-                return
+                return True
+            if metadata.deletion_timestamp is not None:
+                return False
             # The uid precondition makes sure only the namespace that was checked is deleted.
             options = client.V1DeleteOptions(preconditions=client.V1Preconditions(uid=metadata.uid))
             try:
                 self._core.delete_namespace(name, body=options, _request_timeout=REQUEST_TIMEOUT)
             except ApiException as exc:
-                # 409: already terminating, or the uid no longer matches; either way the checked
-                # namespace is going or gone.
-                if exc.status in {404, 409}:
-                    return
-                raise
-        log.info("namespace_deleted", log_id="43b93e", namespace=name)
+                if exc.status == 404:
+                    return True
+                # 409: already terminating, or the uid no longer matches; look again next time.
+                if exc.status != 409:
+                    raise
+        log.info("namespace_removal_started", log_id="112b84", namespace=name)
+        # Deletion finishes in the background; the namespace is gone only once a later read says so.
+        return False

@@ -2,7 +2,7 @@
 
 ## Create a project
 
-Requests only record what the user wants; the reconciler, a loop in the control plane, makes the resources match, so requests return at once and any failure is retried.
+Requests only record what the user wants, as the project's `state`, and respond at once; the reconciler, a loop in the control plane, brings the resources in line and retries any failure. Steps marked *(planned)* arrive with later work.
 
 ```mermaid
 sequenceDiagram
@@ -12,15 +12,13 @@ sequenceDiagram
     participant DB as Postgres
     participant K8s as Kubernetes
 
-    User->>CP: POST /projects {slug, name, max_sandboxes, agents}
-    CP->>DB: insert project (active, sync pending)
-    CP-->>User: 201 project + Location
-    loop every 10 seconds, and every 5 minutes per synced project
-        R->>DB: take a due project (locked, skipping ones another reconciler holds)
-        R->>K8s: ensure namespace asf-<slug><br/>(security, network, quota, runtime identity, volume)
-        R->>K8s: start runtime pod
-        R->>DB: sync synced, or failed with the reason and a retry
-    end
+    User->>CP: POST /projects {slug, name, max_sandboxes}
+    CP->>DB: insert project (creating)
+    CP-->>User: 201 project (creating) + Location
+    R->>DB: claim the due project (others skip it)
+    R->>K8s: ensure namespace asf-<slug> (security labels, deny-all network)
+    R->>K8s: start runtime pod (planned)
+    R->>DB: state = active, or a state_reason and a retry
 ```
 
 ## Add an agent to a project
@@ -75,19 +73,23 @@ sequenceDiagram
 sequenceDiagram
     actor User
     participant CP as Control plane
+    participant R as Reconciler
     participant DB as Postgres
     participant K8s as Kubernetes
-
     participant RT as Runtime
 
-    User->>CP: POST /projects/{id}/stop
-    CP->>RT: halt agents
-    CP->>K8s: delete sandbox pods
-    CP->>DB: status = stopped
+    User->>CP: POST /projects/{id}/stop (active only)
+    CP->>DB: state = stopping
+    CP-->>User: 200 project (stopping)
+    R->>RT: halt agents (planned)
+    R->>K8s: delete sandbox pods (planned)
+    R->>DB: state = stopped
     Note over RT: runtime keeps running,<br/>so chat history stays readable
-    User->>CP: POST /projects/{id}/start
-    CP->>K8s: create sandbox pods for the agents, up to max_sandboxes
-    CP->>DB: assign agents, status = active
+    User->>CP: POST /projects/{id}/start (stopped only)
+    CP->>DB: state = starting
+    CP-->>User: 200 project (starting)
+    R->>K8s: create sandbox pods for the agents, up to max_sandboxes (planned)
+    R->>DB: state = active
 ```
 
 ## Delete and restore
@@ -96,21 +98,25 @@ sequenceDiagram
 sequenceDiagram
     actor User
     participant CP as Control plane
+    participant R as Reconciler
     participant DB as Postgres
     participant K8s as Kubernetes
     participant GH as GitHub
 
     User->>CP: DELETE /projects/{id}
-    CP->>DB: status = deleted, sync pending (config kept)
-    CP-->>User: 200
-    Note over CP,K8s: the reconciler, in the background
-    CP->>K8s: run git sync job: push latest work
+    CP->>DB: state = deleting (settings kept)
+    CP-->>User: 200 project (deleting)
+    R->>K8s: run git sync job: push latest work (planned)
     K8s->>GH: push (hooks disabled, repo config ignored)
-    CP->>K8s: delete namespace
-    CP->>DB: sync synced
-    User->>CP: POST /projects/{id}/restore
-    CP->>K8s: create namespace and runtime
-    CP->>K8s: run git sync job: clone
+    R->>K8s: delete namespace
+    loop until the namespace is gone
+        R->>K8s: check again shortly
+    end
+    R->>DB: state = deleted
+    User->>CP: POST /projects/{id}/restore (planned)
+    CP->>DB: state = creating
+    R->>K8s: create namespace and runtime
+    R->>K8s: run git sync job: clone
     GH-->>K8s: source code into the workspace volume
-    CP->>DB: status = active
+    R->>DB: state = active
 ```

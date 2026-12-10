@@ -13,7 +13,6 @@ from asf_control_plane.resources.interface import (
 from asf_control_plane.resources.kubernetes import KubernetesResources
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
-from kubernetes.dynamic import DynamicClient
 from testcontainers.community.k3s import K3SContainer
 
 K3S_IMAGE = "rancher/k3s:v1.36.4-k3s1"
@@ -105,10 +104,27 @@ def test_ensure_asks_to_retry_while_the_namespace_is_being_removed(
     # A finalizer the test controls keeps the namespace terminating until it is removed.
     held = client.V1ConfigMap(metadata=client.V1ObjectMeta(name="held", finalizers=["test/hold"]))
     core.create_namespaced_config_map(name, held)
-    resources.remove(project)
-    with pytest.raises(ResourcesUnavailableError):
-        resources.ensure(project)
-    core.patch_namespaced_config_map("held", name, {"metadata": {"finalizers": None}})
+    try:
+        assert resources.remove(project) is False
+        assert resources.remove(project) is False
+        with pytest.raises(ResourcesUnavailableError):
+            resources.ensure(project)
+    finally:
+        core.patch_namespaced_config_map("held", name, {"metadata": {"finalizers": None}})
+
+
+def test_ensure_restores_the_namespace_labels(
+    resources: KubernetesResources, api_client: client.ApiClient
+) -> None:
+    project = new_project()
+    name = f"asf-{project.slug}"
+    resources.ensure(project)
+    core = client.CoreV1Api(api_client)
+    unguarded = {"metadata": {"labels": {"pod-security.kubernetes.io/enforce": None}}}
+    core.patch_namespace(name, unguarded)
+    resources.ensure(project)
+    labels = as_dict(api_client, core.read_namespace(name))["metadata"]["labels"]
+    assert labels["pod-security.kubernetes.io/enforce"] == "restricted"
 
 
 def test_ensure_refuses_a_name_another_project_owns(resources: KubernetesResources) -> None:
@@ -128,7 +144,7 @@ def test_ensure_and_remove_leave_an_unlabelled_namespace_alone(
     )
     with pytest.raises(ResourcesConflictError):
         resources.ensure(project)
-    resources.remove(project)
+    assert resources.remove(project) is True
     assert namespace_phase(api_client, name) == "Active"
 
 
@@ -138,19 +154,20 @@ def test_ensure_reports_a_rejected_request(
     def reject(*_args: object, **_kwargs: object) -> None:
         raise ApiException(status=500)
 
-    monkeypatch.setattr(DynamicClient, "server_side_apply", reject)
+    monkeypatch.setattr(client.NetworkingV1Api, "patch_namespaced_network_policy", reject)
     with pytest.raises(ResourcesRejectedError):
         resources.ensure(new_project())
 
 
-def test_remove_deletes_the_namespace(
+def test_remove_reports_done_only_once_the_namespace_is_gone(
     resources: KubernetesResources, api_client: client.ApiClient
 ) -> None:
     project = new_project()
     resources.ensure(project)
-    resources.remove(project)
+    assert resources.remove(project) is False
     assert is_gone_or_terminating(api_client, f"asf-{project.slug}")
-    resources.remove(project)
+    assert resources.remove(project) is False
+    assert resources.remove(new_project()) is True
 
 
 def test_remove_leaves_a_namespace_another_project_owns(
@@ -158,7 +175,7 @@ def test_remove_leaves_a_namespace_another_project_owns(
 ) -> None:
     project = new_project()
     resources.ensure(project)
-    resources.remove(ProjectRef(id=uuid4(), slug=project.slug))
+    assert resources.remove(ProjectRef(id=uuid4(), slug=project.slug)) is True
     assert namespace_phase(api_client, f"asf-{project.slug}") == "Active"
 
 

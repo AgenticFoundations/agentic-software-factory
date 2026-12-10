@@ -11,7 +11,8 @@ classDiagram
         str slug
         str name
         str description
-        ProjectStatus status
+        ProjectState state
+        str state_reason
         int max_sandboxes
         str harness_version
         datetime created_at
@@ -80,20 +81,56 @@ Sandboxes are created on demand; `max_sandboxes` is a ceiling, not a size. A pro
 
 ## Project lifecycle
 
+A project has one `state`. Requests move it into an in-progress state and respond at once; the reconciler, a loop in the control plane, does the work and moves it on to the settled state. Actions are only accepted where the diagram has an arrow for them, so a project never receives a second request while one is in progress (delete is the exception: it is accepted at any time, and work for the earlier request is dropped).
+
 ```mermaid
 stateDiagram-v2
-    [*] --> active : create
-    active --> stopped : stop
-    stopped --> active : start
-    active --> deleted : delete
-    stopped --> deleted : delete
-    deleted --> active : restore
+    direction LR
+    [*] --> creating : create
+    creating --> active : resources set up
+    active --> stopping : stop
+    stopping --> stopped : work halted
+    stopped --> starting : start
+    starting --> active : resources set up
+    creating --> deleting : delete
+    active --> deleting : delete
+    stopping --> deleting : delete
+    stopped --> deleting : delete
+    starting --> deleting : delete
+    deleting --> deleted : everything removed
+    deleted --> [*]
 ```
 
-A project's `status` is what the user asked for; its `sync_state` says whether its resources match yet (`pending`, `synced`, or `failed` with a reason, retried automatically).
+| State | Kind | Accepted actions | Runtime | Sandboxes | Data |
+|---|---|---|---|---|---|
+| **creating** | in progress → active | delete | being set up | none | kept |
+| **active** | settled | stop, delete | running | on demand, agents working | kept |
+| **stopping** | in progress → stopped | delete | running | being removed, agents halting | kept |
+| **stopped** | settled | start, delete | running (history stays readable) | none | kept |
+| **starting** | in progress → active | delete | running | being recreated | kept |
+| **deleting** | in progress → deleted | none | being removed | being removed | being removed |
+| **deleted** | settled | none (restore, later) | removed | removed | settings kept in the control plane; code in GitHub, once the git sync job exists; conversations removed |
 
-| Status | Runtime | Sandboxes | Data |
-|---|---|---|---|
-| **active** | running | on demand, agents working | kept |
-| **stopped** | running (history stays readable) | removed, agents halted | kept |
-| **deleted** | removed | removed | config kept in the control plane, code in GitHub; conversations removed with the namespace |
+Editing a project's settings is accepted in any state but `deleting` and `deleted`, and doesn't change its state.
+
+### How the reconciler moves a project
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "due" as due
+    state "claimed" as claimed
+    [*] --> due : a request changed the state, a retry or recheck is due, or sync now
+    due --> claimed : taken by one reconciler (others skip it)
+    claimed --> settled : resources in line (the in-progress state moves on)
+    claimed --> retrying : attempt failed, state_reason set
+    claimed --> due : state changed meanwhile, result dropped
+    claimed --> waiting : deletion still finishing
+    retrying --> due : backoff passed (30 s, doubling, at most 15 min)
+    waiting --> due : shortly after
+    settled --> due : periodic recheck (not for deleted)
+```
+
+- **Failures never end in a terminal state.** The project keeps its state, `state_reason` says what is wrong, and attempts continue with backoff, so a fix elsewhere heals it unaided. A settled project whose recheck fails stays settled, with the reason as a warning.
+- **Claim, then work:** the reconciler holds a project's row lock only to claim it, so requests are never kept waiting by an attempt in progress.
+- **Rechecks** of settled projects put back resources changed by hand.

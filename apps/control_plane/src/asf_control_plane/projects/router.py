@@ -32,8 +32,8 @@ def to_project(record: ProjectRecord) -> Project:
     status_code=status.HTTP_201_CREATED,
     summary="Create a project",
     description=(
-        "Creates the project with status `active` and responds at once; its resources are "
-        "provisioned in the background, as `sync_state` shows."
+        "Creates the project in state `creating` and responds at once; it becomes `active` once "
+        "its resources are set up in the background."
     ),
     responses={
         201: created_response("The new project."),
@@ -54,7 +54,7 @@ def create_project(
 @router.get(
     "",
     summary="List projects",
-    description="Active and stopped projects, newest first; deleted ones are omitted.",
+    description="Every project except those being deleted or deleted, newest first.",
     responses={
         200: {"description": "A page of projects."},
         **error_responses({400: InvalidCursorError.detail}),
@@ -68,7 +68,7 @@ def list_projects(page: PageParams, session: SessionDep) -> ProjectList:
 @router.get(
     "/{project_id}",
     summary="Get a project",
-    description="The project and its current status.",
+    description="The project and its current state.",
     responses={
         200: {"description": "The project."},
         **error_responses({404: ProjectNotFoundError.detail}),
@@ -94,9 +94,12 @@ def update_project(project_id: ProjectIdPath, body: ProjectUpdate, session: Sess
 @router.post(
     "/{project_id}/stop",
     summary="Stop development",
-    description="Marks the project `stopped`; its settings and stored data are kept.",
+    description=(
+        "Only an `active` project can be stopped. It moves to `stopping` and becomes `stopped` "
+        "in the background; its settings and stored data are kept."
+    ),
     responses={
-        200: {"description": "The project, now `stopped`."},
+        200: {"description": "The project, now `stopping`."},
         **error_responses({404: ProjectNotFoundError.detail, 409: ProjectNotActiveError.detail}),
     },
 )
@@ -107,9 +110,12 @@ def stop_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
 @router.post(
     "/{project_id}/start",
     summary="Resume development",
-    description="Marks a `stopped` project `active` again.",
+    description=(
+        "Only a `stopped` project can be started. It moves to `starting` and becomes `active` "
+        "in the background."
+    ),
     responses={
-        200: {"description": "The project, now `active`."},
+        200: {"description": "The project, now `starting`."},
         **error_responses({404: ProjectNotFoundError.detail, 409: ProjectNotStoppedError.detail}),
     },
 )
@@ -121,12 +127,12 @@ def start_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
     "/{project_id}",
     summary="Delete a project",
     description=(
-        "Soft delete: marks the project `deleted` and responds at once; everything it ran and "
-        "stored is removed in the background, as `sync_state` shows. Its settings are kept and "
-        "the slug stays taken."
+        "Soft delete, allowed in any state but `deleting` and `deleted`: the project moves to "
+        "`deleting` and becomes `deleted` once everything it ran and stored is gone. Its "
+        "settings are kept and the slug stays taken."
     ),
     responses={
-        200: {"description": "The project, now `deleted`."},
+        200: {"description": "The project, now `deleting`."},
         **error_responses({404: ProjectNotFoundError.detail, 409: ProjectDeletedError.detail}),
     },
 )
@@ -136,19 +142,21 @@ def delete_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
 
 @router.post(
     "/{project_id}/sync",
+    status_code=status.HTTP_202_ACCEPTED,
     summary="Sync a project now",
     description=(
-        "Brings the project's resources in line with its status right away instead of at the "
-        "next automatic attempt, for example after fixing what made the last one fail. "
-        "`sync_state` shows the outcome."
+        "Asks for the project's resources to be brought in line with its state now instead of "
+        "at the next automatic attempt, for example after fixing what made the last one fail. "
+        "The response shows the project before that attempt; its `state` and `state_reason` "
+        "show the outcome once it has run."
     ),
     responses={
-        200: {"description": "The project, its next sync scheduled immediately."},
+        202: {"description": "The project; an attempt is due now."},
         **error_responses({404: ProjectNotFoundError.detail}),
     },
 )
 def sync_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
-    return to_project(service.sync_project_now(session, project_id))
+    return to_project(service.sync_project(session, project_id))
 
 
 @router.post(

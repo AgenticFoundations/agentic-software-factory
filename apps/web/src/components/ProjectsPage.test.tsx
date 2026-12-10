@@ -18,7 +18,7 @@ describe("project navigation", () => {
       id: "309c6391-e4d6-4da6-b1ae-787fc54f126c",
       name: "Orion",
       slug: "orion",
-      status: "stopped",
+      state: "stopped",
     };
     let shouldFailNextPage = true;
     server.use(
@@ -276,7 +276,7 @@ describe("project navigation", () => {
       http.get(url, () => HttpResponse.json(current)),
       http.get(projectsUrl, () =>
         HttpResponse.json({
-          items: current.status === "deleted" ? [] : [current],
+          items: current.state === "deleted" ? [] : [current],
           next_cursor: null,
         }),
       ),
@@ -287,7 +287,7 @@ describe("project navigation", () => {
             { detail: "Not implemented yet." },
             { status: 501 },
           );
-        current = { ...project, status: "deleted" };
+        current = { ...project, state: "deleted" };
         return HttpResponse.json(current);
       }),
     );

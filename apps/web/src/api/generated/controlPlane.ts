@@ -103,31 +103,23 @@ export interface PingResponse {
 }
 
 /**
- * `active`: in development. `stopped`: paused until started again. `deleted`: everything it ran and stored is removed; settings are kept and the slug stays taken.
+ * Where the project is in its lifecycle. Settled: `active` (ready), `stopped` (paused until started again), `deleted` (everything it ran and stored is gone; settings are kept and the slug stays taken). In progress, moving there in the background: `creating` and `starting` (to `active`), `stopping` (to `stopped`), `deleting` (to `deleted`). Failed attempts are retried automatically; the state stays the same and `state_reason` says what is wrong.
  */
-export type ProjectStatus = typeof ProjectStatus[keyof typeof ProjectStatus];
+export type ProjectState = typeof ProjectState[keyof typeof ProjectState];
 
 
-export const ProjectStatus = {
+export const ProjectState = {
+  creating: 'creating',
   active: 'active',
+  stopping: 'stopping',
   stopped: 'stopped',
+  starting: 'starting',
+  deleting: 'deleting',
   deleted: 'deleted',
 } as const;
 
 /**
- * Whether the project's resources match its `status`, updated in the background. `pending`: being brought in line. `synced`: they match. `failed`: the last attempt failed; it is retried automatically and `sync_error` says why.
- */
-export type ProjectSyncState = typeof ProjectSyncState[keyof typeof ProjectSyncState];
-
-
-export const ProjectSyncState = {
-  pending: 'pending',
-  synced: 'synced',
-  failed: 'failed',
-} as const;
-
-/**
- * A project: its settings and lifecycle status.
+ * A project: its settings and lifecycle state.
  */
 export interface Project {
   /** Unique id, assigned by the server. */
@@ -150,12 +142,10 @@ export interface Project {
      * @pattern ^[^\x00]*$
      */
   description: string;
-  /** `active`: in development. `stopped`: paused until started again. `deleted`: everything it ran and stored is removed; settings are kept and the slug stays taken. */
-  status: ProjectStatus;
-  /** Whether the project's resources match its `status`, updated in the background. `pending`: being brought in line. `synced`: they match. `failed`: the last attempt failed; it is retried automatically and `sync_error` says why. */
-  sync_state: ProjectSyncState;
-  /** Why the last attempt failed, when `sync_state` is `failed`; otherwise null. */
-  sync_error: string | null;
+  /** Where the project is in its lifecycle. Settled: `active` (ready), `stopped` (paused until started again), `deleted` (everything it ran and stored is gone; settings are kept and the slug stays taken). In progress, moving there in the background: `creating` and `starting` (to `active`), `stopping` (to `stopped`), `deleting` (to `deleted`). Failed attempts are retried automatically; the state stays the same and `state_reason` says what is wrong. */
+  state: ProjectState;
+  /** Why the project isn't moving on, or what can't be repaired while it is settled; null when nothing is wrong. */
+  state_reason: string | null;
   /**
      * Maximum concurrent sandboxes for the project's agents.
      * @minimum 1
@@ -2520,7 +2510,7 @@ export const getCreateProjectUrl = () => {
 }
 
 /**
- * Creates the project with status `active` and responds at once; its resources are provisioned in the background, as `sync_state` shows.
+ * Creates the project in state `creating` and responds at once; it becomes `active` once its resources are set up in the background.
  * @summary Create a project
  */
 export const createProject = async (projectCreate: ProjectCreate, options?: Parameters<typeof request>[1]): Promise<Project> => {
@@ -2573,7 +2563,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateProjectMutationVariables = {data: ProjectCreate}
 
     /**
- * Creates the project with status `active` and responds at once; its resources are provisioned in the background, as `sync_state` shows.
+ * Creates the project in state `creating` and responds at once; it becomes `active` once its resources are set up in the background.
  * @summary Create a project
  */
 export const useCreateProject = <TError = ErrorType<CreateProject409 | CreateProject422 | CreateProjectDefault>,
@@ -2603,7 +2593,7 @@ export const getListProjectsUrl = (params?: ListProjectsParams,) => {
 }
 
 /**
- * Active and stopped projects, newest first; deleted ones are omitted.
+ * Every project except those being deleted or deleted, newest first.
  * @summary List projects
  */
 export const listProjects = async (params?: ListProjectsParams, options?: Parameters<typeof request>[1]): Promise<ProjectList> => {
@@ -2651,7 +2641,7 @@ export type ListProjectsQueryError = ErrorType<ListProjects400 | ListProjects422
 
 
 /**
- * Active and stopped projects, newest first; deleted ones are omitted.
+ * Every project except those being deleted or deleted, newest first.
  * @summary List projects
  */
 export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>>(
@@ -2665,7 +2655,7 @@ export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Active and stopped projects, newest first; deleted ones are omitted.
+ * Every project except those being deleted or deleted, newest first.
  * @summary List projects
  */
 export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>>(
@@ -2679,7 +2669,7 @@ export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Active and stopped projects, newest first; deleted ones are omitted.
+ * Every project except those being deleted or deleted, newest first.
  * @summary List projects
  */
 export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>>(
@@ -2687,7 +2677,7 @@ export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Active and stopped projects, newest first; deleted ones are omitted.
+ * Every project except those being deleted or deleted, newest first.
  * @summary List projects
  */
 export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>>(
@@ -2730,7 +2720,7 @@ export type ListProjectsSuspenseQueryError = ErrorType<ListProjects400 | ListPro
 
 
 /**
- * Active and stopped projects, newest first; deleted ones are omitted.
+ * Every project except those being deleted or deleted, newest first.
  * @summary List projects
  */
 export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>>(
@@ -2738,7 +2728,7 @@ export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listPr
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Active and stopped projects, newest first; deleted ones are omitted.
+ * Every project except those being deleted or deleted, newest first.
  * @summary List projects
  */
 export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>>(
@@ -2746,7 +2736,7 @@ export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listPr
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Active and stopped projects, newest first; deleted ones are omitted.
+ * Every project except those being deleted or deleted, newest first.
  * @summary List projects
  */
 export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>>(
@@ -2754,7 +2744,7 @@ export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listPr
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Active and stopped projects, newest first; deleted ones are omitted.
+ * Every project except those being deleted or deleted, newest first.
  * @summary List projects
  */
 export function useListProjectsSuspense<TData = Awaited<ReturnType<typeof listProjects>>, TError = ErrorType<ListProjects400 | ListProjects422 | ListProjectsDefault>>(
@@ -2784,7 +2774,7 @@ export const getGetProjectUrl = (projectId: string,) => {
 }
 
 /**
- * The project and its current status.
+ * The project and its current state.
  * @summary Get a project
  */
 export const getProject = async (projectId: string, options?: Parameters<typeof request>[1]): Promise<Project> => {
@@ -2832,7 +2822,7 @@ export type GetProjectQueryError = ErrorType<GetProject404 | GetProject422 | Get
 
 
 /**
- * The project and its current status.
+ * The project and its current state.
  * @summary Get a project
  */
 export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>>(
@@ -2846,7 +2836,7 @@ export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TE
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project and its current status.
+ * The project and its current state.
  * @summary Get a project
  */
 export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>>(
@@ -2860,7 +2850,7 @@ export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project and its current status.
+ * The project and its current state.
  * @summary Get a project
  */
 export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>>(
@@ -2868,7 +2858,7 @@ export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project and its current status.
+ * The project and its current state.
  * @summary Get a project
  */
 export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>>(
@@ -2911,7 +2901,7 @@ export type GetProjectSuspenseQueryError = ErrorType<GetProject404 | GetProject4
 
 
 /**
- * The project and its current status.
+ * The project and its current state.
  * @summary Get a project
  */
 export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>>(
@@ -2919,7 +2909,7 @@ export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProje
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project and its current status.
+ * The project and its current state.
  * @summary Get a project
  */
 export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>>(
@@ -2927,7 +2917,7 @@ export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProje
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project and its current status.
+ * The project and its current state.
  * @summary Get a project
  */
 export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>>(
@@ -2935,7 +2925,7 @@ export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProje
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project and its current status.
+ * The project and its current state.
  * @summary Get a project
  */
 export function useGetProjectSuspense<TData = Awaited<ReturnType<typeof getProject>>, TError = ErrorType<GetProject404 | GetProject422 | GetProjectDefault>>(
@@ -3042,7 +3032,7 @@ export const getDeleteProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Soft delete: marks the project `deleted` and responds at once; everything it ran and stored is removed in the background, as `sync_state` shows. Its settings are kept and the slug stays taken.
+ * Soft delete, allowed in any state but `deleting` and `deleted`: the project moves to `deleting` and becomes `deleted` once everything it ran and stored is gone. Its settings are kept and the slug stays taken.
  * @summary Delete a project
  */
 export const deleteProject = async (projectId: string, options?: Parameters<typeof request>[1]): Promise<Project> => {
@@ -3095,7 +3085,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteProjectMutationVariables = {projectId: string}
 
     /**
- * Soft delete: marks the project `deleted` and responds at once; everything it ran and stored is removed in the background, as `sync_state` shows. Its settings are kept and the slug stays taken.
+ * Soft delete, allowed in any state but `deleting` and `deleted`: the project moves to `deleting` and becomes `deleted` once everything it ran and stored is gone. Its settings are kept and the slug stays taken.
  * @summary Delete a project
  */
 export const useDeleteProject = <TError = ErrorType<DeleteProject404 | DeleteProject409 | DeleteProject422 | DeleteProjectDefault>,
@@ -3118,7 +3108,7 @@ export const getStopProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Marks the project `stopped`; its settings and stored data are kept.
+ * Only an `active` project can be stopped. It moves to `stopping` and becomes `stopped` in the background; its settings and stored data are kept.
  * @summary Stop development
  */
 export const stopProject = async (projectId: string, options?: Parameters<typeof request>[1]): Promise<Project> => {
@@ -3171,7 +3161,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StopProjectMutationVariables = {projectId: string}
 
     /**
- * Marks the project `stopped`; its settings and stored data are kept.
+ * Only an `active` project can be stopped. It moves to `stopping` and becomes `stopped` in the background; its settings and stored data are kept.
  * @summary Stop development
  */
 export const useStopProject = <TError = ErrorType<StopProject404 | StopProject409 | StopProject422 | StopProjectDefault>,
@@ -3194,7 +3184,7 @@ export const getStartProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Marks a `stopped` project `active` again.
+ * Only a `stopped` project can be started. It moves to `starting` and becomes `active` in the background.
  * @summary Resume development
  */
 export const startProject = async (projectId: string, options?: Parameters<typeof request>[1]): Promise<Project> => {
@@ -3247,7 +3237,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StartProjectMutationVariables = {projectId: string}
 
     /**
- * Marks a `stopped` project `active` again.
+ * Only a `stopped` project can be started. It moves to `starting` and becomes `active` in the background.
  * @summary Resume development
  */
 export const useStartProject = <TError = ErrorType<StartProject404 | StartProject409 | StartProject422 | StartProjectDefault>,
@@ -3270,7 +3260,7 @@ export const getSyncProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Brings the project's resources in line with its status right away instead of at the next automatic attempt, for example after fixing what made the last one fail. `sync_state` shows the outcome.
+ * Asks for the project's resources to be brought in line with its state now instead of at the next automatic attempt, for example after fixing what made the last one fail. The response shows the project before that attempt; its `state` and `state_reason` show the outcome once it has run.
  * @summary Sync a project now
  */
 export const syncProject = async (projectId: string, options?: Parameters<typeof request>[1]): Promise<Project> => {
@@ -3323,7 +3313,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SyncProjectMutationVariables = {projectId: string}
 
     /**
- * Brings the project's resources in line with its status right away instead of at the next automatic attempt, for example after fixing what made the last one fail. `sync_state` shows the outcome.
+ * Asks for the project's resources to be brought in line with its state now instead of at the next automatic attempt, for example after fixing what made the last one fail. The response shows the project before that attempt; its `state` and `state_reason` show the outcome once it has run.
  * @summary Sync a project now
  */
 export const useSyncProject = <TError = ErrorType<SyncProject404 | SyncProject422 | SyncProjectDefault>,

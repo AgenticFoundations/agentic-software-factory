@@ -1,5 +1,7 @@
 import base64
-from collections.abc import Iterator
+import threading
+import time
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -8,13 +10,19 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from asf_control_plane.db import create_db_engine
-from asf_control_plane.dependencies import get_engine, get_resources
+from asf_control_plane.dependencies import get_engine
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.main import create_app
 from asf_control_plane.projects.entities import ProjectRecord
-from asf_control_plane.projects.reconciler import UNEXPECTED_ERROR, retry_delay, sync_next
+from asf_control_plane.projects.reconciler import (
+    UNEXPECTED_ERROR,
+    Reconciler,
+    retry_delay,
+    sync_next,
+)
 from asf_control_plane.resources.interface import (
     ProjectRef,
+    Resources,
     ResourcesConflictError,
     ResourcesRejectedError,
     ResourcesUnavailableError,
@@ -44,19 +52,24 @@ class FakeResources:
         self.removed: list[str] = []
         self.error: ControlPlaneError | None = None
         self.crash_on: str | None = None
+        self.removal_finished = True
+        self.during_ensure: Callable[[], object] | None = None
 
     def ensure(self, project: ProjectRef) -> None:
+        if self.during_ensure:
+            self.during_ensure()
         if project.slug == self.crash_on:
             raise RuntimeError
         if self.error:
             raise self.error
         self.slugs.add(project.slug)
 
-    def remove(self, project: ProjectRef) -> None:
+    def remove(self, project: ProjectRef) -> bool:
         self.removed.append(project.slug)
         if self.error:
             raise self.error
         self.slugs.discard(project.slug)
+        return self.removal_finished
 
 
 @pytest.fixture
@@ -65,10 +78,9 @@ def resources() -> FakeResources:
 
 
 @pytest.fixture
-def client(engine: Engine, resources: FakeResources) -> TestClient:
+def client(engine: Engine) -> TestClient:
     app = create_app()
     app.dependency_overrides[get_engine] = lambda: engine
-    app.dependency_overrides[get_resources] = lambda: resources
     return TestClient(app, base_url="http://localhost")
 
 
@@ -81,6 +93,31 @@ def create(client: TestClient, **fields: object) -> dict[str, Any]:
     response = client.post(PROJECTS, json={**DEMO, **fields})
     assert response.status_code == 201
     return response.json()
+
+
+def reconcile(engine: Engine, resources: Resources) -> None:
+    with Session(engine) as session:
+        while sync_next(session, lambda: resources):
+            pass
+
+
+def make_due(engine: Engine) -> None:
+    run_sql(engine, "UPDATE projects SET next_sync_at = now() WHERE next_sync_at IS NOT NULL")
+
+
+def project_of(client: TestClient, project: dict[str, Any]) -> dict[str, Any]:
+    return client.get(f"{PROJECTS}/{project['id']}").json()
+
+
+def run_action(client: TestClient, project: dict[str, Any], action: str) -> tuple[int, Any]:
+    url = f"{PROJECTS}/{project['id']}"
+    if action == "delete":
+        response = client.delete(url)
+    elif action == "update":
+        response = client.patch(url, json={"name": "Renamed"})
+    else:
+        response = client.post(f"{url}/{action}")
+    return response.status_code, response.json()
 
 
 def test_create_returns_the_project_and_its_location(
@@ -96,9 +133,8 @@ def test_create_returns_the_project_and_its_location(
         "slug": "demo",
         "name": "Demo",
         "description": "",
-        "status": "active",
-        "sync_state": "pending",
-        "sync_error": None,
+        "state": "creating",
+        "state_reason": None,
         "max_sandboxes": 2,
         "harness_version": "1.2.3",
         "created_at": None,
@@ -107,30 +143,14 @@ def test_create_returns_the_project_and_its_location(
     assert client.get(response.headers["location"]).json() == project
 
 
-def reconcile(engine: Engine, resources: FakeResources) -> None:
-    with Session(engine) as session:
-        while sync_next(session, resources):
-            pass
-
-
-def project_of(client: TestClient, project: dict[str, Any]) -> dict[str, Any]:
-    return client.get(f"{PROJECTS}/{project['id']}").json()
-
-
-def test_resources_follow_a_new_project_in_the_background(
+def test_a_new_project_becomes_active_in_the_background(
     client: TestClient, engine: Engine, resources: FakeResources
 ) -> None:
     project = create(client)
     assert resources.slugs == set()
     reconcile(engine, resources)
     assert resources.slugs == {"demo"}
-    assert (
-        project_of(client, project)["sync_state"],
-        project_of(client, project)["sync_error"],
-    ) == (
-        "synced",
-        None,
-    )
+    assert project_of(client, project)["state"] == "active"
 
 
 RESOURCE_FAILURES = [
@@ -141,20 +161,48 @@ RESOURCE_FAILURES = [
 
 
 @pytest.mark.parametrize("error", RESOURCE_FAILURES)
-def test_a_failed_sync_is_shown_and_retried_later(
+def test_a_failed_attempt_keeps_the_state_says_why_and_is_retried(
     client: TestClient, engine: Engine, resources: FakeResources, error: ControlPlaneError
 ) -> None:
     project = create(client)
     resources.error = error
     reconcile(engine, resources)
-    synced = project_of(client, project)
-    assert (synced["sync_state"], synced["sync_error"]) == ("failed", error.detail)
+    failed = project_of(client, project)
+    assert (failed["state"], failed["state_reason"]) == ("creating", error.detail)
     resources.error = None
     reconcile(engine, resources)
-    assert project_of(client, project)["sync_state"] == "failed"
-    assert client.post(f"{PROJECTS}/{project['id']}/sync").status_code == 200
+    assert project_of(client, project)["state"] == "creating"
+    assert client.post(f"{PROJECTS}/{project['id']}/sync").status_code == 202
     reconcile(engine, resources)
-    assert project_of(client, project)["sync_state"] == "synced"
+    recovered = project_of(client, project)
+    assert (recovered["state"], recovered["state_reason"]) == ("active", None)
+
+
+def test_a_settled_project_that_cant_be_repaired_stays_settled_with_a_reason(
+    client: TestClient, engine: Engine, resources: FakeResources
+) -> None:
+    project = create(client)
+    reconcile(engine, resources)
+    resources.error = ResourcesUnavailableError()
+    make_due(engine)
+    reconcile(engine, resources)
+    warned = project_of(client, project)
+    assert (warned["state"], warned["state_reason"]) == ("active", resources.error.detail)
+    resources.error = None
+    make_due(engine)
+    reconcile(engine, resources)
+    assert project_of(client, project)["state_reason"] is None
+
+
+def test_a_broken_resource_client_shows_on_the_project(client: TestClient, engine: Engine) -> None:
+    def unconfigured() -> Resources:
+        raise RuntimeError
+
+    project = create(client)
+    with Session(engine) as session:
+        assert sync_next(session, unconfigured)
+    failed = project_of(client, project)
+    assert (failed["state"], failed["state_reason"]) == ("creating", UNEXPECTED_ERROR)
 
 
 @pytest.mark.parametrize(
@@ -179,7 +227,7 @@ def test_a_repeated_failure_is_logged_once(
     with capture_logs() as logs:
         for _ in range(3):
             reconcile(engine, resources)
-            run_sql(engine, "UPDATE projects SET next_sync_at = now()")
+            make_due(engine)
     assert [log["event"] for log in logs].count("project_sync_failed") == 1
     with Session(engine) as session:
         assert session.scalars(select(ProjectRecord.sync_attempts)).one() == 3
@@ -194,7 +242,72 @@ def test_an_unexpected_error_does_not_stop_the_reconciler(
     reconcile(engine, resources)
     assert resources.slugs == {"fine"}
     broken = client.get(PROJECTS).json()["items"][1]
-    assert (broken["sync_state"], broken["sync_error"]) == ("failed", UNEXPECTED_ERROR)
+    assert (broken["state"], broken["state_reason"]) == ("creating", UNEXPECTED_ERROR)
+
+
+def test_the_reconciler_never_changes_when_a_project_was_last_updated(
+    client: TestClient, engine: Engine, resources: FakeResources
+) -> None:
+    project = create(client)
+    reconcile(engine, resources)
+    make_due(engine)
+    reconcile(engine, resources)
+    assert project_of(client, project)["updated_at"] == project["updated_at"]
+
+
+def test_requests_dont_wait_while_a_project_is_being_synced(
+    client: TestClient, engine: Engine, resources: FakeResources
+) -> None:
+    create(client)
+
+    def lock_without_waiting() -> None:
+        with engine.begin() as connection:
+            connection.execute(text("SELECT id FROM projects FOR UPDATE NOWAIT"))
+
+    resources.during_ensure = lock_without_waiting
+    reconcile(engine, resources)
+
+
+def test_a_result_for_a_state_changed_meanwhile_is_discarded(
+    client: TestClient, engine: Engine, resources: FakeResources
+) -> None:
+    project = create(client)
+    resources.during_ensure = lambda: run_action(client, project, "delete")
+    with Session(engine) as session:
+        sync_next(session, lambda: resources)
+    assert project_of(client, project)["state"] == "deleting"
+    resources.during_ensure = None
+    reconcile(engine, resources)
+    assert project_of(client, project)["state"] == "deleted"
+
+
+def test_another_reconciler_skips_a_project_being_synced(
+    client: TestClient, engine: Engine, resources: FakeResources
+) -> None:
+    busy = create(client, slug="busy")
+    free = create(client, slug="free")
+    with Session(engine) as holder:
+        holder.execute(
+            text("SELECT id FROM projects WHERE id = :id FOR UPDATE"), {"id": busy["id"]}
+        )
+        reconcile(engine, resources)
+        assert resources.slugs == {"free"}
+    reconcile(engine, resources)
+    assert {project_of(client, p)["state"] for p in (busy, free)} == {"active"}
+
+
+def test_the_reconciler_thread_syncs_and_stops(
+    client: TestClient, engine: Engine, resources: FakeResources
+) -> None:
+    project = create(client)
+    reconciler = Reconciler(engine, lambda: resources)
+    reconciler.start()
+    deadline = time.monotonic() + 5
+    while project_of(client, project)["state"] != "active" and time.monotonic() < deadline:
+        time.sleep(0.05)
+    reconciler.stop()
+    assert project_of(client, project)["state"] == "active"
+    assert not any(thread.name == "reconciler" for thread in threading.enumerate())
 
 
 def test_create_rejects_a_taken_slug(client: TestClient) -> None:
@@ -233,10 +346,11 @@ def test_list_pages_newest_first(client: TestClient) -> None:
     assert second["next_cursor"] is None
 
 
-def test_list_omits_deleted_projects(client: TestClient, engine: Engine) -> None:
-    create(client, slug="gone")
+def test_list_omits_projects_being_deleted_or_deleted(client: TestClient, engine: Engine) -> None:
+    create(client, slug="deleting")
+    create(client, slug="deleted")
     create(client, slug="kept")
-    run_sql(engine, "UPDATE projects SET status = 'deleted' WHERE slug = 'gone'")
+    run_sql(engine, "UPDATE projects SET state = slug WHERE slug IN ('deleting', 'deleted')")
     assert [p["slug"] for p in client.get(PROJECTS).json()["items"]] == ["kept"]
 
 
@@ -303,19 +417,11 @@ def test_unknown_project_is_404(
     assert response.json()["detail"] == "Project not found."
 
 
-def run_action(client: TestClient, project: dict[str, Any], action: str) -> tuple[int, Any]:
-    url = f"{PROJECTS}/{project['id']}"
-    if action == "delete":
-        response = client.delete(url)
-    elif action == "update":
-        response = client.patch(url, json={"name": "Renamed"})
-    else:
-        response = client.post(f"{url}/{action}")
-    return response.status_code, response.json()
+TRANSITIONS = {"stop": "stopping", "start": "starting", "delete": "deleting"}
 
 
 @pytest.mark.parametrize(
-    ("steps", "status"),
+    ("steps", "settled"),
     [
         pytest.param(["stop"], "stopped", id="stop"),
         pytest.param(["stop", "start"], "active", id="start"),
@@ -323,44 +429,71 @@ def run_action(client: TestClient, project: dict[str, Any], action: str) -> tupl
         pytest.param(["stop", "delete"], "deleted", id="delete-stopped"),
     ],
 )
-def test_lifecycle_changes_the_status(client: TestClient, steps: list[str], status: str) -> None:
+def test_each_action_moves_the_project_then_settles_it(
+    client: TestClient, engine: Engine, resources: FakeResources, steps: list[str], settled: str
+) -> None:
     project = create(client)
-    results = [run_action(client, project, step) for step in steps]
-    assert all(code == 200 for code, _ in results)
-    assert results[-1][1]["status"] == status
-    assert client.get(f"{PROJECTS}/{project['id']}").json()["status"] == status
+    reconcile(engine, resources)
+    for step in steps:
+        code, moved = run_action(client, project, step)
+        assert (code, moved["state"]) == (200, TRANSITIONS[step])
+        reconcile(engine, resources)
+    assert project_of(client, project)["state"] == settled
+
+
+def test_a_project_being_created_can_be_deleted(
+    client: TestClient, engine: Engine, resources: FakeResources
+) -> None:
+    project = create(client)
+    assert run_action(client, project, "delete")[1]["state"] == "deleting"
+    reconcile(engine, resources)
+    assert project_of(client, project)["state"] == "deleted"
 
 
 @pytest.mark.parametrize(
     ("steps", "detail"),
     [
-        pytest.param(["stop", "stop"], "The project is not active.", id="stop-stopped"),
-        pytest.param(["delete", "stop"], "The project is not active.", id="stop-deleted"),
-        pytest.param(["start"], "The project is not stopped.", id="start-active"),
-        pytest.param(["delete", "start"], "The project is not stopped.", id="start-deleted"),
-        pytest.param(["delete", "delete"], "The project is already deleted.", id="delete-twice"),
-        pytest.param(["delete", "update"], "The project is already deleted.", id="update-deleted"),
+        pytest.param(["stop"], "The project is not active.", id="stop-creating"),
+        pytest.param(["settle", "stop", "stop"], "The project is not active.", id="stop-stopping"),
+        pytest.param(["settle", "start"], "The project is not stopped.", id="start-active"),
+        pytest.param(
+            ["settle", "delete", "start"], "The project is not stopped.", id="start-deleting"
+        ),
+        pytest.param(
+            ["settle", "delete", "delete"], "The project is already deleted.", id="delete-twice"
+        ),
+        pytest.param(
+            ["settle", "delete", "update"], "The project is already deleted.", id="update-deleting"
+        ),
     ],
 )
-def test_invalid_transition_is_409(client: TestClient, steps: list[str], detail: str) -> None:
+def test_actions_are_refused_in_states_that_dont_allow_them(
+    client: TestClient, engine: Engine, resources: FakeResources, steps: list[str], detail: str
+) -> None:
     project = create(client)
     *before, last = steps
     for step in before:
-        assert run_action(client, project, step)[0] == 200
+        if step == "settle":
+            reconcile(engine, resources)
+        else:
+            assert run_action(client, project, step)[0] == 200
     code, body = run_action(client, project, last)
     assert (code, body["detail"]) == (409, detail)
 
 
-def test_delete_removes_the_resources_in_the_background_and_keeps_the_slug_taken(
+def test_delete_settles_only_once_everything_is_gone_and_keeps_the_slug_taken(
     client: TestClient, engine: Engine, resources: FakeResources
 ) -> None:
     project = create(client)
     reconcile(engine, resources)
-    code, deleted = run_action(client, project, "delete")
-    assert (code, deleted["status"], deleted["sync_state"]) == (200, "deleted", "pending")
+    run_action(client, project, "delete")
+    resources.removal_finished = False
     reconcile(engine, resources)
-    assert resources.slugs == set()
-    assert project_of(client, project)["sync_state"] == "synced"
+    assert project_of(client, project)["state"] == "deleting"
+    resources.removal_finished = True
+    make_due(engine)
+    reconcile(engine, resources)
+    assert project_of(client, project)["state"] == "deleted"
     assert client.post(PROJECTS, json=DEMO).status_code == 409
 
 
@@ -370,6 +503,14 @@ def test_a_deleted_project_is_not_checked_again(
     project = create(client)
     run_action(client, project, "delete")
     reconcile(engine, resources)
-    run_sql(engine, "UPDATE projects SET synced_at = NULL")
+    make_due(engine)
     reconcile(engine, resources)
     assert resources.removed == ["demo"]
+    with Session(engine) as session:
+        assert session.scalars(select(ProjectRecord.next_sync_at)).one() is None
+
+
+def test_a_deleted_project_can_still_be_synced(client: TestClient) -> None:
+    project = create(client)
+    run_action(client, project, "delete")
+    assert client.post(f"{PROJECTS}/{project['id']}/sync").status_code == 202
