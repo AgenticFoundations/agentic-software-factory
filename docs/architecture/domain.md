@@ -11,7 +11,8 @@ classDiagram
         str slug
         str name
         str description
-        ProjectStatus status
+        ProjectState state
+        str state_reason
         int max_sandboxes
         str harness_version
         datetime created_at
@@ -80,18 +81,55 @@ Sandboxes are created on demand; `max_sandboxes` is a ceiling, not a size. A pro
 
 ## Project lifecycle
 
+A project has one `state`. Requests move it into an in-progress state and respond at once; the reconciler, a loop in the control plane, does the work and moves it on to the settled state. Actions are only accepted where the diagram has an arrow for them, so a project never receives a second request while one is in progress (delete is the exception: it is accepted at any time, and work for the earlier request is dropped).
+
 ```mermaid
 stateDiagram-v2
-    [*] --> active : create
-    active --> stopped : stop
-    stopped --> active : start
-    active --> deleted : delete
-    stopped --> deleted : delete
-    deleted --> active : restore
+    direction LR
+    [*] --> creating : create
+    creating --> active : resources set up
+    active --> stopping : stop
+    stopping --> stopped : work halted
+    stopped --> starting : start
+    starting --> active : resources set up
+    creating --> deleting : delete
+    active --> deleting : delete
+    stopping --> deleting : delete
+    stopped --> deleting : delete
+    starting --> deleting : delete
+    deleting --> deleted : everything removed
+    deleted --> [*]
 ```
 
-| Status | Runtime | Sandboxes | Data |
-|---|---|---|---|
-| **active** | running | on demand, agents working | kept |
-| **stopped** | running (history stays readable) | removed, agents halted | kept |
-| **deleted** | removed | removed | config kept in the control plane, code in GitHub; conversations removed with the namespace |
+| State | Kind | Accepted actions | Runtime | Sandboxes | Data |
+|---|---|---|---|---|---|
+| **creating** | in progress → active | delete | being set up | none | kept |
+| **active** | settled | stop, delete | running | on demand, agents working | kept |
+| **stopping** | in progress → stopped | delete | running | being removed, agents halting | kept |
+| **stopped** | settled | start, delete | running (history stays readable) | none | kept |
+| **starting** | in progress → active | delete | running | being recreated | kept |
+| **deleting** | in progress → deleted | none | being removed | being removed | being removed |
+| **deleted** | settled | none (restore, later) | removed | removed | settings kept in the control plane; code in GitHub, once the git sync job exists; conversations removed |
+
+Editing a project's settings is accepted in any state but `deleting` and `deleted`, and doesn't change its state.
+
+### How the reconciler moves a project
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> due : the state changed, or a retry or recheck is due
+    due --> attempted : on the next pass (transitions first, then a few rechecks)
+    attempted --> settled : resources in line (the in-progress state moves on)
+    attempted --> retrying : attempt failed, state_reason set
+    attempted --> due : state changed meanwhile, result dropped
+    attempted --> due : deletion still finishing
+    retrying --> due : backoff passed (30 s, doubling, at most 5 min)
+    settled --> due : recheck every 5 min (deleted too, removing leftovers)
+```
+
+- **One reconciler at a time.** Every replica runs the loop, but only the one holding a Postgres advisory lock reconciles; the others wait to take over. Attempts on a project therefore never overlap, even while a rollout runs two replicas.
+- **The schedule lives in the reconciler's memory, not the database.** The project row holds only what users see (`state`, `state_reason`). After a restart every project is simply checked once.
+- **Failures never end in a terminal state.** The project keeps its state, `state_reason` says what is wrong, and attempts continue with backoff, so a fix elsewhere heals it within minutes. A settled project whose recheck fails stays settled, with the reason as a warning.
+- **Requests never wait:** no transaction stays open during an attempt. Its result is saved only if the state is still the one it started in.
+- **Rechecks** of settled projects put back resources changed by hand.

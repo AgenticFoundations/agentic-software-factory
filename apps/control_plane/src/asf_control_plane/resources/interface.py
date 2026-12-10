@@ -15,13 +15,14 @@ class Resources(Protocol):
     def ensure(self, project: ProjectRef) -> None:
         """Idempotent: creates what is missing. A name another project holds is a conflict."""
 
-    def remove(self, project: ProjectRef) -> None:
-        """Missing resources, or ones owned by another project, are left alone."""
+    def remove(self, project: ProjectRef) -> bool:
+        """True once nothing of the project is left; resources another project owns are kept."""
+        ...
 
 
 class ResourcesConflictError(ControlPlaneError):
     status = 409
-    detail = "The name is already used by other resources."
+    detail = "The project's name is already used by resources outside ASF."
 
 
 class ResourcesRejectedError(ControlPlaneError):
@@ -31,4 +32,4 @@ class ResourcesRejectedError(ControlPlaneError):
 
 class ResourcesUnavailableError(ControlPlaneError):
     status = 503
-    detail = "Project resources are temporarily unavailable. Try again later."
+    detail = "Project resources are temporarily unavailable."

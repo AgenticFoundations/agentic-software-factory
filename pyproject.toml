@@ -169,7 +169,7 @@ forbidden_modules = ["asf_control_plane.*.router"]
 ignore_imports = ["asf_control_plane.main -> asf_control_plane.*.router"]
 
 [[tool.importlinter.contracts]]
-name = "Control plane features are layered: router, service, then errors, schemas, entities"
+name = "Control plane features are layered: router and reconciler, service, then errors, schemas, entities"
 type = "layers"
 containers = [
   "asf_control_plane.admin",
@@ -179,7 +179,7 @@ containers = [
   "asf_control_plane.projects",
   "asf_control_plane.sandboxes",
 ]
-layers = ["(router)", "(service)", "(errors) | (schemas) | (entities)"]
+layers = ["(router) | (reconciler)", "(service)", "(errors) | (schemas) | (entities)"]
 
 [[tool.importlinter.contracts]]
 name = "Only the Kubernetes implementation of Resources imports the Kubernetes client"
@@ -195,6 +195,14 @@ source_modules = ["asf_control_plane.*"]
 forbidden_modules = ["asf_control_plane.resources.kubernetes"]
 ignore_imports = ["asf_control_plane.dependencies -> asf_control_plane.resources.kubernetes"]
 # Features use it only indirectly, through the injected dependency.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Requests only record what users want; only the reconciler acts on resources"
+type = "forbidden"
+source_modules = ["asf_control_plane.*.router", "asf_control_plane.*.service"]
+forbidden_modules = ["asf_control_plane.resources"]
+# Routers reach the database session through dependencies, which also wires the reconciler.
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

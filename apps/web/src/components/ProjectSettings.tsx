@@ -127,7 +127,7 @@ export function ProjectSettings(): JSX.Element {
       >
         <ProjectDetails project={project} />
       </SettingsSection>
-      {project.status !== "deleted" && (
+      {project.state !== "deleting" && project.state !== "deleted" && (
         <SettingsSection
           danger
           title="Danger zone"

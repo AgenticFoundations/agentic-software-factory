@@ -1,5 +1,7 @@
 import base64
-from collections.abc import Iterator
+import threading
+import time
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from typing import Any
 from uuid import uuid4
@@ -8,20 +10,29 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from asf_control_plane.db import create_db_engine
-from asf_control_plane.dependencies import get_engine, get_resources
+from asf_control_plane.dependencies import get_engine
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.main import create_app
-from asf_control_plane.projects.errors import SlugTakenError
+from asf_control_plane.projects.reconciler import (
+    FIRST_RETRY_SECONDS,
+    MAX_RECHECKS_PER_PASS,
+    MAX_RETRY_SECONDS,
+    RECHECK_SECONDS,
+    UNEXPECTED_ERROR,
+    Reconciler,
+    lead,
+    retry_delay,
+)
 from asf_control_plane.resources.interface import (
     ProjectRef,
+    Resources,
     ResourcesConflictError,
     ResourcesRejectedError,
     ResourcesUnavailableError,
 )
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session
+from structlog.testing import capture_logs
 
 PROJECTS = "/api/v1/projects"
 DEMO = {"slug": "demo", "name": "Demo"}
@@ -40,19 +51,29 @@ def engine(alembic_config: Config, database_url: str) -> Iterator[Engine]:
 class FakeResources:
     def __init__(self) -> None:
         self.slugs: set[str] = set()
+        self.ensured: list[str] = []
         self.removed: list[str] = []
         self.error: ControlPlaneError | None = None
+        self.crash_on: str | None = None
+        self.removal_finished = True
+        self.during_ensure: Callable[[], object] | None = None
 
     def ensure(self, project: ProjectRef) -> None:
+        if self.during_ensure:
+            self.during_ensure()
+        if project.slug == self.crash_on:
+            raise RuntimeError
         if self.error:
             raise self.error
+        self.ensured.append(project.slug)
         self.slugs.add(project.slug)
 
-    def remove(self, project: ProjectRef) -> None:
+    def remove(self, project: ProjectRef) -> bool:
         self.removed.append(project.slug)
         if self.error:
             raise self.error
         self.slugs.discard(project.slug)
+        return self.removal_finished
 
 
 @pytest.fixture
@@ -60,11 +81,40 @@ def resources() -> FakeResources:
     return FakeResources()
 
 
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
 @pytest.fixture
-def client(engine: Engine, resources: FakeResources) -> TestClient:
+def clock() -> Clock:
+    return Clock()
+
+
+def reconciler_pass(
+    engine: Engine, get_resources: Callable[[], Resources], clock: Clock
+) -> Callable[[], None]:
+    reconciler = Reconciler(engine, get_resources, clock)
+
+    def run() -> None:
+        with engine.connect() as connection:
+            reconciler.run_pass(connection)
+
+    return run
+
+
+@pytest.fixture
+def reconcile(engine: Engine, resources: FakeResources, clock: Clock) -> Callable[[], None]:
+    return reconciler_pass(engine, lambda: resources, clock)
+
+
+@pytest.fixture
+def client(engine: Engine) -> TestClient:
     app = create_app()
     app.dependency_overrides[get_engine] = lambda: engine
-    app.dependency_overrides[get_resources] = lambda: resources
     return TestClient(app, base_url="http://localhost")
 
 
@@ -77,6 +127,21 @@ def create(client: TestClient, **fields: object) -> dict[str, Any]:
     response = client.post(PROJECTS, json={**DEMO, **fields})
     assert response.status_code == 201
     return response.json()
+
+
+def project_of(client: TestClient, project: dict[str, Any]) -> dict[str, Any]:
+    return client.get(f"{PROJECTS}/{project['id']}").json()
+
+
+def run_action(client: TestClient, project: dict[str, Any], action: str) -> tuple[int, Any]:
+    url = f"{PROJECTS}/{project['id']}"
+    if action == "delete":
+        response = client.delete(url)
+    elif action == "update":
+        response = client.patch(url, json={"name": "Renamed"})
+    else:
+        response = client.post(f"{url}/{action}")
+    return response.status_code, response.json()
 
 
 def test_create_returns_the_project_and_its_location(
@@ -92,7 +157,8 @@ def test_create_returns_the_project_and_its_location(
         "slug": "demo",
         "name": "Demo",
         "description": "",
-        "status": "active",
+        "state": "creating",
+        "state_reason": None,
         "max_sandboxes": 2,
         "harness_version": "1.2.3",
         "created_at": None,
@@ -101,49 +167,184 @@ def test_create_returns_the_project_and_its_location(
     assert client.get(response.headers["location"]).json() == project
 
 
-def test_create_ensures_the_resources(client: TestClient, resources: FakeResources) -> None:
-    create(client)
+def test_a_new_project_becomes_active_in_the_background(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    project = create(client)
+    assert resources.slugs == set()
+    reconcile()
     assert resources.slugs == {"demo"}
+    assert project_of(client, project)["state"] == "active"
 
 
 RESOURCE_FAILURES = [
     pytest.param(ResourcesRejectedError(), id="rejected"),
     pytest.param(ResourcesUnavailableError(), id="unavailable"),
+    pytest.param(ResourcesConflictError(), id="name-taken"),
 ]
 
 
 @pytest.mark.parametrize("error", RESOURCE_FAILURES)
-def test_create_leaves_nothing_when_resources_fail(
-    client: TestClient, resources: FakeResources, error: ControlPlaneError
+def test_a_failed_attempt_keeps_the_state_says_why_and_is_retried_later(
+    client: TestClient,
+    resources: FakeResources,
+    reconcile: Callable[[], None],
+    clock: Clock,
+    error: ControlPlaneError,
 ) -> None:
+    project = create(client)
     resources.error = error
-    response = client.post(PROJECTS, json=DEMO)
-    assert (response.status_code, response.json()["detail"]) == (error.status, error.detail)
-    assert client.get(PROJECTS).json()["items"] == []
-    assert resources.removed == ["demo"]
+    reconcile()
+    failed = project_of(client, project)
+    assert (failed["state"], failed["state_reason"]) == ("creating", error.detail)
+    resources.error = None
+    reconcile()
+    assert project_of(client, project)["state"] == "creating"
+    clock.now += FIRST_RETRY_SECONDS
+    reconcile()
+    recovered = project_of(client, project)
+    assert (recovered["state"], recovered["state_reason"]) == ("active", None)
 
 
-def test_create_reports_a_name_held_by_other_resources_as_a_taken_slug(
-    client: TestClient, resources: FakeResources
+def test_a_settled_project_that_cant_be_repaired_stays_settled_with_a_reason(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None], clock: Clock
 ) -> None:
-    resources.error = ResourcesConflictError()
-    response = client.post(PROJECTS, json=DEMO)
-    assert (response.status_code, response.json()["detail"]) == (409, SlugTakenError.detail)
-    assert resources.removed == []
+    project = create(client)
+    reconcile()
+    resources.error = ResourcesUnavailableError()
+    clock.now += RECHECK_SECONDS
+    reconcile()
+    warned = project_of(client, project)
+    assert (warned["state"], warned["state_reason"]) == ("active", resources.error.detail)
+    resources.error = None
+    clock.now += FIRST_RETRY_SECONDS
+    reconcile()
+    assert project_of(client, project)["state_reason"] is None
 
 
-def test_create_removes_the_resources_when_saving_fails(
-    client: TestClient, resources: FakeResources, monkeypatch: pytest.MonkeyPatch
+def test_a_broken_resource_client_shows_on_the_project(
+    client: TestClient, engine: Engine, clock: Clock
 ) -> None:
-    def fail(_session: Session) -> None:
-        raise OperationalError("COMMIT", {}, Exception("connection lost"))
+    def unconfigured() -> Resources:
+        raise RuntimeError
 
-    monkeypatch.setattr(Session, "commit", fail)
-    unraised = TestClient(client.app, base_url="http://localhost", raise_server_exceptions=False)
-    assert unraised.post(PROJECTS, json=DEMO).status_code == 500
-    monkeypatch.undo()
+    project = create(client)
+    reconciler_pass(engine, unconfigured, clock)()
+    failed = project_of(client, project)
+    assert (failed["state"], failed["state_reason"]) == ("creating", UNEXPECTED_ERROR)
+
+
+@pytest.mark.parametrize(
+    ("failures", "seconds"),
+    [
+        pytest.param(1, 30, id="first"),
+        pytest.param(2, 60, id="doubles"),
+        pytest.param(4, 240, id="keeps-doubling"),
+        pytest.param(5, 300, id="capped"),
+        pytest.param(10_000, 300, id="stays-capped"),
+    ],
+)
+def test_retries_back_off_exponentially(failures: int, seconds: int) -> None:
+    assert retry_delay(failures) == seconds
+
+
+def test_a_repeated_failure_is_logged_once(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None], clock: Clock
+) -> None:
+    create(client)
+    resources.error = ResourcesUnavailableError()
+    with capture_logs() as logs:
+        for _ in range(3):
+            reconcile()
+            clock.now += MAX_RETRY_SECONDS
+    assert [log["event"] for log in logs].count("project_sync_failed") == 1
+
+
+def test_an_unexpected_error_does_not_stop_the_reconciler(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    create(client, slug="broken")
+    create(client, slug="fine")
+    resources.crash_on = "broken"
+    reconcile()
+    assert resources.slugs == {"fine"}
+    broken = client.get(PROJECTS).json()["items"][1]
+    assert (broken["state"], broken["state_reason"]) == ("creating", UNEXPECTED_ERROR)
+
+
+def test_the_reconciler_never_changes_when_a_project_was_last_updated(
+    client: TestClient, reconcile: Callable[[], None], clock: Clock
+) -> None:
+    project = create(client)
+    reconcile()
+    clock.now += RECHECK_SECONDS
+    reconcile()
+    assert project_of(client, project)["updated_at"] == project["updated_at"]
+
+
+def test_requests_dont_wait_while_a_project_is_being_synced(
+    client: TestClient, engine: Engine, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    project = create(client)
+
+    def lock_without_waiting() -> None:
+        with engine.begin() as connection:
+            connection.execute(text("SELECT id FROM projects FOR UPDATE NOWAIT"))
+
+    resources.during_ensure = lock_without_waiting
+    reconcile()
+    assert project_of(client, project)["state"] == "active"
+
+
+def test_a_result_for_a_state_changed_meanwhile_is_discarded(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    project = create(client)
+    resources.during_ensure = lambda: run_action(client, project, "delete")
+    reconcile()
+    assert project_of(client, project)["state"] == "deleting"
+    resources.during_ensure = None
+    reconcile()
+    assert project_of(client, project)["state"] == "deleted"
     assert resources.slugs == set()
-    assert client.get(PROJECTS).json()["items"] == []
+
+
+def test_new_work_goes_first_and_rechecks_per_pass_are_bounded(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None], clock: Clock
+) -> None:
+    for i in range(MAX_RECHECKS_PER_PASS + 2):
+        create(client, slug=f"p{i}")
+    reconcile()
+    clock.now += RECHECK_SECONDS
+    create(client, slug="new")
+    resources.ensured.clear()
+    reconcile()
+    assert resources.ensured[0] == "new"
+    assert len(resources.ensured) == 1 + MAX_RECHECKS_PER_PASS
+    resources.ensured.clear()
+    reconcile()
+    assert len(resources.ensured) == 2
+
+
+def test_only_one_reconciler_runs_at_a_time(engine: Engine) -> None:
+    with lead(engine) as leader, lead(engine) as standby:
+        assert (leader is not None, standby) == (True, None)
+    with lead(engine) as next_leader:
+        assert next_leader is not None
+
+
+def test_the_reconciler_thread_syncs_and_stops(
+    client: TestClient, engine: Engine, resources: FakeResources
+) -> None:
+    project = create(client)
+    reconciler = Reconciler(engine, lambda: resources)
+    reconciler.start()
+    deadline = time.monotonic() + 5
+    while project_of(client, project)["state"] != "active" and time.monotonic() < deadline:
+        time.sleep(0.05)
+    reconciler.stop()
+    assert project_of(client, project)["state"] == "active"
+    assert not any(thread.name == "reconciler" for thread in threading.enumerate())
 
 
 def test_create_rejects_a_taken_slug(client: TestClient) -> None:
@@ -182,10 +383,11 @@ def test_list_pages_newest_first(client: TestClient) -> None:
     assert second["next_cursor"] is None
 
 
-def test_list_omits_deleted_projects(client: TestClient, engine: Engine) -> None:
-    create(client, slug="gone")
+def test_list_omits_projects_being_deleted_or_deleted(client: TestClient, engine: Engine) -> None:
+    create(client, slug="deleting")
+    create(client, slug="deleted")
     create(client, slug="kept")
-    run_sql(engine, "UPDATE projects SET status = 'deleted' WHERE slug = 'gone'")
+    run_sql(engine, "UPDATE projects SET state = slug WHERE slug IN ('deleting', 'deleted')")
     assert [p["slug"] for p in client.get(PROJECTS).json()["items"]] == ["kept"]
 
 
@@ -251,19 +453,11 @@ def test_unknown_project_is_404(
     assert response.json()["detail"] == "Project not found."
 
 
-def run_action(client: TestClient, project: dict[str, Any], action: str) -> tuple[int, Any]:
-    url = f"{PROJECTS}/{project['id']}"
-    if action == "delete":
-        response = client.delete(url)
-    elif action == "update":
-        response = client.patch(url, json={"name": "Renamed"})
-    else:
-        response = client.post(f"{url}/{action}")
-    return response.status_code, response.json()
+TRANSITIONS = {"stop": "stopping", "start": "starting", "delete": "deleting"}
 
 
 @pytest.mark.parametrize(
-    ("steps", "status"),
+    ("steps", "settled"),
     [
         pytest.param(["stop"], "stopped", id="stop"),
         pytest.param(["stop", "start"], "active", id="start"),
@@ -271,48 +465,97 @@ def run_action(client: TestClient, project: dict[str, Any], action: str) -> tupl
         pytest.param(["stop", "delete"], "deleted", id="delete-stopped"),
     ],
 )
-def test_lifecycle_changes_the_status(client: TestClient, steps: list[str], status: str) -> None:
+def test_each_action_moves_the_project_then_settles_it(
+    client: TestClient, reconcile: Callable[[], None], steps: list[str], settled: str
+) -> None:
     project = create(client)
-    results = [run_action(client, project, step) for step in steps]
-    assert all(code == 200 for code, _ in results)
-    assert results[-1][1]["status"] == status
-    assert client.get(f"{PROJECTS}/{project['id']}").json()["status"] == status
+    reconcile()
+    for step in steps:
+        code, moved = run_action(client, project, step)
+        assert (code, moved["state"]) == (200, TRANSITIONS[step])
+        reconcile()
+    assert project_of(client, project)["state"] == settled
+
+
+def test_a_project_being_created_can_be_deleted(
+    client: TestClient, reconcile: Callable[[], None]
+) -> None:
+    project = create(client)
+    assert run_action(client, project, "delete")[1]["state"] == "deleting"
+    reconcile()
+    assert project_of(client, project)["state"] == "deleted"
 
 
 @pytest.mark.parametrize(
     ("steps", "detail"),
     [
-        pytest.param(["stop", "stop"], "The project is not active.", id="stop-stopped"),
-        pytest.param(["delete", "stop"], "The project is not active.", id="stop-deleted"),
-        pytest.param(["start"], "The project is not stopped.", id="start-active"),
-        pytest.param(["delete", "start"], "The project is not stopped.", id="start-deleted"),
-        pytest.param(["delete", "delete"], "The project is already deleted.", id="delete-twice"),
-        pytest.param(["delete", "update"], "The project is already deleted.", id="update-deleted"),
+        pytest.param(["stop"], "The project is not active.", id="stop-creating"),
+        pytest.param(["settle", "stop", "stop"], "The project is not active.", id="stop-stopping"),
+        pytest.param(["settle", "start"], "The project is not stopped.", id="start-active"),
+        pytest.param(
+            ["settle", "delete", "start"], "The project is not stopped.", id="start-deleting"
+        ),
+        pytest.param(
+            ["settle", "delete", "delete"], "The project is already deleted.", id="delete-twice"
+        ),
+        pytest.param(
+            ["settle", "delete", "update"], "The project is already deleted.", id="update-deleting"
+        ),
     ],
 )
-def test_invalid_transition_is_409(client: TestClient, steps: list[str], detail: str) -> None:
+def test_actions_are_refused_in_states_that_dont_allow_them(
+    client: TestClient, reconcile: Callable[[], None], steps: list[str], detail: str
+) -> None:
     project = create(client)
     *before, last = steps
     for step in before:
-        assert run_action(client, project, step)[0] == 200
+        if step == "settle":
+            reconcile()
+        else:
+            assert run_action(client, project, step)[0] == 200
     code, body = run_action(client, project, last)
     assert (code, body["detail"]) == (409, detail)
 
 
-def test_delete_removes_the_resources_and_keeps_the_slug_taken(
-    client: TestClient, resources: FakeResources
+def test_delete_settles_only_once_everything_is_gone_and_keeps_the_slug_taken(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
     project = create(client)
-    assert run_action(client, project, "delete")[0] == 200
-    assert resources.slugs == set()
+    reconcile()
+    run_action(client, project, "delete")
+    resources.removal_finished = False
+    reconcile()
+    assert project_of(client, project)["state"] == "deleting"
+    resources.removal_finished = True
+    reconcile()
+    assert project_of(client, project)["state"] == "deleted"
     assert client.post(PROJECTS, json=DEMO).status_code == 409
 
 
-@pytest.mark.parametrize("error", RESOURCE_FAILURES)
-def test_delete_keeps_the_project_when_resources_fail(
-    client: TestClient, resources: FakeResources, error: ControlPlaneError
+def test_a_deleted_project_is_rechecked_and_leftovers_are_removed(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None], clock: Clock
 ) -> None:
     project = create(client)
-    resources.error = error
-    assert run_action(client, project, "delete")[0] == error.status
-    assert client.get(f"{PROJECTS}/{project['id']}").json()["status"] == "active"
+    run_action(client, project, "delete")
+    reconcile()
+    resources.slugs.add("demo")
+    clock.now += RECHECK_SECONDS
+    reconcile()
+    assert resources.removed == ["demo", "demo"]
+    assert resources.slugs == set()
+    assert project_of(client, project)["state"] == "deleted"
+
+
+def test_a_failure_reason_clears_once_removal_is_under_way(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None], clock: Clock
+) -> None:
+    project = create(client)
+    run_action(client, project, "delete")
+    resources.error = ResourcesUnavailableError()
+    reconcile()
+    resources.error = None
+    resources.removal_finished = False
+    clock.now += FIRST_RETRY_SECONDS
+    reconcile()
+    removing = project_of(client, project)
+    assert (removing["state"], removing["state_reason"]) == ("deleting", None)

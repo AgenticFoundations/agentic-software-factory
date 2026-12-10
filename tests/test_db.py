@@ -1,3 +1,4 @@
+import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -6,6 +7,7 @@ from asf_control_plane.dependencies import get_engine, get_session
 from asf_control_plane.main import create_app
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 UNREACHABLE = "postgresql+psycopg://asf:x@127.0.0.1:1/asf"
@@ -30,10 +32,41 @@ def test_migrations_match_the_entities(alembic_config: Config) -> None:
     command.check(alembic_config)
 
 
-def test_migrations_downgrade_and_upgrade_again(alembic_config: Config) -> None:
+def run_sql(database_url: str, *statements: str) -> None:
+    engine = create_db_engine(database_url)
+    with engine.begin() as connection:
+        for statement in statements:
+            connection.execute(text(statement))
+    engine.dispose()
+
+
+def test_migrations_downgrade_and_upgrade_again(alembic_config: Config, database_url: str) -> None:
     command.upgrade(alembic_config, "head")
+    run_sql(database_url, "TRUNCATE projects")
     command.downgrade(alembic_config, "base")
     command.upgrade(alembic_config, "head")
+
+
+def test_downgrade_waits_until_no_project_is_changing_state(
+    alembic_config: Config, database_url: str
+) -> None:
+    command.upgrade(alembic_config, "head")
+    run_sql(
+        database_url,
+        "TRUNCATE projects",
+        "INSERT INTO projects (id, slug, name, description, state, max_sandboxes, harness_version)"
+        " VALUES (gen_random_uuid(), 'demo', 'Demo', '', 'deleting', 1, '0.1.0')",
+    )
+    try:
+        with pytest.raises(DBAPIError, match="still changing state"):
+            command.downgrade(alembic_config, "base")
+    finally:
+        run_sql(database_url, "TRUNCATE projects")
+
+
+def test_migrations_can_be_generated_as_sql(alembic_config: Config) -> None:
+    command.upgrade(alembic_config, "base:head", sql=True)
+    command.downgrade(alembic_config, "head:base", sql=True)
 
 
 def test_ready_when_the_database_answers(database_url: str) -> None:

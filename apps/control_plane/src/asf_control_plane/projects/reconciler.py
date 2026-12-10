@@ -1,0 +1,210 @@
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from uuid import UUID
+
+import structlog
+from sqlalchemy import Connection, Engine, Row, select, text, update
+
+from asf_control_plane.errors import ControlPlaneError
+from asf_control_plane.projects.entities import ProjectRecord
+from asf_control_plane.resources.interface import ProjectRef, Resources
+
+log = structlog.stdlib.get_logger(__name__)
+
+# Seconds the reconciler idles between passes.
+POLL_SECONDS = 10
+# Settled projects, deleted ones included, are checked again this often: resources changed by hand
+# are put back, and any left behind after a delete are removed.
+RECHECK_SECONDS = 300
+# Failed attempts back off exponentially between these: fast recovery from a brief outage, little
+# load while something stays broken. Attempts never stop, so a fix elsewhere heals it unaided.
+FIRST_RETRY_SECONDS = 30
+MAX_RETRY_SECONDS = 300
+# Rechecks of settled projects per pass, after all transitions: however many projects there are,
+# new work waits behind only a few rechecks. The rest stay due for the next pass.
+MAX_RECHECKS_PER_PASS = 10
+STOP_TIMEOUT_SECONDS = 15
+# Names the Postgres advisory lock that elects the one running reconciler; any number works as
+# long as every replica uses the same one.
+LEADER_LOCK_KEY = 4_252_033
+UNEXPECTED_ERROR = "An unexpected error occurred."
+# id, slug, state and state_reason, as read at the start of a pass.
+type ProjectRow = Row[UUID, str, str, str | None]
+# Where each state is heading once its resources are in line.
+TARGET = {
+    "creating": "active",
+    "starting": "active",
+    "active": "active",
+    "stopping": "stopped",
+    "stopped": "stopped",
+    "deleting": "deleted",
+    "deleted": "deleted",
+}
+
+
+@dataclass(frozen=True)
+class Check:
+    """When a project is due again; a project whose state has changed since is due at once."""
+
+    state: str
+    due_at: float
+    failures: int = 0
+
+
+@contextmanager
+def lead(engine: Engine) -> Iterator[Connection | None]:
+    """A connection holding the leader lock, or None while another replica holds it.
+
+    Only one replica reconciles, so no two attempts on a project ever overlap.
+    """
+    with engine.connect() as connection:
+        try:
+            acquired = connection.scalar(
+                text("SELECT pg_try_advisory_lock(:key)"), {"key": LEADER_LOCK_KEY}
+            )
+            connection.commit()
+            yield connection if acquired else None
+        finally:
+            # Closes the database session itself: returned to the pool, it would keep the lock.
+            connection.invalidate()
+
+
+def attempt(
+    project: ProjectRef, state: str, get_resources: Callable[[], Resources]
+) -> tuple[bool, str | None]:
+    """Whether the state's target is reached, and why not when the attempt failed."""
+    try:
+        resources = get_resources()
+        if TARGET[state] == "deleted":
+            return resources.remove(project), None
+        resources.ensure(project)
+    except ControlPlaneError as exc:
+        return False, exc.detail
+    except Exception:
+        log.exception("project_sync_crashed", log_id="1da8fd", project_id=str(project.id))
+        return False, UNEXPECTED_ERROR
+    return True, None
+
+
+def save(connection: Connection, project: ProjectRow, state: str, reason: str | None) -> bool:
+    """False when a user changed the state meanwhile: the result answers an older request."""
+    result = connection.execute(
+        update(ProjectRecord)
+        .where(ProjectRecord.id == project.id, ProjectRecord.state == project.state)
+        .values(state=state, state_reason=reason)
+    )
+    connection.commit()
+    return result.rowcount == 1
+
+
+def retry_delay(failures: int) -> float:
+    return min(FIRST_RETRY_SECONDS * 2 ** (failures - 1), MAX_RETRY_SECONDS)
+
+
+class Reconciler:
+    """Keeps every project's resources in line with its state, in a background thread.
+
+    The schedule lives in memory: after a restart every project is simply checked once.
+    """
+
+    def __init__(
+        self,
+        engine: Engine,
+        get_resources: Callable[[], Resources],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._engine = engine
+        self._get_resources = get_resources
+        self._clock = clock
+        self._checks: dict[UUID, Check] = {}
+        self._failing: str | None = None
+        self._stopping = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="reconciler", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stopping.set()
+        self._thread.join(timeout=STOP_TIMEOUT_SECONDS)
+
+    def run_pass(self, connection: Connection) -> None:
+        """Attempts every due project once.
+
+        Runs on the connection holding the leader lock, so a lost lock fails the pass.
+        """
+        projects = connection.execute(
+            select(
+                ProjectRecord.id,
+                ProjectRecord.slug,
+                ProjectRecord.state,
+                ProjectRecord.state_reason,
+            ).order_by(ProjectRecord.created_at)
+        ).all()
+        # No transaction stays open while attempts run, so requests never wait on the reconciler.
+        connection.commit()
+        self._checks = {p.id: self._checks[p.id] for p in projects if p.id in self._checks}
+        due = [p for p in projects if self._is_due(p)]
+        transitions = [p for p in due if p.state != TARGET[p.state]]
+        rechecks = [p for p in due if p.state == TARGET[p.state]][:MAX_RECHECKS_PER_PASS]
+        for project in transitions + rechecks:
+            if self._stopping.is_set():
+                return
+            self._reconcile(connection, project)
+
+    def _is_due(self, project: ProjectRow) -> bool:
+        check = self._checks.get(project.id)
+        return check is None or check.state != project.state or self._clock() >= check.due_at
+
+    def _reconcile(self, connection: Connection, project: ProjectRow) -> None:
+        ref = ProjectRef(id=project.id, slug=project.slug)
+        done, reason = attempt(ref, project.state, self._get_resources)
+        state = TARGET[project.state] if done else project.state
+        changed = (state, reason) != (project.state, project.state_reason)
+        if changed and not save(connection, project, state, reason):
+            self._checks.pop(project.id, None)
+            return
+        if reason:
+            # Logged when the failure is new or its reason changes, not on every retry.
+            if reason != project.state_reason:
+                log.warning(
+                    "project_sync_failed",
+                    log_id="af90d6",
+                    project_id=str(project.id),
+                    reason=reason,
+                )
+            previous = self._checks.get(project.id)
+            failures = previous.failures + 1 if previous and previous.state == state else 1
+            self._checks[project.id] = Check(state, self._clock() + retry_delay(failures), failures)
+            return
+        if state != project.state or project.state_reason:
+            log.info("project_synced", log_id="f70277", project_id=str(project.id), state=state)
+        if done:
+            self._checks[project.id] = Check(state, self._clock() + RECHECK_SECONDS)
+        else:
+            # Removal is under way: checked again on the next pass.
+            self._checks.pop(project.id, None)
+
+    def _run(self) -> None:
+        while not self._stopping.is_set():
+            try:
+                self._lead()
+            except Exception as exc:
+                # The loop must outlive a database outage; logged once per kind of failure.
+                if type(exc).__name__ != self._failing:
+                    log.exception("reconciler_pass_failed", log_id="361e27")
+                    self._failing = type(exc).__name__
+            self._stopping.wait(POLL_SECONDS)
+
+    def _lead(self) -> None:
+        with lead(self._engine) as connection:
+            if connection is None:
+                return
+            log.info("reconciler_leading", log_id="5b7cea")
+            self._failing = None
+            while not self._stopping.is_set():
+                self.run_pass(connection)
+                self._stopping.wait(POLL_SECONDS)

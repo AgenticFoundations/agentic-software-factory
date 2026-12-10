@@ -20,7 +20,7 @@ import { AgentPanel } from "@/components/AgentPanel";
 import { PageHeading } from "@/components/PageHeading";
 import { PageSurface } from "@/components/PageSurface";
 import { ProjectBreadcrumb } from "@/components/ProjectBreadcrumb";
-import { ProjectStatusChip } from "@/components/ProjectStatusChip";
+import { ProjectStateChip } from "@/components/ProjectStateChip";
 import { ProjectSwitcher } from "@/components/ProjectSwitcher";
 import { RetryAlert } from "@/components/RetryAlert";
 import { useCurrentProject } from "@/components/useCurrentProject";
@@ -118,7 +118,7 @@ export function ProjectLayout(): JSX.Element {
           </ProjectBreadcrumb>
           <PageHeading
             title={project.name}
-            badge={<ProjectStatusChip status={project.status} />}
+            badge={<ProjectStateChip state={project.state} />}
           />
           {project.description !== "" && (
             <Typography

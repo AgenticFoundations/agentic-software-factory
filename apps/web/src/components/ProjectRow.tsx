@@ -7,7 +7,7 @@ import { createLink } from "@tanstack/react-router";
 import type { JSX } from "react";
 
 import type { Project } from "@/api/generated/controlPlane";
-import { ProjectStatusChip } from "@/components/ProjectStatusChip";
+import { ProjectStateChip } from "@/components/ProjectStateChip";
 
 const ProjectLink = createLink(MuiLink);
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -47,7 +47,7 @@ export function ProjectRow({
         </div>
       </TableCell>
       <TableCell>
-        <ProjectStatusChip status={project.status} />
+        <ProjectStateChip state={project.state} />
       </TableCell>
       <TableCell className="hidden sm:table-cell">
         <time dateTime={project.updated_at}>

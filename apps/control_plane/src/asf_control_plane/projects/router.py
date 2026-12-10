@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Request, Response, status
 
-from asf_control_plane.dependencies import ResourcesDep, SessionDep
+from asf_control_plane.dependencies import SessionDep
 from asf_control_plane.pagination import InvalidCursorError
 from asf_control_plane.params import PageParams, ProjectIdPath
 from asf_control_plane.projects import service
@@ -13,10 +13,6 @@ from asf_control_plane.projects.errors import (
     SlugTakenError,
 )
 from asf_control_plane.projects.schemas import Project, ProjectCreate, ProjectList, ProjectUpdate
-from asf_control_plane.resources.interface import (
-    ResourcesRejectedError,
-    ResourcesUnavailableError,
-)
 from asf_control_plane.responses import (
     NOT_IMPLEMENTED_RESPONSES,
     created_response,
@@ -25,11 +21,6 @@ from asf_control_plane.responses import (
 from asf_control_plane.sandboxes.schemas import SandboxList
 
 router = APIRouter(prefix="/projects", tags=["projects"])
-
-RESOURCES_ERROR_RESPONSES = {
-    502: ResourcesRejectedError.detail,
-    503: ResourcesUnavailableError.detail,
-}
 
 
 def to_project(record: ProjectRecord) -> Project:
@@ -41,22 +32,21 @@ def to_project(record: ProjectRecord) -> Project:
     status_code=status.HTTP_201_CREATED,
     summary="Create a project",
     description=(
-        "Creates the project with status `active` and provisions its resources before "
-        "responding. If provisioning fails, the project is not created."
+        "Creates the project in state `creating` and responds at once; it becomes `active` once "
+        "its resources are set up in the background."
     ),
     responses={
         201: created_response("The new project."),
-        **error_responses({409: SlugTakenError.detail, **RESOURCES_ERROR_RESPONSES}),
+        **error_responses({409: SlugTakenError.detail}),
     },
 )
 def create_project(
     body: ProjectCreate,
     session: SessionDep,
-    resources: ResourcesDep,
     request: Request,
     response: Response,
 ) -> Project:
-    record = service.create_project(session, body, resources)
+    record = service.create_project(session, body)
     response.headers["Location"] = request.app.url_path_for("get_project", project_id=record.id)
     return to_project(record)
 
@@ -64,7 +54,7 @@ def create_project(
 @router.get(
     "",
     summary="List projects",
-    description="Active and stopped projects, newest first; deleted ones are omitted.",
+    description="Every project except those being deleted or deleted, newest first.",
     responses={
         200: {"description": "A page of projects."},
         **error_responses({400: InvalidCursorError.detail}),
@@ -78,7 +68,7 @@ def list_projects(page: PageParams, session: SessionDep) -> ProjectList:
 @router.get(
     "/{project_id}",
     summary="Get a project",
-    description="The project and its current status.",
+    description="The project and its current state.",
     responses={
         200: {"description": "The project."},
         **error_responses({404: ProjectNotFoundError.detail}),
@@ -104,9 +94,12 @@ def update_project(project_id: ProjectIdPath, body: ProjectUpdate, session: Sess
 @router.post(
     "/{project_id}/stop",
     summary="Stop development",
-    description="Marks the project `stopped`; its settings and stored data are kept.",
+    description=(
+        "Only an `active` project can be stopped. It moves to `stopping` and becomes `stopped` "
+        "in the background; its settings and stored data are kept."
+    ),
     responses={
-        200: {"description": "The project, now `stopped`."},
+        200: {"description": "The project, now `stopping`."},
         **error_responses({404: ProjectNotFoundError.detail, 409: ProjectNotActiveError.detail}),
     },
 )
@@ -117,9 +110,12 @@ def stop_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
 @router.post(
     "/{project_id}/start",
     summary="Resume development",
-    description="Marks a `stopped` project `active` again.",
+    description=(
+        "Only a `stopped` project can be started. It moves to `starting` and becomes `active` "
+        "in the background."
+    ),
     responses={
-        200: {"description": "The project, now `active`."},
+        200: {"description": "The project, now `starting`."},
         **error_responses({404: ProjectNotFoundError.detail, 409: ProjectNotStoppedError.detail}),
     },
 )
@@ -131,25 +127,17 @@ def start_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
     "/{project_id}",
     summary="Delete a project",
     description=(
-        "Soft delete: removes everything the project ran and stored; removal may still be "
-        "finishing when the response arrives. Its settings are kept (status `deleted`) and the "
-        "slug stays taken. Safe to retry."
+        "Soft delete, allowed in any state but `deleting` and `deleted`: the project moves to "
+        "`deleting` and becomes `deleted` once everything it ran and stored is gone. Its "
+        "settings are kept and the slug stays taken."
     ),
     responses={
-        200: {"description": "The project, now `deleted`."},
-        **error_responses(
-            {
-                404: ProjectNotFoundError.detail,
-                409: ProjectDeletedError.detail,
-                **RESOURCES_ERROR_RESPONSES,
-            }
-        ),
+        200: {"description": "The project, now `deleting`."},
+        **error_responses({404: ProjectNotFoundError.detail, 409: ProjectDeletedError.detail}),
     },
 )
-def delete_project(
-    project_id: ProjectIdPath, session: SessionDep, resources: ResourcesDep
-) -> Project:
-    return to_project(service.delete_project(session, project_id, resources))
+def delete_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
+    return to_project(service.delete_project(session, project_id))
 
 
 @router.post(
