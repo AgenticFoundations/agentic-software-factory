@@ -118,19 +118,18 @@ Editing a project's settings is accepted in any state but `deleting` and `delete
 ```mermaid
 stateDiagram-v2
     direction LR
-    state "due" as due
-    state "claimed" as claimed
-    [*] --> due : a request changed the state, a retry or recheck is due, or sync now
-    due --> claimed : taken by one reconciler (others skip it)
-    claimed --> settled : resources in line (the in-progress state moves on)
-    claimed --> retrying : attempt failed, state_reason set
-    claimed --> due : state changed meanwhile, result dropped
-    claimed --> waiting : deletion still finishing
-    retrying --> due : backoff passed (30 s, doubling, at most 15 min)
-    waiting --> due : shortly after
-    settled --> due : periodic recheck (not for deleted)
+    [*] --> due : the state changed, or a retry or recheck is due
+    due --> attempted : on the next pass (every 10 s)
+    attempted --> settled : resources in line (the in-progress state moves on)
+    attempted --> retrying : attempt failed, state_reason set
+    attempted --> due : state changed meanwhile, result dropped
+    attempted --> due : deletion still finishing
+    retrying --> due : backoff passed (30 s, doubling, at most 5 min)
+    settled --> due : recheck every 5 min (not for deleted)
 ```
 
-- **Failures never end in a terminal state.** The project keeps its state, `state_reason` says what is wrong, and attempts continue with backoff, so a fix elsewhere heals it unaided. A settled project whose recheck fails stays settled, with the reason as a warning.
-- **Claim, then work:** the reconciler holds a project's row lock only to claim it, so requests are never kept waiting by an attempt in progress.
+- **One reconciler at a time.** Every replica runs the loop, but only the one holding a Postgres advisory lock reconciles; the others wait to take over. Attempts on a project therefore never overlap, even while a rollout runs two replicas.
+- **The schedule lives in the reconciler's memory, not the database.** The project row holds only what users see (`state`, `state_reason`). After a restart every project is simply checked once.
+- **Failures never end in a terminal state.** The project keeps its state, `state_reason` says what is wrong, and attempts continue with backoff, so a fix elsewhere heals it within minutes. A settled project whose recheck fails stays settled, with the reason as a warning.
+- **Requests never wait:** no transaction stays open during an attempt. Its result is saved only if the state is still the one it started in.
 - **Rechecks** of settled projects put back resources changed by hand.

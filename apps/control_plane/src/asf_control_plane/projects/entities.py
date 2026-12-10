@@ -28,12 +28,6 @@ class ProjectRecord(Base):
     state_reason: Mapped[str | None] = mapped_column(Text)
     max_sandboxes: Mapped[int]
     harness_version: Mapped[str] = mapped_column(String(40))
-    # Consecutive failures; reset by success and by every state change a user asks for.
-    sync_attempts: Mapped[int] = mapped_column(default=0, server_default="0")
-    # NULL once a deleted project's resources are gone: it is not checked again.
-    next_sync_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), index=True
-    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # Changed only by the user's requests, never by the reconciler.
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

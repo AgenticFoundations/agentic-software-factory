@@ -51,7 +51,7 @@ flowchart LR
 | **LLM gateway** | OpenAI-compatible model endpoint (external). | |
 | **GitHub** | Where project source code lives. | Source code |
 
-**Provisioning follows the database.** API requests only record what users want (a project's `state`). A reconciler loop in the control plane brings each project's resources in line through the `Resources` interface, retries failures with exponential backoff (never giving up, so a fix elsewhere heals them), and rechecks synced projects so resources changed by hand are put back. A project's `state` shows the progress, and `state_reason` what is wrong if an attempt failed.
+**Provisioning follows the database.** API requests only record what users want (a project's `state`). A reconciler loop in the control plane brings each project's resources in line through the `Resources` interface, retries failures with exponential backoff (never giving up, so a fix elsewhere heals them), and rechecks settled projects so resources changed by hand are put back. A project's `state` shows the progress, and `state_reason` what is wrong if an attempt failed.
 
 ## Boundaries
 
@@ -108,9 +108,9 @@ flowchart LR
 ```
 
 - **Two repositories:** this one builds the image; the deploy repo holds everything that runs in the cluster (cluster config, Argo CD, manifests). The image and its environment variables are the only contract between them.
-- **Every sync** applies Postgres, runs the migration, then rolls out the control plane. A failed migration stops the sync and the running version keeps serving. Rollback is a revert of the tag commit.
+- **Every sync** applies Postgres, runs the migration, then rolls out the control plane. A failed migration stops the sync and the running version keeps serving. Rollback is a revert of the tag commit; when that release's migration changed the schema in a way the older version can't read, run the migration's downgrade first.
 - **Front door:** Traefik routes requests by host name. Each app declares its host in an Ingress, and the control plane relies on the gateway to refuse unknown hosts (outside the cluster it checks them itself).
-- **Control plane permissions:** its service account may only create, read and delete namespaces and create what a project namespace holds. An admission policy confines it to namespaces named `asf-<slug>` and labelled `app.kubernetes.io/managed-by=asf` with Pod Security `restricted`, so it can never reach `kube-system`, `asf-system` or other apps. It has no exec, logs or secrets rights.
+- **Control plane permissions:** its service account may only create, read, update and delete namespaces and apply what a project namespace holds. An admission policy confines it to namespaces named `asf-<slug>`, labelled `app.kubernetes.io/managed-by=asf` with Pod Security `restricted`, and owned by a project (`asf.dev/project-id`, which it can never change), so it can never reach `kube-system`, `asf-system` or other apps. Inside them it may only manage a network policy that denies all traffic. It has no exec, logs or secrets rights.
 - **Postgres** runs under the CloudNativePG operator. Migrations run as the account that owns the tables; the control plane's account may only read and write data.
 - **Secrets** live in GitHub Secrets and reach the cluster encrypted (Sealed Secrets); Kubernetes stores them encrypted at rest.
 

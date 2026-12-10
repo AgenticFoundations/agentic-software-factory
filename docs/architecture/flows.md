@@ -15,10 +15,10 @@ sequenceDiagram
     User->>CP: POST /projects {slug, name, max_sandboxes}
     CP->>DB: insert project (creating)
     CP-->>User: 201 project (creating) + Location
-    R->>DB: claim the due project (others skip it)
+    R->>DB: read projects due for an attempt
     R->>K8s: ensure namespace asf-<slug> (security labels, deny-all network)
     R->>K8s: start runtime pod (planned)
-    R->>DB: state = active, or a state_reason and a retry
+    R->>DB: state = active, or a state_reason (retried later)
 ```
 
 ## Add an agent to a project

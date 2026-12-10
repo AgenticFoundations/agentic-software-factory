@@ -127,6 +127,18 @@ def test_ensure_restores_the_namespace_labels(
     assert labels["pod-security.kubernetes.io/enforce"] == "restricted"
 
 
+def test_ensure_writes_only_to_the_namespace_it_checked(
+    resources: KubernetesResources, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = new_project()
+    resources.ensure(project)
+    labels = {"asf.dev/project-id": str(project.id)}
+    replaced = client.V1Namespace(metadata=client.V1ObjectMeta(labels=labels, uid=str(uuid4())))
+    monkeypatch.setattr(client.CoreV1Api, "read_namespace", lambda *_args, **_kwargs: replaced)
+    with pytest.raises(ResourcesRejectedError):
+        resources.ensure(project)
+
+
 def test_ensure_refuses_a_name_another_project_owns(resources: KubernetesResources) -> None:
     project = new_project()
     resources.ensure(project)

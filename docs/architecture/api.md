@@ -19,7 +19,6 @@ The live, detailed reference is the control plane's OpenAPI docs at `/docs` (Swa
 | `POST` | `/projects/{project_id}/stop` | Stop development: remove sandboxes, halt agents; the runtime stays up |
 | `POST` | `/projects/{project_id}/start` | Resume development |
 | `DELETE` | `/projects/{project_id}` | Delete (soft): resources removed in the background, config kept, restorable |
-| `POST` | `/projects/{project_id}/sync` | Sync the project's resources now instead of at the next automatic attempt (202) |
 | `POST` | `/projects/{project_id}/restore` | Restore a deleted project from its config and its GitHub repository |
 | `GET` | `/projects/{project_id}/sandboxes` | The project's sandboxes as they are now, with the agents in each |
 

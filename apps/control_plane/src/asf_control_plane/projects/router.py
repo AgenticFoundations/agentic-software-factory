@@ -141,25 +141,6 @@ def delete_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
 
 
 @router.post(
-    "/{project_id}/sync",
-    status_code=status.HTTP_202_ACCEPTED,
-    summary="Sync a project now",
-    description=(
-        "Asks for the project's resources to be brought in line with its state now instead of "
-        "at the next automatic attempt, for example after fixing what made the last one fail. "
-        "The response shows the project before that attempt; its `state` and `state_reason` "
-        "show the outcome once it has run."
-    ),
-    responses={
-        202: {"description": "The project; an attempt is due now."},
-        **error_responses({404: ProjectNotFoundError.detail}),
-    },
-)
-def sync_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
-    return to_project(service.sync_project(session, project_id))
-
-
-@router.post(
     "/{project_id}/restore",
     summary="Restore a deleted project",
     description=(

@@ -1,10 +1,12 @@
 import threading
-from collections.abc import Callable
-from datetime import timedelta
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from uuid import UUID
 
 import structlog
-from sqlalchemy import Engine, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Connection, Engine, Row, select, text, update
 
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.projects.entities import ProjectRecord
@@ -12,19 +14,21 @@ from asf_control_plane.resources.interface import ProjectRef, Resources
 
 log = structlog.stdlib.get_logger(__name__)
 
-# Seconds to wait when nothing is due: the longest a change waits before work on it starts.
+# Seconds between passes: the longest a change waits before work on it starts.
 POLL_SECONDS = 10
-# Longer than the slowest attempt; after it, a project claimed by a reconciler that died is due.
-CLAIM = timedelta(minutes=2)
+# Settled projects are checked again this often, so resources changed by hand are put back.
+RECHECK_SECONDS = 300
 # Failed attempts back off exponentially between these: fast recovery from a brief outage, little
 # load while something stays broken. Attempts never stop, so a fix elsewhere heals it unaided.
-FIRST_RETRY_DELAY = timedelta(seconds=30)
-MAX_RETRY_DELAY = timedelta(minutes=15)
-# Settled projects are checked again this often, so resources changed by hand are put back.
-RECHECK_INTERVAL = timedelta(minutes=5)
-REMOVAL_CHECK_INTERVAL = timedelta(seconds=POLL_SECONDS)
+FIRST_RETRY_SECONDS = 30
+MAX_RETRY_SECONDS = 300
 STOP_TIMEOUT_SECONDS = 15
+# Names the Postgres advisory lock that elects the one running reconciler; any number works as
+# long as every replica uses the same one.
+LEADER_LOCK_KEY = 4_252_033
 UNEXPECTED_ERROR = "An unexpected error occurred."
+# id, slug, state and state_reason, as read at the start of a pass.
+type ProjectRow = Row[UUID, str, str, str | None]
 # Where each state is heading once its resources are in line.
 TARGET = {
     "creating": "active",
@@ -33,40 +37,34 @@ TARGET = {
     "stopping": "stopped",
     "stopped": "stopped",
     "deleting": "deleted",
-    "deleted": "deleted",
 }
 
 
-def sync_next(session: Session, get_resources: Callable[[], Resources]) -> bool:
-    """Brings the next due project's resources in line with its state; False when none is due."""
-    project = session.scalars(
-        select(ProjectRecord)
-        .where(ProjectRecord.next_sync_at <= func.now())
-        .order_by(ProjectRecord.next_sync_at)
-        .limit(1)
-        # Reconcilers running side by side never take the same project.
-        .with_for_update(skip_locked=True)
-    ).first()
-    if project is None:
-        return False
-    ref, started_in = ProjectRef(id=project.id, slug=project.slug), project.state
-    # Claimed and committed before the slow work, so requests for this project never wait on the
-    # row lock while the attempt talks to the resources.
-    project.next_sync_at = func.now() + CLAIM
-    session.commit()
-    done, reason = attempt(ref, started_in, get_resources)
-    project = session.get(ProjectRecord, ref.id, with_for_update=True, populate_existing=True)
-    if project is not None and project.state == started_in:
-        if reason is not None:
-            record_failure(project, reason)
-        elif done:
-            record_success(project)
-        else:
-            project.next_sync_at = func.now() + REMOVAL_CHECK_INTERVAL
-    # Otherwise a user changed the state meanwhile and this result answers an older request; the
-    # change made the project due again.
-    session.commit()
-    return True
+@dataclass(frozen=True)
+class Check:
+    """When a project is due again; a project whose state has changed since is due at once."""
+
+    state: str
+    due_at: float
+    failures: int = 0
+
+
+@contextmanager
+def lead(engine: Engine) -> Iterator[Connection | None]:
+    """A connection holding the leader lock, or None while another replica holds it.
+
+    Only one replica reconciles, so no two attempts on a project ever overlap.
+    """
+    with engine.connect() as connection:
+        try:
+            acquired = connection.scalar(
+                text("SELECT pg_try_advisory_lock(:key)"), {"key": LEADER_LOCK_KEY}
+            )
+            connection.commit()
+            yield connection if acquired else None
+        finally:
+            # Closes the database session itself: returned to the pool, it would keep the lock.
+            connection.invalidate()
 
 
 def attempt(
@@ -86,40 +84,38 @@ def attempt(
     return True, None
 
 
-def record_success(project: ProjectRecord) -> None:
-    target = TARGET[project.state]
-    # Logged when something changes, not on every recheck.
-    if project.state != target or project.state_reason is not None:
-        log.info("project_synced", log_id="f70277", project_id=str(project.id), state=target)
-    project.state = target
-    project.state_reason = None
-    project.sync_attempts = 0
-    # A deleted project's resources stay gone, so it needs no more checks.
-    project.next_sync_at = None if target == "deleted" else func.now() + RECHECK_INTERVAL
+def save(connection: Connection, project: ProjectRow, state: str, reason: str | None) -> bool:
+    """False when a user changed the state meanwhile: the result answers an older request."""
+    result = connection.execute(
+        update(ProjectRecord)
+        .where(ProjectRecord.id == project.id, ProjectRecord.state == project.state)
+        .values(state=state, state_reason=reason)
+    )
+    connection.commit()
+    return result.rowcount == 1
 
 
-def retry_delay(attempts: int) -> timedelta:
-    # Capped at 2**10, well past the longest delay, because timedelta overflows on huge factors.
-    return min(FIRST_RETRY_DELAY * 2 ** min(attempts - 1, 10), MAX_RETRY_DELAY)
-
-
-def record_failure(project: ProjectRecord, reason: str) -> None:
-    # Logged when the failure is new or its reason changes, not on every retry.
-    if project.state_reason != reason:
-        log.warning(
-            "project_sync_failed", log_id="af90d6", project_id=str(project.id), reason=reason
-        )
-    project.state_reason = reason
-    project.sync_attempts += 1
-    project.next_sync_at = func.now() + retry_delay(project.sync_attempts)
+def retry_delay(failures: int) -> float:
+    return min(FIRST_RETRY_SECONDS * 2 ** (failures - 1), MAX_RETRY_SECONDS)
 
 
 class Reconciler:
-    """Keeps every project's resources in line with its state, in a background thread."""
+    """Keeps every project's resources in line with its state, in a background thread.
 
-    def __init__(self, engine: Engine, get_resources: Callable[[], Resources]) -> None:
+    The schedule lives in memory: after a restart every project is simply checked once.
+    """
+
+    def __init__(
+        self,
+        engine: Engine,
+        get_resources: Callable[[], Resources],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._engine = engine
         self._get_resources = get_resources
+        self._clock = clock
+        self._checks: dict[UUID, Check] = {}
+        self._failing: str | None = None
         self._stopping = threading.Event()
         self._thread = threading.Thread(target=self._run, name="reconciler", daemon=True)
 
@@ -128,24 +124,73 @@ class Reconciler:
 
     def stop(self) -> None:
         self._stopping.set()
-        # An attempt still talking to the resources is abandoned; its claim runs out on its own.
         self._thread.join(timeout=STOP_TIMEOUT_SECONDS)
 
+    def run_pass(self, connection: Connection) -> None:
+        """Attempts every due project once.
+
+        Runs on the connection holding the leader lock, so a lost lock fails the pass.
+        """
+        projects = connection.execute(
+            select(
+                ProjectRecord.id,
+                ProjectRecord.slug,
+                ProjectRecord.state,
+                ProjectRecord.state_reason,
+            )
+            .where(ProjectRecord.state != "deleted")
+            .order_by(ProjectRecord.created_at)
+        ).all()
+        # No transaction stays open while attempts run, so requests never wait on the reconciler.
+        connection.commit()
+        self._checks = {p.id: self._checks[p.id] for p in projects if p.id in self._checks}
+        for project in projects:
+            check = self._checks.get(project.id)
+            if check is None or check.state != project.state or self._clock() >= check.due_at:
+                self._reconcile(connection, project)
+
+    def _reconcile(self, connection: Connection, project: ProjectRow) -> None:
+        ref = ProjectRef(id=project.id, slug=project.slug)
+        done, reason = attempt(ref, project.state, self._get_resources)
+        state = project.state if reason else TARGET[project.state]
+        # Not done without a reason: removal is under way and is checked on the next pass.
+        if not (done or reason) or not save(connection, project, state, reason):
+            self._checks.pop(project.id, None)
+            return
+        if reason:
+            # Logged when the failure is new or its reason changes, not on every retry.
+            if reason != project.state_reason:
+                log.warning(
+                    "project_sync_failed",
+                    log_id="af90d6",
+                    project_id=str(project.id),
+                    reason=reason,
+                )
+            previous = self._checks.get(project.id)
+            failures = previous.failures + 1 if previous and previous.state == state else 1
+            self._checks[project.id] = Check(state, self._clock() + retry_delay(failures), failures)
+            return
+        if state != project.state or project.state_reason:
+            log.info("project_synced", log_id="f70277", project_id=str(project.id), state=state)
+        self._checks[project.id] = Check(state, self._clock() + RECHECK_SECONDS)
+
     def _run(self) -> None:
-        failing: str | None = None
         while not self._stopping.is_set():
             try:
-                with Session(self._engine) as session:
-                    busy = sync_next(session, self._get_resources)
+                self._lead()
             except Exception as exc:
                 # The loop must outlive a database outage; logged once per kind of failure.
-                if type(exc).__name__ != failing:
+                if type(exc).__name__ != self._failing:
                     log.exception("reconciler_pass_failed", log_id="361e27")
-                    failing = type(exc).__name__
-                busy = False
-            else:
-                if failing is not None:
-                    log.info("reconciler_recovered", log_id="93f069")
-                    failing = None
-            if not busy:
+                    self._failing = type(exc).__name__
+            self._stopping.wait(POLL_SECONDS)
+
+    def _lead(self) -> None:
+        with lead(self._engine) as connection:
+            if connection is None:
+                return
+            log.info("reconciler_leading", log_id="5b7cea")
+            self._failing = None
+            while not self._stopping.is_set():
+                self.run_pass(connection)
                 self._stopping.wait(POLL_SECONDS)

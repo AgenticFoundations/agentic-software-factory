@@ -86,15 +86,17 @@ class KubernetesResources:
         self._core = client.CoreV1Api(api_client)
         self._networking = client.NetworkingV1Api(api_client)
 
-    def _create_object(self, manifest: dict[str, Any], namespace: str) -> None:
+    def _create_object(self, manifest: dict[str, Any], namespace: str) -> str:
+        """The new object's uid."""
         try:
-            utils.create_from_dict(
+            (created,) = utils.create_from_dict(
                 self._api_client, manifest, namespace=namespace, _request_timeout=REQUEST_TIMEOUT
             )
         except utils.FailToCreateError as exc:
             # One object per call, so the library's wrapper holds exactly one API error; unwrapped,
             # it is handled like any other call's.
             raise exc.api_exceptions[0] from exc
+        return created.metadata.uid
 
     def _apply(self, patch: Callable[..., object], *names: str, manifest: dict[str, Any]) -> None:
         # Server-side apply creates the object or puts back whatever was changed since; forcing
@@ -123,7 +125,7 @@ class KubernetesResources:
         namespace_manifest, *namespaced_manifests = render_manifests(project)
         with translate_errors():
             try:
-                self._create_object(namespace_manifest, name)
+                uid = self._create_object(namespace_manifest, name)
             except ApiException as exc:
                 if exc.status != 409:
                     raise
@@ -133,8 +135,11 @@ class KubernetesResources:
                     raise ResourcesConflictError from exc
                 if metadata.deletion_timestamp is not None:
                     raise ResourcesUnavailableError from exc
-            # Only after the ownership check: applying would otherwise take over a namespace
-            # another project owns. It puts back labels changed by hand, Pod Security included.
+                uid = metadata.uid
+            # Only after the ownership check, and only to the namespace checked (a uid that no
+            # longer matches is refused): applying would otherwise take over a namespace another
+            # project owns. It puts back labels changed by hand, Pod Security included.
+            namespace_manifest["metadata"]["uid"] = uid
             self._apply(self._core.patch_namespace, name, manifest=namespace_manifest)
             for manifest in namespaced_manifests:
                 patch = {"NetworkPolicy": self._networking.patch_namespaced_network_policy}

@@ -1,4 +1,4 @@
-"""add project states and background sync.
+"""add project lifecycle states.
 
 Revision ID: f3b6f0606051
 Revises: b23b3e1ae788
@@ -24,27 +24,9 @@ def upgrade() -> None:
     op.alter_column("projects", "status", new_column_name="state")
     op.create_check_constraint(op.f("ck_projects_state"), "projects", f"state IN {STATES}")
     op.add_column("projects", sa.Column("state_reason", sa.Text(), nullable=True))
-    op.add_column(
-        "projects",
-        sa.Column("sync_attempts", sa.Integer(), server_default="0", nullable=False),
-    )
-    # Due now, so the reconciler checks every existing project once.
-    op.add_column(
-        "projects",
-        sa.Column(
-            "next_sync_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=True,
-        ),
-    )
-    op.create_index(op.f("ix_projects_next_sync_at"), "projects", ["next_sync_at"])
 
 
 def downgrade() -> None:
-    op.drop_index(op.f("ix_projects_next_sync_at"), table_name="projects")
-    op.drop_column("projects", "next_sync_at")
-    op.drop_column("projects", "sync_attempts")
     op.drop_column("projects", "state_reason")
     op.drop_constraint(op.f("ck_projects_state"), "projects", type_="check")
     # Each -ing state becomes the state it was heading to.

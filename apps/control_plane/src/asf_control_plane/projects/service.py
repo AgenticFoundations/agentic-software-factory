@@ -92,8 +92,6 @@ def update_project(session: Session, project_id: UUID, changes: ProjectUpdate) -
 def move_to(session: Session, project: ProjectRecord, state: ProjectState) -> ProjectRecord:
     project.state = state
     project.state_reason = None
-    project.sync_attempts = 0
-    project.next_sync_at = func.now()
     project.updated_at = func.now()
     session.commit()
     session.refresh(project)
@@ -120,12 +118,3 @@ def delete_project(session: Session, project_id: UUID) -> ProjectRecord:
     if project.state in GONE:
         raise ProjectDeletedError
     return move_to(session, project, "deleting")
-
-
-def sync_project(session: Session, project_id: UUID) -> ProjectRecord:
-    project = get_project_for_update(session, project_id)
-    project.next_sync_at = func.now()
-    session.commit()
-    session.refresh(project)
-    log.info("project_sync_requested", log_id="a006e0", project_id=str(project.id))
-    return project
