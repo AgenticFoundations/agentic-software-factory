@@ -7,6 +7,7 @@ dependencies = [
   "asf-control-plane",
   "asf-model-client",
   "asf-sandbox-runtime",
+  "asf-project-runtime",
 ]
 
 [dependency-groups]
@@ -36,12 +37,14 @@ members = [
   "apps/control_plane",
   "packages/model_client",
   "apps/sandbox_runtime",
+  "apps/project_runtime",
 ]
 
 [tool.uv.sources]
 asf-control-plane = { workspace = true }
 asf-model-client = { workspace = true }
 asf-sandbox-runtime = { workspace = true }
+asf-project-runtime = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -124,6 +127,7 @@ root_packages = [
   "asf_control_plane",
   "asf_model_client",
   "asf_sandbox_runtime",
+  "asf_project_runtime",
 ]
 include_external_packages = true
 
@@ -204,7 +208,7 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "Apps never import each other"
 type = "independence"
-modules = ["asf_control_plane", "asf_sandbox_runtime"]
+modules = ["asf_control_plane", "asf_project_runtime", "asf_sandbox_runtime"]
 
 [[tool.importlinter.contracts]]
 name = "Sandbox runtime has no access to models"

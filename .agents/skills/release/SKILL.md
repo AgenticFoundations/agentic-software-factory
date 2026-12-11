@@ -82,6 +82,25 @@ git tag -a <component>/vX.Y.Z main -m "<component> vX.Y.Z"
 git push origin <component>/vX.Y.Z
 ```
 
+For a harness release, pushing the tag makes CI publish `ghcr.io/agenticfoundations/asf-runtime:X.Y.Z`. Before step B:
+1. Its `release-runtime` job must succeed (the whole run passing is not enough: the job is skipped for other tags):
+   ```bash
+   until run=$(gh run list --workflow ci --branch harness/vX.Y.Z --limit 1 --json databaseId --jq '.[0].databaseId // empty') && [[ -n $run ]]; do sleep 5; done
+   gh run watch "$run" --exit-status
+   gh run view "$run" --json jobs --jq '.jobs[] | select(.name == "release-runtime") | .conclusion'   # must print: success
+   ```
+   If it fails, stop and report. Rerunning it is safe: a version already published from this commit is not pushed again.
+2. First release only: the package starts private. Ask the user to set it to Public (GitHub → organisation → Packages → `asf-runtime` → Package settings → Change visibility); clusters pull it without a credential.
+3. The exact image must be pullable anonymously:
+   ```bash
+   token=$(curl -sf "https://ghcr.io/token?scope=repository:agenticfoundations/asf-runtime:pull" | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])') \
+     && curl -sf -o /dev/null -I -H "Authorization: Bearer $token" \
+       -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+       https://ghcr.io/v2/agenticfoundations/asf-runtime/manifests/X.Y.Z \
+     && echo "pullable" || echo "not pullable"
+   ```
+   If it prints `not pullable`, stop: projects on this version could not start their runtime.
+
 ### B. GitHub release (ask first)
 ```bash
 gh release create <component>/vX.Y.Z --title "<component> vX.Y.Z" --notes-file <notes file> --verify-tag
@@ -97,5 +116,4 @@ gh release view <component>/vX.Y.Z --json name,tagName,isDraft,isPrerelease,publ
 Links to the GitHub release and the Jira release, the tag's commit, and the tickets included.
 
 ## Later
-- When runtime containers exist (ASF-19), harness releases also build and tag the runtime image (`asf-runtime:X.Y.Z`).
 - When the compatibility test exists (ASF-11), a control-plane release requires it to pass first.

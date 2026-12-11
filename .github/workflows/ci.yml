@@ -2,16 +2,19 @@ name: ci
 on:
   push:
     branches: [main]
+    # A harness release publishes its runtime image.
+    tags: ["harness/v*"]
   pull_request:
 
-# Read-only by default; only the deploy job may publish an image.
+# Read-only by default; jobs that publish images grant themselves package writes.
 permissions:
   contents: read
 
-# A newer push to the same branch or PR cancels the older run.
+# A newer push to the same branch or PR cancels the older run. A release tag's running job is never
+# cancelled mid-publish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   check:
@@ -82,3 +85,86 @@ jobs:
           git commit -am "chore: deploy control-plane ${GITHUB_SHA::7}"
           # Another commit (e.g. sealed secrets) may have landed meanwhile.
           git push || { git pull --rebase && git push; }
+
+  # After a harness release tag: publish its runtime image under the release's version, once. A published
+  # version is never pushed again, so its image never changes, reruns included.
+  release-runtime:
+    needs: check
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/harness/v')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # main's history, for the check below
+      # Guards against releasing a commit that was never merged; who may push release tags is decided
+      # by the repository's tag rules.
+      - name: Check the tagged commit is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "$GITHUB_REF_NAME points at a commit that is not on main."; exit 1; }
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta
+        with:
+          images: ghcr.io/agenticfoundations/asf-runtime
+          # The release version, plus the commit, which proves on a rerun what the version was built from.
+          tags: |
+            type=match,pattern=harness/v(\d+\.\d+\.\d+)$,group=1
+            type=sha,format=long
+      - name: Check the tag is a release version
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a release tag: $GITHUB_REF_NAME"; exit 1; }
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Check whether the version is already published
+        id: published
+        env:
+          IMAGE: ghcr.io/agenticfoundations/asf-runtime
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          # The digest of a published tag, or nothing when the tag doesn't exist; any other registry
+          # answer stops the job rather than guessing.
+          digest() {
+            local out
+            if out=$(docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>&1); then
+              echo "$out"
+            elif ! grep -qiE 'not found|MANIFEST_UNKNOWN|NAME_UNKNOWN' <<<"$out"; then
+              echo "The registry could not tell whether $1 exists: $out" >&2
+              return 1
+            fi
+          }
+          published=$(digest "$IMAGE:$VERSION")
+          from_this_commit=$(digest "$IMAGE:sha-$GITHUB_SHA")
+          if [[ -z $published ]]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          elif [[ $published == "$from_this_commit" ]]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "asf-runtime:$VERSION is already published from this commit; not pushing it again."
+          else
+            echo "asf-runtime:$VERSION is already published from a different commit." >&2
+            exit 1
+          fi
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: push
+        if: steps.published.outputs.exists == 'false'
+        with:
+          context: .
+          file: infrastructure/docker/runtime.Dockerfile
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          push: true
+      - name: Record the published digest
+        if: steps.published.outputs.exists == 'false'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: printf 'Published `%s`:\n\n```\n%s\n```\n' "$DIGEST" "$TAGS" >> "$GITHUB_STEP_SUMMARY"

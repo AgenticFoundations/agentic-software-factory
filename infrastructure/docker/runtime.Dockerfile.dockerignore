@@ -1,0 +1,10 @@
+# Allowlist: anything not listed here (.env, .venv, node_modules, caches) never reaches the build.
+*
+!pyproject.toml
+!uv.lock
+!apps/control_plane/pyproject.toml
+!apps/project_runtime/pyproject.toml
+!apps/project_runtime/src
+!apps/sandbox_runtime/pyproject.toml
+!packages/model_client/pyproject.toml
+**/__pycache__

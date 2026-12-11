@@ -13,6 +13,7 @@ WORKDIR /app
 # uv resolves the whole workspace from the lock, so every member's pyproject.toml must be present.
 COPY pyproject.toml uv.lock ./
 COPY apps/control_plane/pyproject.toml apps/control_plane/
+COPY apps/project_runtime/pyproject.toml apps/project_runtime/
 COPY apps/sandbox_runtime/pyproject.toml apps/sandbox_runtime/
 COPY packages/model_client/pyproject.toml packages/model_client/
 RUN uv sync --frozen --no-dev --no-install-workspace --package asf-control-plane
