@@ -6,7 +6,11 @@ from asf_control_plane.dependencies import RoleModelFactory, get_role_model_fact
 from asf_control_plane.llm import service
 from asf_control_plane.llm.errors import GatewayRejectedError, ModelTemporarilyUnavailableError
 from asf_control_plane.llm.schemas import PingRequest, PingResponse
-from asf_control_plane.responses import error_response
+from asf_control_plane.responses import (
+    VALIDATION_ERROR_RESPONSE,
+    error_response,
+    error_responses,
+)
 
 router = APIRouter(tags=["llm"])
 
@@ -20,16 +24,21 @@ router = APIRouter(tags=["llm"])
     ),
     responses={
         200: {"description": "The model answered."},
-        502: error_response(
-            502,
-            "Gateway rejected the request (bad key, unknown alias, prompt too long), or the "
-            "model gave no usable answer (e.g. `max_tokens` used up).",
-            GatewayRejectedError.detail,
-        ),
-        503: error_response(
-            503,
-            "Model unreachable, overloaded or rate-limited; retry later.",
-            ModelTemporarilyUnavailableError.detail,
+        **error_responses(
+            {
+                422: VALIDATION_ERROR_RESPONSE,
+                502: error_response(
+                    502,
+                    "Gateway rejected the request (bad key, unknown alias, prompt too long), or "
+                    "the model gave no usable answer (e.g. `max_tokens` used up).",
+                    GatewayRejectedError.detail,
+                ),
+                503: error_response(
+                    503,
+                    "Model unreachable, overloaded or rate-limited; retry later.",
+                    ModelTemporarilyUnavailableError.detail,
+                ),
+            }
         ),
     },
 )

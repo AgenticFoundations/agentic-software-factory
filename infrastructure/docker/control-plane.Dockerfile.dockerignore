@@ -7,6 +7,8 @@
 !apps/control_plane/alembic.ini
 !apps/control_plane/src
 !apps/control_plane/migrations
+!packages/contracts/pyproject.toml
+!packages/contracts/src
 !packages/model_client/pyproject.toml
 !packages/model_client/src
 !apps/project_runtime/pyproject.toml

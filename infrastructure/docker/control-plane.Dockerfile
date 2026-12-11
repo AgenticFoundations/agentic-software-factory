@@ -15,9 +15,11 @@ COPY pyproject.toml uv.lock ./
 COPY apps/control_plane/pyproject.toml apps/control_plane/
 COPY apps/project_runtime/pyproject.toml apps/project_runtime/
 COPY apps/sandbox_runtime/pyproject.toml apps/sandbox_runtime/
+COPY packages/contracts/pyproject.toml packages/contracts/
 COPY packages/model_client/pyproject.toml packages/model_client/
 RUN uv sync --frozen --no-dev --no-install-workspace --package asf-control-plane
 COPY apps/control_plane/src apps/control_plane/src
+COPY packages/contracts/src packages/contracts/src
 COPY packages/model_client/src packages/model_client/src
 RUN uv sync --frozen --no-dev --no-editable --package asf-control-plane
 

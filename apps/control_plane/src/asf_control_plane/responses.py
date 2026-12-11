@@ -2,6 +2,8 @@ from typing import Any
 
 from fastapi_problem_details import Problem
 
+from asf_control_plane.errors import ControlPlaneError
+
 PROBLEM_SCHEMA = Problem.model_json_schema()
 NOT_IMPLEMENTED_DETAIL = "Not implemented yet."
 
@@ -23,9 +25,27 @@ def error_response(
     }
 
 
-def error_responses(described: dict[int, str]) -> dict[int | str, dict[str, Any]]:
+def error_responses(
+    described: dict[int, str | dict[str, Any]],
+) -> dict[int | str, dict[str, Any]]:
     return {
-        status: error_response(status, description) for status, description in described.items()
+        status: error_response(status, value) if isinstance(value, str) else value
+        for status, value in sorted(described.items())
+    }
+
+
+def error_cases(description: str, *errors: type[ControlPlaneError]) -> dict[str, Any]:
+    examples = {
+        error.detail: {
+            "value": Problem.from_status(error.status, detail=error.detail).model_dump(
+                exclude_none=True
+            )
+        }
+        for error in errors
+    }
+    return {
+        "description": description,
+        "content": {"application/problem+json": {"schema": PROBLEM_SCHEMA, "examples": examples}},
     }
 
 

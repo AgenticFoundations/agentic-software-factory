@@ -26,7 +26,6 @@ from asf_control_plane.projects.reconciler import Reconciler
 from asf_control_plane.projects.router import router as projects_router
 from asf_control_plane.responses import (
     NOT_IMPLEMENTED_DETAIL,
-    VALIDATION_ERROR_RESPONSE,
     error_response,
 )
 from asf_control_plane.runtime.router import router as runtime_router
@@ -132,7 +131,7 @@ def create_app() -> FastAPI:
     app.router.responses["default"] = error_response(500, "Any other error.", "Internal error.")
     app.include_router(health_router)
 
-    api_v1 = APIRouter(prefix="/api/v1", responses={422: VALIDATION_ERROR_RESPONSE})
+    api_v1 = APIRouter(prefix="/api/v1")
     api_v1.include_router(llm_router)
     api_v1.include_router(projects_router)
     api_v1.include_router(runtime_router)

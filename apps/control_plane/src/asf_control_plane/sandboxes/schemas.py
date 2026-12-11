@@ -5,7 +5,6 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from asf_control_plane.common import (
-    EXAMPLE_AGENT_ID,
     EXAMPLE_PROJECT_ID,
     EXAMPLE_SANDBOX_NAME,
     EXAMPLE_TIME,
@@ -24,7 +23,6 @@ class Sandbox(BaseModel):
             "project_id": EXAMPLE_PROJECT_ID,
             "name": EXAMPLE_SANDBOX_NAME,
             "phase": "ready",
-            "agent_ids": [EXAMPLE_AGENT_ID],
             "created_at": EXAMPLE_TIME,
         }
     )
@@ -35,7 +33,6 @@ class Sandbox(BaseModel):
         description="`starting`: not ready yet. `ready`: accepts commands. `stopped`: no longer "
         "running. `failed`: stopped by an error. `unknown`: its state can't be read."
     )
-    agent_ids: list[UUID] = Field(description="Agents using this sandbox.")
     created_at: datetime = Field(description="When the sandbox was created (UTC).")
 
 

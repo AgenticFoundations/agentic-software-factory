@@ -42,7 +42,7 @@ def run_sql(database_url: str, *statements: str) -> None:
 
 def test_migrations_downgrade_and_upgrade_again(alembic_config: Config, database_url: str) -> None:
     command.upgrade(alembic_config, "head")
-    run_sql(database_url, "TRUNCATE projects")
+    run_sql(database_url, "TRUNCATE projects CASCADE")
     command.downgrade(alembic_config, "base")
     command.upgrade(alembic_config, "head")
 
@@ -53,7 +53,7 @@ def test_downgrade_waits_until_no_project_is_changing_state(
     command.upgrade(alembic_config, "head")
     run_sql(
         database_url,
-        "TRUNCATE projects",
+        "TRUNCATE projects CASCADE",
         "INSERT INTO projects (id, slug, name, description, state, max_sandboxes, harness_version)"
         " VALUES (gen_random_uuid(), 'demo', 'Demo', '', 'deleting', 1, '0.1.0')",
     )
@@ -61,7 +61,7 @@ def test_downgrade_waits_until_no_project_is_changing_state(
         with pytest.raises(DBAPIError, match="still changing state"):
             command.downgrade(alembic_config, "base")
     finally:
-        run_sql(database_url, "TRUNCATE projects")
+        run_sql(database_url, "TRUNCATE projects CASCADE")
 
 
 def test_migrations_can_be_generated_as_sql(alembic_config: Config) -> None:

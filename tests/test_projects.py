@@ -7,9 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from asf_control_plane.dependencies import get_engine
 from asf_control_plane.errors import ControlPlaneError
-from asf_control_plane.main import create_app
 from asf_control_plane.projects.reconciler import (
     FIRST_RETRY_SECONDS,
     MAX_RECHECKS_PER_PASS,
@@ -41,6 +39,7 @@ class FakeResources:
         self.slugs: set[str] = set()
         self.ensured: list[str] = []
         self.versions: dict[str, str] = {}
+        self.agents: dict[str, list[str]] = {}
         self.removed: list[str] = []
         self.error: ControlPlaneError | None = None
         self.crash_on: str | None = None
@@ -58,6 +57,7 @@ class FakeResources:
         self.ensured.append(project.slug)
         self.slugs.add(project.slug)
         self.versions[project.slug] = project.harness_version
+        self.agents[project.slug] = [a.name for a in project.agents]
         return self.running
 
     def remove(self, project: ProjectRef) -> bool:
@@ -101,13 +101,6 @@ def reconciler_pass(
 @pytest.fixture
 def reconcile(engine: Engine, resources: FakeResources, clock: Clock) -> Callable[[], None]:
     return reconciler_pass(engine, lambda: resources, clock)
-
-
-@pytest.fixture
-def client(engine: Engine) -> TestClient:
-    app = create_app()
-    app.dependency_overrides[get_engine] = lambda: engine
-    return TestClient(app, base_url="http://localhost")
 
 
 def run_sql(engine: Engine, sql: str) -> None:
@@ -600,3 +593,58 @@ def test_a_failure_reason_clears_once_removal_is_under_way(
     reconcile()
     removing = project_of(client, project)
     assert (removing["state"], removing["state_reason"]) == ("deleting", None)
+
+
+def test_agent_changes_reach_the_runtime_on_the_next_pass_not_the_next_recheck(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    project = create(client)
+    reconcile()
+    agents = f"{PROJECTS}/{project['id']}/agents"
+    added = client.post(agents, json={"agent_key": "greeting", "name": "b"}).json()
+    client.post(agents, json={"agent_key": "greeting", "name": "a"})
+    reconcile()
+    assert resources.agents == {"demo": ["a", "b"]}
+    client.delete(f"{agents}/{added['id']}")
+    reconcile()
+    assert resources.agents == {"demo": ["a"]}
+    ensured = len(resources.ensured)
+    reconcile()
+    assert len(resources.ensured) == ensured
+
+
+def test_an_agent_without_a_definition_is_skipped_without_blocking_other_projects(
+    client: TestClient, engine: Engine, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    broken = create(client)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO project_agents (id, project_id, agent_key, name) "
+                "VALUES (gen_random_uuid(), :project_id, 'retired', 'old')"
+            ),
+            {"project_id": broken["id"]},
+        )
+    other = create(client, slug="other")
+    with capture_logs() as logs:
+        reconcile()
+    assert project_of(client, other)["state"] == "active"
+    assert project_of(client, broken)["state"] == "active"
+    assert resources.agents["demo"] == []
+    assert "agent_definition_missing" in [line["event"] for line in logs]
+
+
+def test_a_failing_project_with_agents_still_backs_off(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    project = create(client)
+    reconcile()
+    client.post(f"{PROJECTS}/{project['id']}/agents", json={"agent_key": "greeting"})
+    resources.error = ResourcesUnavailableError()
+    reconcile()
+    reconcile()
+    assert project_of(client, project)["state_reason"] == ResourcesUnavailableError.detail
+    resources.error = None
+    ensured = len(resources.ensured)
+    reconcile()
+    assert len(resources.ensured) == ensured

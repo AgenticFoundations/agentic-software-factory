@@ -83,15 +83,18 @@ export const UpdateProjectBody = zod.object({
 
 
 /**
- * Adds an instance of an agent definition. It gets its own sandbox while the project has fewer than `max_sandboxes`; otherwise it shares one, assigned round-robin.
+ * Adds an instance of an agent definition to the project, in any state but `deleting` and `deleted`; while the project's runtime is running, it reflects the change within about a minute.
  * @summary Add an agent to a project
  */
+export const addProjectAgentBodyAgentKeyRegExp = new RegExp('^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$');
 export const addProjectAgentBodyNameOneMin = 1;
 export const addProjectAgentBodyNameOneMax = 60;
 
 
+export const addProjectAgentBodyNameOneRegExp = new RegExp('^[^\\x00-\\x1f\\x7f-\\x9f\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$');
+
 
 export const AddProjectAgentBody = zod.object({
-  "agent_key": zod.string().describe('Key of the agent definition to instantiate.'),
-  "name": zod.union([zod.string().min(addProjectAgentBodyNameOneMin).max(addProjectAgentBodyNameOneMax),zod.null()]).optional().describe('Unique within the project; defaults to `<agent_key>-<n>`.')
+  "agent_key": zod.string().regex(addProjectAgentBodyAgentKeyRegExp).describe('Key of the agent definition to instantiate. Lowercase letters, digits and dashes, 1-40 characters, starting and ending alphanumeric.'),
+  "name": zod.union([zod.string().min(addProjectAgentBodyNameOneMin).max(addProjectAgentBodyNameOneMax).regex(addProjectAgentBodyNameOneRegExp),zod.null()]).optional().describe('Unique within the project; defaults to `<agent_key>-<n>`. No control or invisible formatting characters.')
 }).describe('An agent to add to a project.')

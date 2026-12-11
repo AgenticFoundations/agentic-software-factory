@@ -99,14 +99,14 @@ def test_loggers_are_named_log() -> None:
 
 
 def test_every_line_of_a_request_carries_its_request_id(capsys: pytest.CaptureFixture[str]) -> None:
-    response = TestClient(create_app(), base_url=LOCAL).get("/api/v1/agents")
+    response = TestClient(create_app(), base_url=LOCAL).get("/api/v1/admin/projects")
     logged = app_lines(capsys.readouterr().err)
     assert [line["event"] for line in logged] == ["endpoint_not_implemented", "request_completed"]
     assert {line["request_id"] for line in logged} == {response.headers["x-request-id"]}
     access = logged[-1]
     assert access["status"] == 501
     assert access["method"] == "GET"
-    assert access["path"] == "/api/v1/agents"
+    assert access["path"] == "/api/v1/admin/projects"
     assert access["service"] == "control-plane"
     assert isinstance(access["duration_ms"], float)
     assert LOG_ID.fullmatch(access["log_id"])

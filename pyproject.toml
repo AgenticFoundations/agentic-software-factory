@@ -5,6 +5,7 @@ description = "Agentic Software Factory"
 requires-python = ">=3.12"
 dependencies = [
   "asf-control-plane",
+  "asf-contracts",
   "asf-model-client",
   "asf-sandbox-runtime",
   "asf-project-runtime",
@@ -35,6 +36,7 @@ package = false
 [tool.uv.workspace]
 members = [
   "apps/control_plane",
+  "packages/contracts",
   "packages/model_client",
   "apps/sandbox_runtime",
   "apps/project_runtime",
@@ -42,6 +44,7 @@ members = [
 
 [tool.uv.sources]
 asf-control-plane = { workspace = true }
+asf-contracts = { workspace = true }
 asf-model-client = { workspace = true }
 asf-sandbox-runtime = { workspace = true }
 asf-project-runtime = { workspace = true }
@@ -124,6 +127,7 @@ min-similarity-lines = 6
 
 [tool.importlinter]
 root_packages = [
+  "asf_contracts",
   "asf_control_plane",
   "asf_model_client",
   "asf_sandbox_runtime",
@@ -134,7 +138,7 @@ include_external_packages = true
 [[tool.importlinter.contracts]]
 name = "Shared packages never import apps"
 type = "forbidden"
-source_modules = ["asf_model_client"]
+source_modules = ["asf_contracts", "asf_model_client"]
 forbidden_modules = ["asf_control_plane", "asf_sandbox_runtime", "asf_project_runtime"]
 
 [[tool.importlinter.contracts]]

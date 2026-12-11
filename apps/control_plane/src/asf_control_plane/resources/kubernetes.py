@@ -9,6 +9,7 @@ from typing import Any, cast
 
 import structlog
 import yaml
+from asf_contracts.agents import dump_agents
 from kubernetes import client, utils
 from kubernetes import config as kube_config
 from kubernetes.client.exceptions import ApiException
@@ -38,6 +39,8 @@ APPLY_PATCH = "application/apply-patch+yaml"
 # Tagged with the project's harness version.
 RUNTIME_IMAGE = "ghcr.io/agenticfoundations/asf-runtime"
 RUNTIME_PORT = 8000
+# The runtime reads it at the path its Deployment sets.
+AGENTS_FILE = "agents.yaml"
 
 MANIFEST_TEMPLATE = list(
     yaml.safe_load_all((Path(__file__).parent / "kubernetes.yaml").read_text())
@@ -96,6 +99,8 @@ def render_manifests(project: ProjectRef, gateway: RuntimeGatewaySettings) -> li
             # The Secret is read only when the runtime starts; a new hash restarts it on a change.
             digest = hashlib.sha256(repr(sorted(gateway_data.items())).encode()).hexdigest()[:16]
             template["metadata"].setdefault("annotations", {})[GATEWAY_HASH_ANNOTATION] = digest
+        if manifest["kind"] == "ConfigMap":
+            manifest["data"] = {AGENTS_FILE: dump_agents(project.agents)}
         if manifest["kind"] == "Secret":
             # `data`, not `stringData`: `stringData` is write-only, so server-side apply can't
             # track or restore the keys it sets.
@@ -220,6 +225,7 @@ class KubernetesResources:
                 "NetworkPolicy": self._networking.patch_namespaced_network_policy,
                 "ServiceAccount": self._core.patch_namespaced_service_account,
                 "Secret": self._core.patch_namespaced_secret,
+                "ConfigMap": self._core.patch_namespaced_config_map,
                 "Service": self._core.patch_namespaced_service,
                 "Deployment": self._apps.patch_namespaced_deployment,
             }

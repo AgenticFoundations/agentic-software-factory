@@ -32,8 +32,7 @@ classDiagram
         uuid id
         str name
         str agent_key
-        str sandbox_name
-        AgentStatus status
+        datetime created_at
     }
 
     class Runtime {
@@ -45,7 +44,6 @@ classDiagram
         uuid project_id
         str name
         SandboxPhase phase
-        list~uuid~ agent_ids
         datetime created_at
     }
 
@@ -53,14 +51,13 @@ classDiagram
     Project "1" *-- "0..max_sandboxes" Sandbox : sandbox pool
     Project "1" *-- "*" ProjectAgent : agents
     AgentDefinition "1" <-- "*" ProjectAgent : instance of
-    ProjectAgent "*" --> "0..1" Sandbox : works in
 ```
 
 | Entity | Stored in | Description |
 |---|---|---|
 | **Project** | Control plane (Postgres) | A unit of work with its own namespace. `slug` names the namespace (`asf-<slug>`). |
-| **AgentDefinition** | Code | A kind of agent: system prompt, tools and capabilities (such as `chat`). |
-| **ProjectAgent** | Control plane (Postgres) | An agent added to a project. Projects and agent definitions are many-to-many; each pairing is an instance with its own name and sandbox. |
+| **AgentDefinition** | YAML files (control plane) | A kind of agent: system prompt, tools and capabilities (such as `chat`). One file per definition; the file name is its key. Published to the runtime with each agent of that kind. |
+| **ProjectAgent** | Control plane (Postgres) | An agent added to a project. Projects and agent definitions are many-to-many; each pairing is an instance with its own name, at most 20 per project. The control plane publishes a project's agents to its runtime. Deleted projects keep their agents, read-only. |
 | **Runtime** | Kubernetes | The project's runtime pod, running the project's pinned harness version. |
 | **Sandbox** | Kubernetes | A sandbox pod in the project's pool. |
 
@@ -68,16 +65,13 @@ Conversations and agent memory belong to the project and live in the runtime's s
 
 ## Sandbox pool
 
-Sandboxes are created on demand; `max_sandboxes` is a ceiling, not a size. A project always has `min(agents, max_sandboxes)` sandboxes.
+Planned. The control plane owns the pool: while a project is active, its reconciler keeps exactly `max_sandboxes` sandboxes running. Which agent uses which sandbox is the runtime's choice and never reaches the control plane.
 
 | Event | Sandboxes |
 |---|---|
-| Add an agent | New sandbox if the pool is below the limit; otherwise the agent shares one, assigned round-robin |
-| Remove an agent | Its sandbox is deleted if no agent is left in it |
-| Stop | All deleted; agents keep no sandbox |
-| Start | Recreated for the project's agents, up to the limit |
-| Lower `max_sandboxes` | Extra sandboxes deleted; their agents move to the remaining ones |
-| Raise `max_sandboxes` | Nothing until agents are added |
+| Start, or the project becomes active | `max_sandboxes` sandboxes created |
+| Change `max_sandboxes` | Sandboxes added or removed to match |
+| Stop | All deleted |
 
 ## Project lifecycle
 
@@ -104,21 +98,21 @@ stateDiagram-v2
 | State | Kind | Accepted actions | Runtime | Sandboxes | Data |
 |---|---|---|---|---|---|
 | **creating** | in progress → active | delete | being set up | none | kept |
-| **active** | settled | stop, delete | running | on demand, agents working | kept |
+| **active** | settled | stop, delete | running | `max_sandboxes` running, agents working | kept |
 | **stopping** | in progress → stopped | delete | running | being removed, agents halting | kept |
 | **stopped** | settled | start, delete | running (history stays readable) | none | kept |
 | **starting** | in progress → active | delete | running | being recreated | kept |
 | **deleting** | in progress → deleted | none | being removed | being removed | being removed |
 | **deleted** | settled | none (restore, later) | removed | removed | settings kept in the control plane; code in GitHub, once the git sync job exists; conversations removed |
 
-Editing a project's settings is accepted in any state but `deleting` and `deleted`, and doesn't change its state.
+Editing a project's settings, and adding or removing its agents, is accepted in any state but `deleting` and `deleted`, and doesn't change its state.
 
 ### How the reconciler moves a project
 
 ```mermaid
 stateDiagram-v2
     direction LR
-    [*] --> due : the state changed, or a retry or recheck is due
+    [*] --> due : the state or its agents changed, or a retry or recheck is due
     due --> attempted : on the next pass (transitions first, then a few rechecks)
     attempted --> settled : resources in line (the in-progress state moves on)
     attempted --> retrying : attempt failed, state_reason set

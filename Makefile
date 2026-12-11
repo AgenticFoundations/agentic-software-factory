@@ -1,4 +1,4 @@
-MEMBERS = apps/control_plane apps/project_runtime apps/sandbox_runtime packages/model_client
+MEMBERS = apps/control_plane apps/project_runtime apps/sandbox_runtime packages/contracts packages/model_client
 SKYLOS_RULES = SKY-U001,SKY-U002,SKY-U003,SKY-U004,SKY-Q302,SKY-Q306
 # Approved vulnerabilities: add `--ignore-vuln <ID>` here, each with a TODO linking its ticket.
 AUDIT_IGNORE =
