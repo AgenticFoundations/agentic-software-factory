@@ -1,3 +1,4 @@
+import base64
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -12,12 +13,23 @@ from asf_control_plane.resources.interface import (
     ResourcesRejectedError,
     ResourcesUnavailableError,
 )
-from asf_control_plane.resources.kubernetes import KubernetesResources, runtime_running
+from asf_control_plane.resources.kubernetes import (
+    KubernetesResources,
+    RuntimeGatewaySettings,
+    runtime_running,
+)
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
 from testcontainers.community.k3s import K3SContainer
 
 K3S_IMAGE = "rancher/k3s:v1.36.4-k3s1"
+GATEWAY = RuntimeGatewaySettings.model_validate(
+    {
+        "base_url": "http://gateway.test:4080/v1",
+        "cidr": "192.0.2.10/32",
+        "ASF_LLM_API_KEY": uuid4().hex,
+    }
+)
 
 
 @pytest.fixture(scope="module")
@@ -28,7 +40,7 @@ def api_client() -> Iterator[client.ApiClient]:
 
 @pytest.fixture
 def resources(api_client: client.ApiClient) -> KubernetesResources:
-    return KubernetesResources(api_client)
+    return KubernetesResources(api_client, GATEWAY)
 
 
 def new_project() -> ProjectRef:
@@ -205,7 +217,7 @@ def test_an_unreachable_cluster_is_reported(action: str) -> None:
     configuration = client.Configuration()
     configuration.host = "http://127.0.0.1:9"
     configuration.retries = False
-    unreachable = KubernetesResources(client.ApiClient(configuration))
+    unreachable = KubernetesResources(client.ApiClient(configuration), GATEWAY)
     with pytest.raises(ResourcesUnavailableError):
         getattr(unreachable, action)(new_project())
 
@@ -217,8 +229,12 @@ def read_runtime(api_client: client.ApiClient, kind: str, namespace: str) -> dic
         "deployment": lambda: apps.read_namespaced_deployment("runtime", namespace),
         "service": lambda: core.read_namespaced_service("runtime", namespace),
         "serviceaccount": lambda: core.read_namespaced_service_account("runtime", namespace),
+        "secret": lambda: core.read_namespaced_secret("llm-gateway", namespace),
         "policy": lambda: networking.read_namespaced_network_policy(
             "runtime-from-control-plane", namespace
+        ),
+        "egress": lambda: networking.read_namespaced_network_policy(
+            "runtime-to-gateway", namespace
         ),
     }
     return as_dict(api_client, readers[kind]())
@@ -257,8 +273,39 @@ def test_ensure_starts_the_runtime_at_the_project_version(
         time.sleep(1)
 
 
+def gateway_settings(api_client: client.ApiClient, namespace: str) -> dict[str, str]:
+    data = read_runtime(api_client, "secret", namespace)["data"]
+    return {key: base64.b64decode(value).decode() for key, value in data.items()}
+
+
+def test_ensure_gives_the_runtime_the_gateway_address_and_key(
+    resources: KubernetesResources, api_client: client.ApiClient
+) -> None:
+    project = new_project()
+    name = f"asf-{project.slug}"
+    resources.ensure(project)
+    expected = {
+        "ASF_LLM_BASE_URL": "http://gateway.test:4080/v1",
+        "ASF_LLM_API_KEY": GATEWAY.api_key.get_secret_value(),
+    }
+    assert gateway_settings(api_client, name) == expected
+    container = read_runtime(api_client, "deployment", name)["spec"]["template"]["spec"][
+        "containers"
+    ][0]
+    assert container["envFrom"] == [{"secretRef": {"name": "llm-gateway"}}]
+    egress = read_runtime(api_client, "egress", name)["spec"]["egress"]
+    assert egress[1] == {
+        "to": [{"ipBlock": {"cidr": "192.0.2.10/32"}}],
+        "ports": [{"port": 4080, "protocol": "TCP"}],
+    }
+    changed = {"data": {"ASF_LLM_API_KEY": base64.b64encode(b"changed").decode()}}
+    client.CoreV1Api(api_client).patch_namespaced_secret("llm-gateway", name, changed)
+    resources.ensure(project)
+    assert gateway_settings(api_client, name) == expected
+
+
 def test_the_runtime_is_reached_at_its_service_in_the_project_namespace() -> None:
-    resources = KubernetesResources(client.ApiClient())
+    resources = KubernetesResources(client.ApiClient(), GATEWAY)
     assert resources.url("demo") == "http://runtime.asf-demo.svc:8000"
 
 

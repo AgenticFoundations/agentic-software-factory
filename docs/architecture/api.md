@@ -46,11 +46,6 @@ Admins see every provisioned resource, never project content.
 |---|---|---|
 | any | `/projects/{project_id}/runtime/{path}` | Forwarded to the runtime's `/public/{path}`: only public routes are reachable. Responses stream back unbuffered (server-sent events included). Only content headers go each way, never credentials or cookies |
 
-### Model proxy (runtimes only)
-| Method | Path | Does |
-|---|---|---|
-| any | `/model/{path}` | OpenAI-compatible model access for runtimes; the control plane adds the gateway key. Each runtime authenticates as its project. |
-
 ### Other
 | Method | Path | Does |
 |---|---|---|
@@ -65,6 +60,7 @@ Paths as the runtime serves them; through the proxy, drop `/public` (`/api/v1/pr
 | Method | Path | Does |
 |---|---|---|
 | `GET` | `/public/healthz` | Health check: the runtime is serving requests |
+| `POST` | `/public/ask-model` | Send one prompt to the project's default model, straight to the LLM gateway |
 | `POST` | `/public/agents/{agent_id}/chat` | Send a message; the reply streams back as server-sent events, with the agent's tool steps |
 | `GET` | `/public/agents/{agent_id}/sessions/{session_id}` | A chat session's history |
 

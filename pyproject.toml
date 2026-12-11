@@ -135,7 +135,7 @@ include_external_packages = true
 name = "Shared packages never import apps"
 type = "forbidden"
 source_modules = ["asf_model_client"]
-forbidden_modules = ["asf_control_plane", "asf_sandbox_runtime"]
+forbidden_modules = ["asf_control_plane", "asf_sandbox_runtime", "asf_project_runtime"]
 
 [[tool.importlinter.contracts]]
 name = "Control plane shared code never imports features"

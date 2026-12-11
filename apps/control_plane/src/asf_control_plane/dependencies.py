@@ -15,7 +15,11 @@ from sqlalchemy.orm import Session
 
 from asf_control_plane.db import DatabaseSettings, create_db_engine
 from asf_control_plane.resources.interface import Resources
-from asf_control_plane.resources.kubernetes import KubernetesResources, create_api_client
+from asf_control_plane.resources.kubernetes import (
+    KubernetesResources,
+    RuntimeGatewaySettings,
+    create_api_client,
+)
 from asf_control_plane.runtime_access import RuntimeAccess, SharedRuntime
 
 RoleModelFactory = Callable[[str], Model]
@@ -73,9 +77,15 @@ class RuntimeSettings(BaseSettings):
 
 
 @lru_cache
+def get_runtime_gateway() -> RuntimeGatewaySettings:
+    load_asf_env(".env")
+    return RuntimeGatewaySettings.model_validate({})
+
+
+@lru_cache
 def get_kubernetes() -> KubernetesResources:
     load_asf_env(".env")
-    return KubernetesResources(create_api_client())
+    return KubernetesResources(create_api_client(), get_runtime_gateway())
 
 
 def get_resources() -> Resources:

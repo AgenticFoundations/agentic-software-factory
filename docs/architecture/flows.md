@@ -55,10 +55,8 @@ sequenceDiagram
     CP->>RT: forward to /public/agents/{agent_id}/chat
     RT->>RT: load session, append user message
     loop until the agent answers
-        RT->>CP: model call (model proxy)
-        CP->>LLM: forward with gateway key
-        LLM-->>CP: next step
-        CP-->>RT: next step
+        RT->>LLM: model call with the project's gateway key
+        LLM-->>RT: next step
         RT->>SB: exec tool (read, write, run)
         SB-->>RT: result
         RT-->>User: stream tool step (via CP)

@@ -1,3 +1,4 @@
+import base64
 import copy
 import os
 from collections.abc import Callable, Iterator
@@ -10,6 +11,8 @@ import yaml
 from kubernetes import client, utils
 from kubernetes import config as kube_config
 from kubernetes.client.exceptions import ApiException
+from pydantic import Field, HttpUrl, IPvAnyNetwork, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from urllib3.exceptions import HTTPError
 
 from asf_control_plane.resources.interface import (
@@ -39,6 +42,18 @@ MANIFEST_TEMPLATE = list(
 )
 
 
+class RuntimeGatewaySettings(BaseSettings):
+    """The LLM gateway as project runtimes reach it, which can differ from the control plane's."""
+
+    model_config = SettingsConfigDict(env_prefix="ASF_RUNTIME_LLM_")
+
+    base_url: HttpUrl
+    # Network policies match addresses, not host names, so the gateway's are stated.
+    cidr: IPvAnyNetwork
+    # The control plane's own key: every runtime shares it until projects get keys of their own.
+    api_key: SecretStr = Field(validation_alias="ASF_LLM_API_KEY")
+
+
 def create_api_client() -> client.ApiClient:
     # A kubeconfig context outside the cluster; unset inside it, where the pod's service account
     # is used.
@@ -57,7 +72,11 @@ def namespace_name(slug: str) -> str:
     return f"asf-{slug}"
 
 
-def render_manifests(project: ProjectRef) -> list[dict[str, Any]]:
+def encode(value: str) -> str:
+    return base64.b64encode(value.encode()).decode()
+
+
+def render_manifests(project: ProjectRef, gateway: RuntimeGatewaySettings) -> list[dict[str, Any]]:
     manifests = copy.deepcopy(MANIFEST_TEMPLATE)
     labels = {MANAGED_BY_LABEL: "asf", PROJECT_ID_LABEL: str(project.id)}
     for manifest in manifests:
@@ -65,6 +84,16 @@ def render_manifests(project: ProjectRef) -> list[dict[str, Any]]:
         if manifest["kind"] == "Deployment":
             image = f"{RUNTIME_IMAGE}:{project.harness_version}"
             manifest["spec"]["template"]["spec"]["containers"][0]["image"] = image
+        if manifest["kind"] == "Secret":
+            # `data`, not `stringData`: server-side apply can then restore a changed value.
+            manifest["data"] = {
+                "ASF_LLM_BASE_URL": encode(str(gateway.base_url)),
+                "ASF_LLM_API_KEY": encode(gateway.api_key.get_secret_value()),
+            }
+        if manifest["metadata"].get("name") == "runtime-to-gateway":
+            to_gateway = manifest["spec"]["egress"][1]
+            to_gateway["to"][0]["ipBlock"]["cidr"] = str(gateway.cidr)
+            to_gateway["ports"][0]["port"] = gateway.base_url.port
     manifests[0]["metadata"]["name"] = namespace_name(project.slug)
     return manifests
 
@@ -111,8 +140,9 @@ class KubernetesResources:
     Never execs into pods or reads their files.
     """
 
-    def __init__(self, api_client: client.ApiClient) -> None:
+    def __init__(self, api_client: client.ApiClient, gateway: RuntimeGatewaySettings) -> None:
         self._api_client = api_client
+        self._gateway = gateway
         self._core = client.CoreV1Api(api_client)
         self._networking = client.NetworkingV1Api(api_client)
         self._apps = client.AppsV1Api(api_client)
@@ -157,7 +187,7 @@ class KubernetesResources:
 
     def ensure(self, project: ProjectRef) -> bool:
         name = namespace_name(project.slug)
-        namespace_manifest, *namespaced_manifests = render_manifests(project)
+        namespace_manifest, *namespaced_manifests = render_manifests(project, self._gateway)
         with translate_errors():
             try:
                 uid = self._create_object(namespace_manifest, name)
@@ -179,6 +209,7 @@ class KubernetesResources:
             patches = {
                 "NetworkPolicy": self._networking.patch_namespaced_network_policy,
                 "ServiceAccount": self._core.patch_namespaced_service_account,
+                "Secret": self._core.patch_namespaced_secret,
                 "Service": self._core.patch_namespaced_service,
                 "Deployment": self._apps.patch_namespaced_deployment,
             }
