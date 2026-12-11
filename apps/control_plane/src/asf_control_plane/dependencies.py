@@ -1,12 +1,13 @@
 import os
 from collections.abc import Callable, Iterator
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Self
 
 import httpx
 from asf_model_client import build_model, load_config
 from dotenv import dotenv_values
 from fastapi import Depends
+from pydantic import model_validator
 from pydantic_ai.models import Model
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import Engine
@@ -18,6 +19,7 @@ from asf_control_plane.resources.kubernetes import KubernetesResources, create_a
 from asf_control_plane.runtime_access import RuntimeAccess, SharedRuntime
 
 RoleModelFactory = Callable[[str], Model]
+DEVELOPMENT_ONLY = "ASF_RUNTIME_URL is for development, outside the cluster, only."
 
 
 def load_asf_env(path: str) -> None:
@@ -62,6 +64,13 @@ class RuntimeSettings(BaseSettings):
     # project's own runtime is reached in the cluster.
     url: str | None = None
 
+    @model_validator(mode="after")
+    def only_outside_the_cluster(self) -> Self:
+        # In a deployment it would serve every project from one runtime, mixing their data.
+        if self.url and not os.environ.get("ASF_KUBE_CONTEXT"):
+            raise ValueError(DEVELOPMENT_ONLY)
+        return self
+
 
 @lru_cache
 def get_kubernetes() -> KubernetesResources:
@@ -73,6 +82,7 @@ def get_resources() -> Resources:
     return get_kubernetes()
 
 
+@lru_cache
 def get_runtime_access() -> RuntimeAccess:
     load_asf_env(".env")
     if url := RuntimeSettings().url:
@@ -83,8 +93,12 @@ def get_runtime_access() -> RuntimeAccess:
 @lru_cache
 def get_runtime_http() -> httpx.AsyncClient:
     # No read timeout short enough to cut a chat stream while the agent waits on a slow model,
-    # but a bound, so an abandoned stream can't hold a connection forever.
-    return httpx.AsyncClient(timeout=httpx.Timeout(10, read=300))
+    # but a bound, so an abandoned stream can't hold a connection forever. No connection cap:
+    # every open stream holds one, and a cap would report busy runtimes as unreachable.
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(10, read=300),
+        limits=httpx.Limits(max_connections=None, max_keepalive_connections=20),
+    )
 
 
 RuntimeAccessDep = Annotated[RuntimeAccess, Depends(get_runtime_access)]

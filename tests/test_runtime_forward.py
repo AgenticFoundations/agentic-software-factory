@@ -6,13 +6,19 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from asf_control_plane import dependencies
-from asf_control_plane.dependencies import get_engine, get_runtime_access, get_runtime_http
+from asf_control_plane.dependencies import (
+    RuntimeSettings,
+    get_engine,
+    get_runtime_access,
+    get_runtime_http,
+)
 from asf_control_plane.main import create_app
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_control_plane.runtime_access import SharedRuntime
 from asf_project_runtime.main import create_app as create_runtime_app
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from starlette.types import Message
@@ -260,7 +266,9 @@ def test_development_sends_every_project_to_the_one_local_runtime(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)  # no developer .env
+    monkeypatch.setenv("ASF_KUBE_CONTEXT", "k3d-asf-dev")
     monkeypatch.setenv("ASF_RUNTIME_URL", "http://127.0.0.1:8001/")
+    get_runtime_access.cache_clear()
     access = get_runtime_access()
     assert access == SharedRuntime("http://127.0.0.1:8001")
     assert access.url("demo") == access.url("other") == "http://127.0.0.1:8001"
@@ -273,4 +281,74 @@ def test_deployed_projects_are_reached_in_the_cluster(
     monkeypatch.delenv("ASF_RUNTIME_URL", raising=False)
     cluster = object()
     monkeypatch.setattr(dependencies, "get_kubernetes", lambda: cluster)
+    get_runtime_access.cache_clear()
     assert get_runtime_access() is cluster
+    get_runtime_access.cache_clear()
+
+
+def test_one_shared_runtime_is_refused_inside_the_cluster(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ASF_KUBE_CONTEXT", raising=False)
+    monkeypatch.setenv("ASF_RUNTIME_URL", "http://127.0.0.1:8001")
+    with pytest.raises(ValidationError, match="development"):
+        RuntimeSettings()
+
+
+def test_a_header_sent_twice_keeps_both_values(engine: Engine) -> None:
+    seen: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return streamed(200)
+
+    client_for(engine, mock_runtimes(record)).get(
+        runtime_url(add_project(engine), "x"),
+        headers=[("accept", "text/event-stream"), ("accept", "application/json")],
+    )
+    [request] = seen
+    assert request.headers.get_list("accept") == ["text/event-stream", "application/json"]
+
+
+async def test_a_caller_leaving_mid_stream_closes_the_runtime_stream(engine: Engine) -> None:
+    upstream_closed = asyncio.Event()
+
+    async def endless() -> AsyncIterator[bytes]:
+        try:
+            yield b"data: one\n\n"
+            await asyncio.Event().wait()
+        finally:
+            upstream_closed.set()
+
+    def stream(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=endless())
+
+    app = app_with_runtimes(engine, mock_runtimes(stream))
+    first_chunk_sent = asyncio.Event()
+    messages = iter([{"type": "http.request", "body": b"", "more_body": False}])
+
+    async def receive() -> Message:
+        if (message := next(messages, None)) is not None:
+            return message
+        await first_chunk_sent.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        if message["type"] == "http.response.body" and message.get("body"):
+            first_chunk_sent.set()
+
+    path = runtime_url(add_project(engine), "events")
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"localhost")],
+        "client": ("127.0.0.1", 1),
+        "server": ("localhost", 80),
+    }
+    await asyncio.wait_for(app(scope, receive, send), timeout=5)
+    await asyncio.wait_for(upstream_closed.wait(), timeout=5)

@@ -2,9 +2,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Request
 from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from asf_control_plane.dependencies import RuntimeAccessDep, RuntimeHttpDep, SessionDep
+from asf_control_plane.dependencies import RuntimeAccessDep, RuntimeHttpDep, get_session
 from asf_control_plane.params import ProjectIdPath
 from asf_control_plane.projects.errors import ProjectNotFoundError
 from asf_control_plane.responses import error_responses
@@ -28,7 +29,10 @@ RuntimePath = Annotated[
 
 
 async def project_runtime_url(
-    project_id: ProjectIdPath, session: SessionDep, runtimes: RuntimeAccessDep
+    project_id: ProjectIdPath,
+    # Released once the handler returns, before the response streams: a stream can last minutes.
+    session: Annotated[Session, Depends(get_session, scope="function")],
+    runtimes: RuntimeAccessDep,
 ) -> str:
     slug = await run_in_threadpool(service.runtime_slug, session, project_id)
     return runtimes.url(slug)
@@ -52,13 +56,13 @@ for method in ["GET", "POST", "PUT", "PATCH", "DELETE"]:
         name=f"runtime_{method.lower()}",
         summary=f"{method} to the project's runtime",
         description=(
-            "Forwards the request to the project's runtime, active or stopped, and streams its "
-            "response back as it arrives, so server-sent events pass through unbuffered. The "
-            "body and query string go through unchanged. Only content headers "
+            "Forwards the request to the project's runtime, in any state but deleting or deleted,"
+            " and streams its response back as it arrives, so server-sent events pass through "
+            "unbuffered. The body and query string go through unchanged. Only content headers "
             "(`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are "
             "forwarded, never credentials or cookies; responses keep only content and caching "
-            "headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route "
-            "does is in the runtime's own API, which depends on the project's `harness_version`."
+            "headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does"
+            " is in the runtime's own API, which depends on the project's `harness_version`."
         ),
         responses={
             200: {

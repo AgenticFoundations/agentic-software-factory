@@ -22,6 +22,7 @@ dependencies = [
     "urllib3",
     "pyyaml",
     "httpx",
+    "anyio",
 ]
 
 [build-system]

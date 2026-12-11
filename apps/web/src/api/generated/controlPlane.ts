@@ -4105,7 +4105,7 @@ export const getRuntimeGetUrl = (projectId: string,
 }
 
 /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary GET to the project's runtime
  */
 export const runtimeGet = async (projectId: string,
@@ -4156,7 +4156,7 @@ export type RuntimeGetQueryError = ErrorType<RuntimeGet400 | RuntimeGet404 | Run
 
 
 /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary GET to the project's runtime
  */
 export function useRuntimeGet<TData = Awaited<ReturnType<typeof runtimeGet>>, TError = ErrorType<RuntimeGet400 | RuntimeGet404 | RuntimeGet409 | RuntimeGet422 | RuntimeGet503 | RuntimeGetDefault>>(
@@ -4171,7 +4171,7 @@ export function useRuntimeGet<TData = Awaited<ReturnType<typeof runtimeGet>>, TE
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary GET to the project's runtime
  */
 export function useRuntimeGet<TData = Awaited<ReturnType<typeof runtimeGet>>, TError = ErrorType<RuntimeGet400 | RuntimeGet404 | RuntimeGet409 | RuntimeGet422 | RuntimeGet503 | RuntimeGetDefault>>(
@@ -4186,7 +4186,7 @@ export function useRuntimeGet<TData = Awaited<ReturnType<typeof runtimeGet>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary GET to the project's runtime
  */
 export function useRuntimeGet<TData = Awaited<ReturnType<typeof runtimeGet>>, TError = ErrorType<RuntimeGet400 | RuntimeGet404 | RuntimeGet409 | RuntimeGet422 | RuntimeGet503 | RuntimeGetDefault>>(
@@ -4195,7 +4195,7 @@ export function useRuntimeGet<TData = Awaited<ReturnType<typeof runtimeGet>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary GET to the project's runtime
  */
 export function useRuntimeGet<TData = Awaited<ReturnType<typeof runtimeGet>>, TError = ErrorType<RuntimeGet400 | RuntimeGet404 | RuntimeGet409 | RuntimeGet422 | RuntimeGet503 | RuntimeGetDefault>>(
@@ -4240,7 +4240,7 @@ export type RuntimeGetSuspenseQueryError = ErrorType<RuntimeGet400 | RuntimeGet4
 
 
 /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary GET to the project's runtime
  */
 export function useRuntimeGetSuspense<TData = Awaited<ReturnType<typeof runtimeGet>>, TError = ErrorType<RuntimeGet400 | RuntimeGet404 | RuntimeGet409 | RuntimeGet422 | RuntimeGet503 | RuntimeGetDefault>>(
@@ -4249,7 +4249,7 @@ export function useRuntimeGetSuspense<TData = Awaited<ReturnType<typeof runtimeG
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary GET to the project's runtime
  */
 export function useRuntimeGetSuspense<TData = Awaited<ReturnType<typeof runtimeGet>>, TError = ErrorType<RuntimeGet400 | RuntimeGet404 | RuntimeGet409 | RuntimeGet422 | RuntimeGet503 | RuntimeGetDefault>>(
@@ -4258,7 +4258,7 @@ export function useRuntimeGetSuspense<TData = Awaited<ReturnType<typeof runtimeG
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary GET to the project's runtime
  */
 export function useRuntimeGetSuspense<TData = Awaited<ReturnType<typeof runtimeGet>>, TError = ErrorType<RuntimeGet400 | RuntimeGet404 | RuntimeGet409 | RuntimeGet422 | RuntimeGet503 | RuntimeGetDefault>>(
@@ -4267,7 +4267,7 @@ export function useRuntimeGetSuspense<TData = Awaited<ReturnType<typeof runtimeG
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary GET to the project's runtime
  */
 export function useRuntimeGetSuspense<TData = Awaited<ReturnType<typeof runtimeGet>>, TError = ErrorType<RuntimeGet400 | RuntimeGet404 | RuntimeGet409 | RuntimeGet422 | RuntimeGet503 | RuntimeGetDefault>>(
@@ -4299,7 +4299,7 @@ export const getRuntimePostUrl = (projectId: string,
 }
 
 /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary POST to the project's runtime
  */
 export const runtimePost = async (projectId: string,
@@ -4353,7 +4353,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RuntimePostMutationVariables = {projectId: string;runtimePath: string}
 
     /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary POST to the project's runtime
  */
 export const useRuntimePost = <TError = ErrorType<RuntimePost400 | RuntimePost404 | RuntimePost409 | RuntimePost422 | RuntimePost503 | RuntimePostDefault>,
@@ -4377,7 +4377,7 @@ export const getRuntimePutUrl = (projectId: string,
 }
 
 /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary PUT to the project's runtime
  */
 export const runtimePut = async (projectId: string,
@@ -4431,7 +4431,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RuntimePutMutationVariables = {projectId: string;runtimePath: string}
 
     /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary PUT to the project's runtime
  */
 export const useRuntimePut = <TError = ErrorType<RuntimePut400 | RuntimePut404 | RuntimePut409 | RuntimePut422 | RuntimePut503 | RuntimePutDefault>,
@@ -4455,7 +4455,7 @@ export const getRuntimePatchUrl = (projectId: string,
 }
 
 /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary PATCH to the project's runtime
  */
 export const runtimePatch = async (projectId: string,
@@ -4509,7 +4509,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RuntimePatchMutationVariables = {projectId: string;runtimePath: string}
 
     /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary PATCH to the project's runtime
  */
 export const useRuntimePatch = <TError = ErrorType<RuntimePatch400 | RuntimePatch404 | RuntimePatch409 | RuntimePatch422 | RuntimePatch503 | RuntimePatchDefault>,
@@ -4533,7 +4533,7 @@ export const getRuntimeDeleteUrl = (projectId: string,
 }
 
 /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary DELETE to the project's runtime
  */
 export const runtimeDelete = async (projectId: string,
@@ -4587,7 +4587,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RuntimeDeleteMutationVariables = {projectId: string;runtimePath: string}
 
     /**
- * Forwards the request to the project's runtime, active or stopped, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
+ * Forwards the request to the project's runtime, in any state but deleting or deleted, and streams its response back as it arrives, so server-sent events pass through unbuffered. The body and query string go through unchanged. Only content headers (`Accept`, `Content-Type`, `Last-Event-ID`, conditional and caching headers) are forwarded, never credentials or cookies; responses keep only content and caching headers and are sandboxed (`Content-Security-Policy: sandbox`). What each route does is in the runtime's own API, which depends on the project's `harness_version`.
  * @summary DELETE to the project's runtime
  */
 export const useRuntimeDelete = <TError = ErrorType<RuntimeDelete400 | RuntimeDelete404 | RuntimeDelete409 | RuntimeDelete422 | RuntimeDelete503 | RuntimeDeleteDefault>,
