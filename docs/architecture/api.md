@@ -62,6 +62,7 @@ Admins see every provisioned resource, never project content.
 
 | Method | Path | Does |
 |---|---|---|
+| `GET` | `/public/healthz` | Health check: the runtime is serving requests |
 | `POST` | `/public/agents/{agent_id}/chat` | Send a message; the reply streams back as server-sent events, with the agent's tool steps |
 | `GET` | `/public/agents/{agent_id}/sessions/{session_id}` | A chat session's history |
 

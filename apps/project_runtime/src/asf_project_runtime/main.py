@@ -9,10 +9,10 @@ class HealthResponse(BaseModel):
 
     model_config = ConfigDict(json_schema_extra={"examples": [{"status": "ok"}]})
 
-    status: Literal["ok"] = Field(description="Always `ok`.")
+    status: Literal["ok"] = Field(description="`ok`: the runtime is serving requests.")
 
 
-# Only routes under this prefix are reachable through the control plane's forward.
+# Routes any user of the project may call; everything outside this prefix is internal.
 public = APIRouter(prefix="/public", tags=["public"])
 
 
