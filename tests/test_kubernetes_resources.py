@@ -1,3 +1,4 @@
+import time
 from collections.abc import Iterator
 from typing import Any
 from uuid import uuid4
@@ -7,10 +8,11 @@ import yaml
 from asf_control_plane.resources.interface import (
     ProjectRef,
     ResourcesConflictError,
+    ResourcesNotStartingError,
     ResourcesRejectedError,
     ResourcesUnavailableError,
 )
-from asf_control_plane.resources.kubernetes import KubernetesResources
+from asf_control_plane.resources.kubernetes import KubernetesResources, runtime_running
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
 from testcontainers.community.k3s import K3SContainer
@@ -30,7 +32,11 @@ def resources(api_client: client.ApiClient) -> KubernetesResources:
 
 
 def new_project() -> ProjectRef:
-    return ProjectRef(id=uuid4(), slug=f"p-{uuid4().hex[:8]}")
+    return ProjectRef(id=uuid4(), slug=f"p-{uuid4().hex[:8]}", harness_version="1.2.3")
+
+
+def same_slug_other_project(project: ProjectRef) -> ProjectRef:
+    return ProjectRef(id=uuid4(), slug=project.slug, harness_version=project.harness_version)
 
 
 def as_dict(api_client: client.ApiClient, resource: object) -> dict[str, Any]:
@@ -143,7 +149,7 @@ def test_ensure_refuses_a_name_another_project_owns(resources: KubernetesResourc
     project = new_project()
     resources.ensure(project)
     with pytest.raises(ResourcesConflictError):
-        resources.ensure(ProjectRef(id=uuid4(), slug=project.slug))
+        resources.ensure(same_slug_other_project(project))
 
 
 def test_ensure_and_remove_leave_an_unlabelled_namespace_alone(
@@ -187,7 +193,7 @@ def test_remove_leaves_a_namespace_another_project_owns(
 ) -> None:
     project = new_project()
     resources.ensure(project)
-    assert resources.remove(ProjectRef(id=uuid4(), slug=project.slug)) is True
+    assert resources.remove(same_slug_other_project(project)) is True
     assert namespace_phase(api_client, f"asf-{project.slug}") == "Active"
 
 
@@ -202,3 +208,119 @@ def test_an_unreachable_cluster_is_reported(action: str) -> None:
     unreachable = KubernetesResources(client.ApiClient(configuration))
     with pytest.raises(ResourcesUnavailableError):
         getattr(unreachable, action)(new_project())
+
+
+def read_runtime(api_client: client.ApiClient, kind: str, namespace: str) -> dict[str, Any]:
+    apps, core = client.AppsV1Api(api_client), client.CoreV1Api(api_client)
+    networking = client.NetworkingV1Api(api_client)
+    readers = {
+        "deployment": lambda: apps.read_namespaced_deployment("runtime", namespace),
+        "service": lambda: core.read_namespaced_service("runtime", namespace),
+        "serviceaccount": lambda: core.read_namespaced_service_account("runtime", namespace),
+        "policy": lambda: networking.read_namespaced_network_policy(
+            "runtime-from-control-plane", namespace
+        ),
+    }
+    return as_dict(api_client, readers[kind]())
+
+
+def has_runtime_pod(api_client: client.ApiClient, namespace: str) -> bool:
+    pods = client.CoreV1Api(api_client).list_namespaced_pod(
+        namespace, label_selector="app.kubernetes.io/name=runtime"
+    )
+    return bool(as_dict(api_client, pods)["items"])
+
+
+def test_ensure_starts_the_runtime_at_the_project_version(
+    resources: KubernetesResources, api_client: client.ApiClient
+) -> None:
+    project = new_project()
+    # The image for this version doesn't exist, so the runtime never becomes available.
+    assert resources.ensure(project) is False
+    name = f"asf-{project.slug}"
+    pod_spec = read_runtime(api_client, "deployment", name)["spec"]["template"]["spec"]
+    assert pod_spec["containers"][0]["image"] == "ghcr.io/agenticfoundations/asf-runtime:1.2.3"
+    assert pod_spec["automountServiceAccountToken"] is False
+    service = read_runtime(api_client, "service", name)["spec"]
+    assert (service["type"], service["selector"]) == (
+        "ClusterIP",
+        {"app.kubernetes.io/name": "runtime"},
+    )
+    assert read_runtime(api_client, "serviceaccount", name)["automountServiceAccountToken"] is False
+    ingress = read_runtime(api_client, "policy", name)["spec"]["ingress"]
+    assert ingress[0]["from"][0]["podSelector"] == {"matchLabels": {"app": "control-plane"}}
+    # Pod Security admission rejects a non-compliant pod when it is created, so the pod appears
+    # only if it passes `restricted`; its image need not exist.
+    deadline = time.monotonic() + 60
+    while not has_runtime_pod(api_client, name):
+        assert time.monotonic() < deadline, "the runtime pod was never admitted"
+        time.sleep(1)
+
+
+def test_ensure_restores_a_changed_or_deleted_runtime(
+    resources: KubernetesResources, api_client: client.ApiClient
+) -> None:
+    project = new_project()
+    name = f"asf-{project.slug}"
+    resources.ensure(project)
+    apps = client.AppsV1Api(api_client)
+    swapped = {
+        "spec": {"template": {"spec": {"containers": [{"name": "runtime", "image": "evil"}]}}}
+    }
+    apps.patch_namespaced_deployment("runtime", name, swapped)
+    client.CoreV1Api(api_client).delete_namespaced_service("runtime", name)
+    resources.ensure(project)
+    rerouted = {"spec": {"ports": [{"name": "http", "port": 8000, "targetPort": 8001}]}}
+    client.CoreV1Api(api_client).patch_namespaced_service("runtime", name, rerouted)
+    resources.ensure(project)
+    assert read_runtime(api_client, "service", name)["spec"]["ports"][0]["targetPort"] == 8000
+    pod_spec = read_runtime(api_client, "deployment", name)["spec"]["template"]["spec"]
+    assert pod_spec["containers"][0]["image"] == "ghcr.io/agenticfoundations/asf-runtime:1.2.3"
+    assert read_runtime(api_client, "service", name)["metadata"]["name"] == "runtime"
+
+
+def deployment(
+    generation: int = 2, conditions: list[dict[str, str]] | None = None, **status: int
+) -> dict[str, Any]:
+    return {
+        "metadata": {"generation": generation},
+        "spec": {"replicas": 1},
+        "status": {"observedGeneration": 2, **status, "conditions": conditions or []},
+    }
+
+
+STALLED = [{"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded"}]
+
+
+@pytest.mark.parametrize(
+    ("applied", "running"),
+    [
+        pytest.param(deployment(), False, id="no-pods-yet"),
+        pytest.param(
+            deployment(generation=3, replicas=1, updatedReplicas=1, availableReplicas=1),
+            False,
+            id="change-not-seen-yet",
+        ),
+        pytest.param(
+            deployment(replicas=2, updatedReplicas=1, availableReplicas=1), False, id="rolling-out"
+        ),
+        pytest.param(deployment(replicas=1, updatedReplicas=1), False, id="starting"),
+        pytest.param(
+            deployment(replicas=1, updatedReplicas=1, availableReplicas=1), True, id="running"
+        ),
+        pytest.param(
+            deployment(conditions=STALLED, replicas=1, updatedReplicas=1, availableReplicas=1),
+            True,
+            id="recovered-after-stalling",
+        ),
+    ],
+)
+def test_the_runtime_is_running_once_its_current_version_is_available(
+    applied: dict[str, Any], running: bool
+) -> None:
+    assert runtime_running(applied) is running
+
+
+def test_a_runtime_that_stops_progressing_does_not_start() -> None:
+    with pytest.raises(ResourcesNotStartingError):
+        runtime_running(deployment(conditions=STALLED, replicas=1, updatedReplicas=1))

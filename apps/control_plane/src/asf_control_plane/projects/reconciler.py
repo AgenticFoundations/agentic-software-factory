@@ -1,3 +1,4 @@
+import math
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -31,8 +32,8 @@ STOP_TIMEOUT_SECONDS = 15
 # long as every replica uses the same one.
 LEADER_LOCK_KEY = 4_252_033
 UNEXPECTED_ERROR = "An unexpected error occurred."
-# id, slug, state and state_reason, as read at the start of a pass.
-type ProjectRow = Row[UUID, str, str, str | None]
+# id, slug, harness_version, state and state_reason, as read at the start of a pass.
+type ProjectRow = Row[UUID, str, str, str, str | None]
 # Where each state is heading once its resources are in line.
 TARGET = {
     "creating": "active",
@@ -80,13 +81,13 @@ def attempt(
         resources = get_resources()
         if TARGET[state] == "deleted":
             return resources.remove(project), None
-        resources.ensure(project)
+        running = resources.ensure(project)
     except ControlPlaneError as exc:
         return False, exc.detail
     except Exception:
         log.exception("project_sync_crashed", log_id="1da8fd", project_id=str(project.id))
         return False, UNEXPECTED_ERROR
-    return True, None
+    return running, None
 
 
 def save(connection: Connection, project: ProjectRow, state: str, reason: str | None) -> bool:
@@ -140,6 +141,7 @@ class Reconciler:
             select(
                 ProjectRecord.id,
                 ProjectRecord.slug,
+                ProjectRecord.harness_version,
                 ProjectRecord.state,
                 ProjectRecord.state_reason,
             ).order_by(ProjectRecord.created_at)
@@ -149,7 +151,10 @@ class Reconciler:
         self._checks = {p.id: self._checks[p.id] for p in projects if p.id in self._checks}
         due = [p for p in projects if self._is_due(p)]
         transitions = [p for p in due if p.state != TARGET[p.state]]
-        rechecks = [p for p in due if p.state == TARGET[p.state]][:MAX_RECHECKS_PER_PASS]
+        settled = [p for p in due if p.state == TARGET[p.state]]
+        # Never-checked projects first, then the longest overdue, so none waits behind the others.
+        settled.sort(key=lambda p: c.due_at if (c := self._checks.get(p.id)) else -math.inf)
+        rechecks = settled[:MAX_RECHECKS_PER_PASS]
         for project in transitions + rechecks:
             if self._stopping.is_set():
                 return
@@ -160,7 +165,7 @@ class Reconciler:
         return check is None or check.state != project.state or self._clock() >= check.due_at
 
     def _reconcile(self, connection: Connection, project: ProjectRow) -> None:
-        ref = ProjectRef(id=project.id, slug=project.slug)
+        ref = ProjectRef(id=project.id, slug=project.slug, harness_version=project.harness_version)
         done, reason = attempt(ref, project.state, self._get_resources)
         state = TARGET[project.state] if done else project.state
         changed = (state, reason) != (project.state, project.state_reason)
@@ -180,12 +185,12 @@ class Reconciler:
             failures = previous.failures + 1 if previous and previous.state == state else 1
             self._checks[project.id] = Check(state, self._clock() + retry_delay(failures), failures)
             return
-        if state != project.state or project.state_reason:
+        if done and (state != project.state or project.state_reason):
             log.info("project_synced", log_id="f70277", project_id=str(project.id), state=state)
         if done:
             self._checks[project.id] = Check(state, self._clock() + RECHECK_SECONDS)
         else:
-            # Removal is under way: checked again on the next pass.
+            # Still under way (a removal, or a runtime starting): checked again on the next pass.
             self._checks.pop(project.id, None)
 
     def _run(self) -> None:
