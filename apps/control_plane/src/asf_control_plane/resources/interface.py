@@ -9,6 +9,7 @@ from asf_control_plane.errors import ControlPlaneError
 class ProjectRef:
     id: UUID
     slug: str
+    harness_version: str
 
 
 class Resources(Protocol):

@@ -16,8 +16,8 @@ sequenceDiagram
     CP->>DB: insert project (creating)
     CP-->>User: 201 project (creating) + Location
     R->>DB: read projects due for an attempt
-    R->>K8s: ensure namespace asf-<slug> (security labels, deny-all network)
-    R->>K8s: start runtime pod (planned)
+    R->>K8s: apply namespace asf-<slug> (security labels, deny-all network)
+    R->>K8s: apply runtime (Deployment + Service), image asf-runtime:<harness_version>
     R->>DB: state = active, or a state_reason (retried later)
 ```
 

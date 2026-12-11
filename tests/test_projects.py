@@ -52,6 +52,7 @@ class FakeResources:
     def __init__(self) -> None:
         self.slugs: set[str] = set()
         self.ensured: list[str] = []
+        self.versions: dict[str, str] = {}
         self.removed: list[str] = []
         self.error: ControlPlaneError | None = None
         self.crash_on: str | None = None
@@ -67,6 +68,7 @@ class FakeResources:
             raise self.error
         self.ensured.append(project.slug)
         self.slugs.add(project.slug)
+        self.versions[project.slug] = project.harness_version
 
     def remove(self, project: ProjectRef) -> bool:
         self.removed.append(project.slug)
@@ -175,6 +177,19 @@ def test_a_new_project_becomes_active_in_the_background(
     reconcile()
     assert resources.slugs == {"demo"}
     assert project_of(client, project)["state"] == "active"
+
+
+def test_resources_are_set_up_at_the_projects_harness_version(
+    client: TestClient,
+    resources: FakeResources,
+    reconcile: Callable[[], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ASF_HARNESS_VERSION", "1.2.3")
+    create(client)
+    monkeypatch.setenv("ASF_HARNESS_VERSION", "2.0.0")
+    reconcile()
+    assert resources.versions == {"demo": "1.2.3"}
 
 
 RESOURCE_FAILURES = [

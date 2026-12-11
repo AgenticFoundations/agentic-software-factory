@@ -29,6 +29,9 @@ REQUEST_TIMEOUT = 10
 FIELD_MANAGER = "asf-control-plane"
 APPLY_PATCH = "application/apply-patch+yaml"
 
+# Tagged with the project's harness version.
+RUNTIME_IMAGE = "ghcr.io/agenticfoundations/asf-runtime"
+
 MANIFEST_TEMPLATE = list(
     yaml.safe_load_all((Path(__file__).parent / "kubernetes.yaml").read_text())
 )
@@ -57,6 +60,9 @@ def render_manifests(project: ProjectRef) -> list[dict[str, Any]]:
     labels = {MANAGED_BY_LABEL: "asf", PROJECT_ID_LABEL: str(project.id)}
     for manifest in manifests:
         manifest["metadata"].setdefault("labels", {}).update(labels)
+        if manifest["kind"] == "Deployment":
+            image = f"{RUNTIME_IMAGE}:{project.harness_version}"
+            manifest["spec"]["template"]["spec"]["containers"][0]["image"] = image
     manifests[0]["metadata"]["name"] = namespace_name(project)
     return manifests
 
@@ -85,6 +91,7 @@ class KubernetesResources:
         self._api_client = api_client
         self._core = client.CoreV1Api(api_client)
         self._networking = client.NetworkingV1Api(api_client)
+        self._apps = client.AppsV1Api(api_client)
 
     def _create_object(self, manifest: dict[str, Any], namespace: str) -> str:
         """The new object's uid."""
@@ -141,10 +148,18 @@ class KubernetesResources:
             # project owns. It puts back labels changed by hand, Pod Security included.
             namespace_manifest["metadata"]["uid"] = uid
             self._apply(self._core.patch_namespace, name, manifest=namespace_manifest)
+            patches = {
+                "NetworkPolicy": self._networking.patch_namespaced_network_policy,
+                "ServiceAccount": self._core.patch_namespaced_service_account,
+                "Service": self._core.patch_namespaced_service,
+                "Deployment": self._apps.patch_namespaced_deployment,
+            }
             for manifest in namespaced_manifests:
-                patch = {"NetworkPolicy": self._networking.patch_namespaced_network_policy}
                 self._apply(
-                    patch[manifest["kind"]], manifest["metadata"]["name"], name, manifest=manifest
+                    patches[manifest["kind"]],
+                    manifest["metadata"]["name"],
+                    name,
+                    manifest=manifest,
                 )
         log.info("namespace_ensured", log_id="bc2498", namespace=name)
 

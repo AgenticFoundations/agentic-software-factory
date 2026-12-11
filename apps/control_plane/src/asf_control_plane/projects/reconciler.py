@@ -31,8 +31,8 @@ STOP_TIMEOUT_SECONDS = 15
 # long as every replica uses the same one.
 LEADER_LOCK_KEY = 4_252_033
 UNEXPECTED_ERROR = "An unexpected error occurred."
-# id, slug, state and state_reason, as read at the start of a pass.
-type ProjectRow = Row[UUID, str, str, str | None]
+# id, slug, harness_version, state and state_reason, as read at the start of a pass.
+type ProjectRow = Row[UUID, str, str, str, str | None]
 # Where each state is heading once its resources are in line.
 TARGET = {
     "creating": "active",
@@ -140,6 +140,7 @@ class Reconciler:
             select(
                 ProjectRecord.id,
                 ProjectRecord.slug,
+                ProjectRecord.harness_version,
                 ProjectRecord.state,
                 ProjectRecord.state_reason,
             ).order_by(ProjectRecord.created_at)
@@ -160,7 +161,7 @@ class Reconciler:
         return check is None or check.state != project.state or self._clock() >= check.due_at
 
     def _reconcile(self, connection: Connection, project: ProjectRow) -> None:
-        ref = ProjectRef(id=project.id, slug=project.slug)
+        ref = ProjectRef(id=project.id, slug=project.slug, harness_version=project.harness_version)
         done, reason = attempt(ref, project.state, self._get_resources)
         state = TARGET[project.state] if done else project.state
         changed = (state, reason) != (project.state, project.state_reason)
