@@ -5,8 +5,6 @@ import pytest
 PACKAGES = [
     "asf_control_plane",
     "asf_model_client",
-    "asf_sandbox_client",
-    "asf_evaluation",
     "asf_sandbox_runtime",
 ]
 

@@ -1,4 +1,4 @@
-MEMBERS = apps/control_plane packages/model_client packages/sandbox_client packages/evaluation services/sandbox_runtime
+MEMBERS = apps/control_plane apps/sandbox_runtime packages/model_client
 SKYLOS_RULES = SKY-U001,SKY-U002,SKY-U003,SKY-U004,SKY-Q302,SKY-Q306
 # Approved vulnerabilities: add `--ignore-vuln <ID>` here, each with a TODO linking its ticket.
 AUDIT_IGNORE =
@@ -32,8 +32,8 @@ check: ## Lint, format, types, secrets, dead code, duplication, boundaries, depe
 	uv run pyright
 	uv run skylos secrets-history . --strict
 	git ls-files -z ':!.secrets.baseline' ':!uv.lock' ':!$(WEB_DIR)/pnpm-lock.yaml' ':!.agents' ':!skills-lock.json' | xargs -0 uv run detect-secrets-hook --baseline .secrets.baseline
-	uv run skylos apps packages services --exclude $(WEB_DIR) --quality --select $(SKYLOS_RULES) --format concise --no-upload
-	uv run pylint apps packages services
+	uv run skylos apps packages --exclude $(WEB_DIR) --quality --select $(SKYLOS_RULES) --format concise --no-upload
+	uv run pylint apps packages
 	uv run lint-imports
 	@for d in $(MEMBERS); do echo "deptry $$d"; (cd $$d && uv run deptry src $$(test -d migrations && echo migrations)) || exit 1; done
 	uv export --frozen --no-emit-workspace --quiet | uv run pip-audit --disable-pip -r /dev/stdin $(AUDIT_IGNORE)
