@@ -158,7 +158,9 @@ def test_a_deleted_projects_agents_can_be_read_but_not_changed(
         client.delete(f"{url}/{agent['id']}"),
     ]:
         assert response.status_code == 409
-        assert response.json()["detail"] == "The project is already deleted."
+        assert response.json()["detail"] == (
+            "The project is deleted or being deleted; its agents can't be changed."
+        )
 
 
 def test_catalog_files_are_keyed_by_name_and_reject_unknown_fields(tmp_path: Path) -> None:
@@ -171,4 +173,57 @@ def test_catalog_files_are_keyed_by_name_and_reject_unknown_fields(tmp_path: Pat
         "name: T\ndescription: T.\nsystem_promt: T\ntools: []\ncapabilities: []\n"
     )
     with pytest.raises(ValidationError, match="system_promt"):
+        load_catalog(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"agent_key": "greeting", "name": ""}, id="empty-name"),
+        pytest.param({"agent_key": "greeting", "name": "x" * 61}, id="name-too-long"),
+        pytest.param({"agent_key": "greeting", "name": "a\x00b"}, id="nul-in-name"),
+        pytest.param({"agent_key": "greeting", "name": "a\x85b"}, id="control-character"),
+        pytest.param({"agent_key": "greeting", "name": "a\u202eb"}, id="direction-override"),
+        pytest.param({"agent_key": "Greeting"}, id="key-not-lowercase"),
+        pytest.param({"agent_key": "k" * 41}, id="key-too-long"),
+    ],
+)
+def test_invalid_agents_are_422(client: TestClient, body: dict[str, str]) -> None:
+    project_id = new_project(client)
+    assert client.post(f"{PROJECTS}/{project_id}/agents", json=body).status_code == 422
+
+
+def test_a_malformed_agent_id_or_key_is_422(client: TestClient) -> None:
+    project_id = new_project(client)
+    assert client.get(f"{PROJECTS}/{project_id}/agents/not-a-uuid").status_code == 422
+    assert client.get("/api/v1/agents/Not_A_Key").status_code == 422
+
+
+def test_a_project_holds_at_most_twenty_agents(client: TestClient) -> None:
+    project_id = new_project(client)
+    for _ in range(20):
+        add(client, project_id)
+    full = client.post(f"{PROJECTS}/{project_id}/agents", json={"agent_key": "greeting"})
+    assert (full.status_code, full.json()["detail"]) == (
+        409,
+        "The project already has the maximum of 20 agents.",
+    )
+
+
+def test_removing_from_a_deleted_project_is_409_even_for_an_unknown_agent(
+    client: TestClient, engine: Engine
+) -> None:
+    project_id = new_project(client)
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE projects SET state = 'deleted' WHERE id = :id"), {"id": project_id}
+        )
+    assert client.delete(f"{PROJECTS}/{project_id}/agents/{uuid4()}").status_code == 409
+
+
+def test_catalog_file_names_must_be_valid_keys(tmp_path: Path) -> None:
+    (tmp_path / "Bad_Name.yaml").write_text(
+        "name: B\ndescription: B.\nsystem_prompt: B\ntools: []\ncapabilities: []\n"
+    )
+    with pytest.raises(ValidationError, match="key"):
         load_catalog(tmp_path)

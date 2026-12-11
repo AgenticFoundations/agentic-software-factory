@@ -4,9 +4,6 @@ from uuid import UUID
 import yaml
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
-# The file the control plane publishes into a project and its runtime reads.
-AGENTS_FILE = "agents.yaml"
-
 
 class PublishedAgent(BaseModel):
     """One of a project's agents, with the definition it was added from."""
@@ -14,7 +11,7 @@ class PublishedAgent(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     id: UUID
-    key: str
+    agent_key: str
     name: str
     system_prompt: str
     tools: tuple[str, ...]

@@ -8,7 +8,8 @@ from uuid import UUID
 import fastapi_problem_details
 import structlog
 from asf_model_client import TEMPORARY_ERRORS, build_model, load_config
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi_problem_details import ProblemResponse
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelAPIError, OutputTokenLimitExceeded, UnexpectedModelBehavior
@@ -33,13 +34,7 @@ class AskRequest(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
         json_schema_extra={
-            "examples": [
-                {
-                    "prompt": "Reply with one word: pong",
-                    "max_tokens": 1024,
-                    "agent_id": "5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f",
-                }
-            ]
+            "examples": [{"prompt": "Reply with one word: pong", "max_tokens": 1024}]
         },
     )
 
@@ -117,8 +112,8 @@ async def healthz() -> HealthResponse:
 )
 async def ask_model(body: AskRequest, model: Annotated[Model, Depends(get_model)]) -> AskResponse:
     system_prompt: list[str] = []
-    if body.agent_id:
-        agent = next((a for a in agents.load_agents() if a.id == body.agent_id), None)
+    if body.agent_id is not None:
+        agent = next((a for a in agents.read_agents() if a.id == body.agent_id), None)
         if agent is None:
             raise HTTPException(404, "The project has no agent with this id.")
         system_prompt.append(agent.system_prompt)
@@ -139,6 +134,13 @@ async def ask_model(body: AskRequest, model: Annotated[Model, Depends(get_model)
     return AskResponse(output=result.output, model_alias=model.model_name)
 
 
+public.include_router(agents.router)
+
+
+async def handle_internal_error(_request: Request, _exc: Exception) -> ProblemResponse:
+    return ProblemResponse(500, detail="Internal error.")
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="ASF Project Runtime",
@@ -148,6 +150,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     fastapi_problem_details.init_app(app)
+    # After init_app: replaces its catch-all, which returns the exception's text.
+    app.add_exception_handler(Exception, handle_internal_error)
     app.include_router(public)
-    app.include_router(agents.router)
     return app

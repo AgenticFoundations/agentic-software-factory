@@ -22,7 +22,7 @@ ASK = "/public/ask-model"
 UPSTREAM_BODY = "upstream-body-with-the-prompt"
 AGENT = {
     "id": "5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f",
-    "key": "chat",
+    "agent_key": "chat",
     "name": "chat-1",
     "system_prompt": "Answer like a pirate.",
     "tools": [],
@@ -188,3 +188,15 @@ def test_ask_uses_the_agents_system_prompt(tmp_path: Path, monkeypatch: pytest.M
     unknown = client.post(ASK, json={"prompt": "hi", "agent_id": str(uuid4())})
     assert unknown.status_code == 404
     assert unknown.headers["content-type"] == "application/problem+json"
+
+
+def test_an_unreadable_agents_file_is_an_internal_error_without_details(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agents = tmp_path / "agents.yaml"
+    agents.write_text("- not: an agent\n")
+    monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
+    response = TestClient(create_app(), raise_server_exceptions=False).get("/public/agents")
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Internal error."
+    assert str(agents) not in response.text

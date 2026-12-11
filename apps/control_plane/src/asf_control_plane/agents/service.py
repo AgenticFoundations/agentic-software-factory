@@ -3,26 +3,29 @@ from uuid import UUID
 
 import structlog
 import yaml
+from asf_contracts.agents import PublishedAgent
 from psycopg.errors import UniqueViolation
 from pydantic import ConfigDict
-from sqlalchemy import select
+from sqlalchemy import Connection, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from asf_control_plane.agents.entities import NAME_CONSTRAINT, ProjectAgentRecord
 from asf_control_plane.agents.errors import (
+    MAX_AGENTS_PER_PROJECT,
     AgentDefinitionNotFoundError,
+    AgentLimitReachedError,
     AgentNameTakenError,
+    AgentsReadOnlyError,
     ProjectAgentNotFoundError,
 )
 from asf_control_plane.agents.schemas import AgentDefinition, ProjectAgentCreate
 from asf_control_plane.pagination import paginate
-from asf_control_plane.projects.errors import ProjectDeletedError
 from asf_control_plane.projects.service import GONE, get_project, get_project_for_update
 
 log = structlog.stdlib.get_logger(__name__)
 
-# One YAML file per universal agent; the file name is its key. Keys are never removed or renamed:
+# One YAML file per agent definition; the file name is its key. Keys are never removed or renamed:
 # projects keep the agents they added.
 DEFINITIONS_DIR = Path(__file__).parent / "definitions"
 
@@ -37,7 +40,7 @@ def load_catalog(directory: Path) -> dict[str, AgentDefinition]:
         path.stem: DefinitionFile.model_validate(
             {**yaml.safe_load(path.read_text()), "key": path.stem}
         )
-        for path in sorted(directory.glob("*.yaml"))
+        for path in directory.glob("*.yaml")
     }
 
 
@@ -73,8 +76,11 @@ def add_agent(
     # The project's row lock makes concurrent adds pick default names one after the other.
     project = get_project_for_update(session, project_id)
     if project.state in GONE:
-        raise ProjectDeletedError
+        raise AgentsReadOnlyError
     definition = get_definition(new_agent.agent_key)
+    count = session.scalar(select(func.count()).where(ProjectAgentRecord.project_id == project.id))
+    if count is not None and count >= MAX_AGENTS_PER_PROJECT:
+        raise AgentLimitReachedError
     agent = ProjectAgentRecord(
         project_id=project.id,
         agent_key=definition.key,
@@ -121,7 +127,43 @@ def get_agent(session: Session, project_id: UUID, agent_id: UUID) -> ProjectAgen
 def remove_agent(session: Session, project_id: UUID, agent_id: UUID) -> None:
     project = get_project_for_update(session, project_id)
     if project.state in GONE:
-        raise ProjectDeletedError
+        raise AgentsReadOnlyError
     session.delete(find_agent(session, project_id, agent_id))
     session.commit()
     log.info("agent_removed", log_id="a72e05", agent_id=str(agent_id))
+
+
+def published_agents(connection: Connection) -> dict[UUID, tuple[PublishedAgent, ...]]:
+    """Every project's agents with their definitions, each project's ordered by name."""
+    agents: dict[UUID, list[PublishedAgent]] = {}
+    rows = connection.execute(
+        select(
+            ProjectAgentRecord.project_id,
+            ProjectAgentRecord.id,
+            ProjectAgentRecord.agent_key,
+            ProjectAgentRecord.name,
+        ).order_by(ProjectAgentRecord.name)
+    )
+    for row in rows:
+        definition = CATALOG.get(row.agent_key)
+        if definition is None:
+            # Skipped rather than failing every project, e.g. while replicas of different versions
+            # run side by side during a deploy.
+            log.warning(
+                "agent_definition_missing",
+                log_id="9b2e4d",
+                agent_id=str(row.id),
+                agent_key=row.agent_key,
+            )
+            continue
+        agents.setdefault(row.project_id, []).append(
+            PublishedAgent(
+                id=row.id,
+                agent_key=row.agent_key,
+                name=row.name,
+                system_prompt=definition.system_prompt,
+                tools=tuple(definition.tools),
+                capabilities=tuple(definition.capabilities),
+            )
+        )
+    return {project_id: tuple(project_agents) for project_id, project_agents in agents.items()}

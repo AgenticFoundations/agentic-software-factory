@@ -363,17 +363,20 @@ def test_ensure_publishes_the_projects_agents_to_its_runtime(
     assert pod_spec["volumes"][0]["configMap"]["name"] == "agents"
     agent = PublishedAgent(
         id=uuid4(),
-        key="chat",
+        agent_key="chat",
         name="chat-1",
         system_prompt="Be brief.",
         tools=("run_command",),
         capabilities=("chat",),
     )
+    generation = read_runtime(api_client, "deployment", name)["metadata"]["generation"]
     resources.ensure(dataclasses.replace(project, agents=(agent,)))
+    # Agent changes reach the runtime through the mounted file, never by restarting it.
+    assert read_runtime(api_client, "deployment", name)["metadata"]["generation"] == generation
     assert read_agents(api_client, name) == [
         {
             "id": str(agent.id),
-            "key": "chat",
+            "agent_key": "chat",
             "name": "chat-1",
             "system_prompt": "Be brief.",
             "tools": ["run_command"],

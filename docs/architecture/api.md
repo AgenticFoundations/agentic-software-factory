@@ -73,5 +73,5 @@ Each runtime serves its own OpenAPI document, matching the project's harness ver
 - Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details; they never include internals. Unless a gateway in front validates hosts, a disallowed `Host` header is rejected earlier, with a plain-text `400`.
 - Request bodies with unknown fields are rejected with `422`.
 - Everything under `/api/v1`, except `/healthz` and `/readyz`. Other paths outside `/api` serve the web UI from the same origin: its files, or its `index.html` for client-side routes.
-- Lists use cursor pagination: `limit` and `cursor` in, `items` and `next_cursor` out (`null` on the last page).
+- Lists use cursor pagination: `limit` and `cursor` in, `items` and `next_cursor` out (`null` on the last page). Fixed lists defined in code (`GET /agents`, the runtime's `/public/agents`) return all `items` at once.
 - Within `/api/v1`, changes are additive only, and enum values may be added; breaking changes go to a new version.

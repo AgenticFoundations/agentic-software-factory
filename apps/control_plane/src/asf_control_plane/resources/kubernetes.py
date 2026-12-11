@@ -9,7 +9,7 @@ from typing import Any, cast
 
 import structlog
 import yaml
-from asf_contracts.agents import AGENTS_FILE, dump_agents
+from asf_contracts.agents import dump_agents
 from kubernetes import client, utils
 from kubernetes import config as kube_config
 from kubernetes.client.exceptions import ApiException
@@ -39,6 +39,8 @@ APPLY_PATCH = "application/apply-patch+yaml"
 # Tagged with the project's harness version.
 RUNTIME_IMAGE = "ghcr.io/agenticfoundations/asf-runtime"
 RUNTIME_PORT = 8000
+# The runtime reads it at the path its Deployment sets.
+AGENTS_FILE = "agents.yaml"
 
 MANIFEST_TEMPLATE = list(
     yaml.safe_load_all((Path(__file__).parent / "kubernetes.yaml").read_text())

@@ -6,7 +6,7 @@ from asf_contracts.agents import PublishedAgent, dump_agents, load_agents
 def test_published_agents_round_trip_through_yaml() -> None:
     agent = PublishedAgent(
         id=uuid4(),
-        key="chat",
+        agent_key="chat",
         name="chat-1",
         system_prompt="Multi-line\nprompt: with a colon.",
         tools=("run_command",),

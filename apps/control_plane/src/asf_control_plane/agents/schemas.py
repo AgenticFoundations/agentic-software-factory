@@ -12,6 +12,15 @@ from asf_control_plane.common import (
     example,
 )
 
+# Same shape as project slugs: safe in URLs, and short enough for `<key>-<n>` default names.
+KEY_PATTERN = r"^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
+KEY_FORMAT = (
+    "Lowercase letters, digits and dashes, 1-40 characters, starting and ending alphanumeric."
+)
+# Control characters don't survive the published config intact (U+0085 becomes a space), and
+# invisible or direction-changing characters would let one name pass for another.
+NAME_PATTERN = r"^[^\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]*$"
+
 EXAMPLE_DEFINITION = {
     "key": "coder",
     "name": "Coder",
@@ -27,7 +36,10 @@ class AgentDefinition(BaseModel):
 
     model_config = example(EXAMPLE_DEFINITION)
 
-    key: str = Field(description="Stable identifier; used to add the agent to a project.")
+    key: str = Field(
+        pattern=KEY_PATTERN,
+        description=f"Stable identifier; used to add the agent to a project. {KEY_FORMAT}",
+    )
     name: str = Field(description="Human-readable name.")
     description: str = Field(description="What the agent is for.")
     system_prompt: str = Field(description="Instructions the agent starts every task with.")
@@ -48,15 +60,19 @@ class AgentDefinitionList(BaseModel):
 class ProjectAgentCreate(RequestModel):
     """An agent to add to a project."""
 
-    model_config = example({"agent_key": "coder"})
+    model_config = example({"agent_key": "greeting"})
 
-    agent_key: str = Field(description="Key of the agent definition to instantiate.")
+    agent_key: str = Field(
+        pattern=KEY_PATTERN,
+        description=f"Key of the agent definition to instantiate. {KEY_FORMAT}",
+    )
     name: str | None = Field(
         default=None,
         min_length=1,
         max_length=60,
-        pattern=r"^[^\x00]*$",
-        description="Unique within the project; defaults to `<agent_key>-<n>`.",
+        pattern=NAME_PATTERN,
+        description="Unique within the project; defaults to `<agent_key>-<n>`. No control or "
+        "invisible formatting characters.",
     )
 
 
@@ -67,8 +83,8 @@ class ProjectAgent(BaseModel):
         {
             "id": EXAMPLE_AGENT_ID,
             "project_id": EXAMPLE_PROJECT_ID,
-            "agent_key": "coder",
-            "name": "coder-1",
+            "agent_key": "greeting",
+            "name": "greeting-1",
             "created_at": EXAMPLE_TIME,
         }
     )

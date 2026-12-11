@@ -5,8 +5,16 @@ from fastapi import APIRouter, Path, Request, Response, status
 
 from asf_control_plane.agents import service
 from asf_control_plane.agents.entities import ProjectAgentRecord
-from asf_control_plane.agents.errors import AgentNameTakenError
+from asf_control_plane.agents.errors import (
+    AgentDefinitionNotFoundError,
+    AgentLimitReachedError,
+    AgentNameTakenError,
+    AgentsReadOnlyError,
+    ProjectAgentNotFoundError,
+)
 from asf_control_plane.agents.schemas import (
+    KEY_FORMAT,
+    KEY_PATTERN,
     AgentDefinition,
     AgentDefinitionList,
     ProjectAgent,
@@ -17,13 +25,23 @@ from asf_control_plane.common import EXAMPLE_AGENT_ID
 from asf_control_plane.dependencies import SessionDep
 from asf_control_plane.pagination import InvalidCursorError
 from asf_control_plane.params import PageParams, ProjectIdPath
-from asf_control_plane.projects.errors import ProjectDeletedError, ProjectNotFoundError
-from asf_control_plane.responses import VALIDATION_ERROR_RESPONSE, created_response, error_responses
+from asf_control_plane.projects.errors import ProjectNotFoundError
+from asf_control_plane.responses import (
+    VALIDATION_ERROR_RESPONSE,
+    created_response,
+    error_cases,
+    error_responses,
+)
 
 router = APIRouter(tags=["agents"])
 
 AgentKeyPath = Annotated[
-    str, Path(description="Agent definition key, as listed by the catalog.", examples=["greeting"])
+    str,
+    Path(
+        pattern=KEY_PATTERN,
+        description=f"Agent definition key, as listed by the catalog. {KEY_FORMAT}",
+        examples=["greeting"],
+    ),
 ]
 AgentIdPath = Annotated[
     UUID,
@@ -32,10 +50,12 @@ AgentIdPath = Annotated[
         examples=[EXAMPLE_AGENT_ID],
     ),
 ]
-AGENT_NOT_FOUND = "Project not found, or it has no agent with this id."
-# Deleted projects keep their agents, so restoring a project brings them back; they can be read
-# but not changed.
-DELETED_PROJECT = f"{ProjectDeletedError.detail} Its agents can be read but not changed."
+AGENT_NOT_FOUND = error_cases(
+    "The project or its agent doesn't exist.", ProjectNotFoundError, ProjectAgentNotFoundError
+)
+PUBLISHED_WITHIN = (
+    "while the project's runtime is running, it reflects the change within about a minute"
+)
 
 
 def to_agent(record: ProjectAgentRecord) -> ProjectAgent:
@@ -59,7 +79,7 @@ def list_agent_definitions() -> AgentDefinitionList:
     responses={
         200: {"description": "The agent definition."},
         **error_responses(
-            {404: "No agent definition has this key.", 422: VALIDATION_ERROR_RESPONSE}
+            {404: AgentDefinitionNotFoundError.detail, 422: VALIDATION_ERROR_RESPONSE}
         ),
     },
 )
@@ -73,14 +93,24 @@ def get_agent_definition(agent_key: AgentKeyPath) -> AgentDefinition:
     summary="Add an agent to a project",
     description=(
         "Adds an instance of an agent definition to the project, in any state but `deleting` "
-        "and `deleted`. The project's runtime lists it within about a minute."
+        f"and `deleted`; {PUBLISHED_WITHIN}."
     ),
     responses={
         201: created_response("The new agent."),
         **error_responses(
             {
-                404: "Project or agent definition not found.",
-                409: f"{DELETED_PROJECT} Or: {AgentNameTakenError.detail}",
+                404: error_cases(
+                    "The project or the agent definition doesn't exist.",
+                    ProjectNotFoundError,
+                    AgentDefinitionNotFoundError,
+                ),
+                409: error_cases(
+                    "The project's agents can't be changed, the name is taken, or the project "
+                    "has the maximum number of agents.",
+                    AgentsReadOnlyError,
+                    AgentNameTakenError,
+                    AgentLimitReachedError,
+                ),
                 422: VALIDATION_ERROR_RESPONSE,
             }
         ),
@@ -141,13 +171,11 @@ def get_project_agent(
     "/projects/{project_id}/agents/{agent_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Remove an agent from a project",
-    description=(
-        "Removes the agent for good. The project's runtime stops listing it within about a minute."
-    ),
+    description=(f"Removes the agent for good; {PUBLISHED_WITHIN}."),
     responses={
         204: {"description": "Agent removed."},
         **error_responses(
-            {404: AGENT_NOT_FOUND, 409: DELETED_PROJECT, 422: VALIDATION_ERROR_RESPONSE}
+            {404: AGENT_NOT_FOUND, 409: AgentsReadOnlyError.detail, 422: VALIDATION_ERROR_RESPONSE}
         ),
     },
 )

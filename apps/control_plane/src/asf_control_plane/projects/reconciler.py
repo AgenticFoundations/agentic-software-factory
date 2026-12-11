@@ -10,8 +10,7 @@ import structlog
 from asf_contracts.agents import PublishedAgent
 from sqlalchemy import Connection, Engine, Row, select, text, update
 
-from asf_control_plane.agents.entities import ProjectAgentRecord
-from asf_control_plane.agents.service import CATALOG
+from asf_control_plane.agents.service import published_agents
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_control_plane.resources.interface import ProjectRef, Resources
@@ -150,32 +149,13 @@ class Reconciler:
                 ProjectRecord.state_reason,
             ).order_by(ProjectRecord.created_at)
         ).all()
-        agents: dict[UUID, list[PublishedAgent]] = {}
-        for agent in connection.execute(
-            select(
-                ProjectAgentRecord.project_id,
-                ProjectAgentRecord.id,
-                ProjectAgentRecord.agent_key,
-                ProjectAgentRecord.name,
-            ).order_by(ProjectAgentRecord.name)
-        ):
-            definition = CATALOG[agent.agent_key]
-            agents.setdefault(agent.project_id, []).append(
-                PublishedAgent(
-                    id=agent.id,
-                    key=agent.agent_key,
-                    name=agent.name,
-                    system_prompt=definition.system_prompt,
-                    tools=tuple(definition.tools),
-                    capabilities=tuple(definition.capabilities),
-                )
-            )
+        agents = published_agents(connection)
         refs = {
             p.id: ProjectRef(
                 id=p.id,
                 slug=p.slug,
                 harness_version=p.harness_version,
-                agents=tuple(agents.get(p.id, ())),
+                agents=agents.get(p.id, ()),
             )
             for p in projects
         }
@@ -185,13 +165,20 @@ class Reconciler:
         due = [p for p in projects if self._is_due(p, refs[p.id])]
         transitions = [p for p in due if p.state != TARGET[p.state]]
         settled = [p for p in due if p.state == TARGET[p.state]]
-        # Never-checked projects first, then the longest overdue, so none waits behind the others.
-        settled.sort(key=lambda p: c.due_at if (c := self._checks.get(p.id)) else -math.inf)
+        # Never-checked projects and changed agents first, then the longest overdue, so none waits
+        # behind the others.
+        settled.sort(key=lambda p: self._recheck_order(p, refs[p.id]))
         rechecks = settled[:MAX_RECHECKS_PER_PASS]
         for project in transitions + rechecks:
             if self._stopping.is_set():
                 return
             self._reconcile(connection, project, refs[project.id])
+
+    def _recheck_order(self, project: ProjectRow, ref: ProjectRef) -> float:
+        check = self._checks.get(project.id)
+        if check is None or check.agents != ref.agents:
+            return -math.inf
+        return check.due_at
 
     def _is_due(self, project: ProjectRow, ref: ProjectRef) -> bool:
         check = self._checks.get(project.id)

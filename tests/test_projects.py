@@ -611,3 +611,40 @@ def test_agent_changes_reach_the_runtime_on_the_next_pass_not_the_next_recheck(
     ensured = len(resources.ensured)
     reconcile()
     assert len(resources.ensured) == ensured
+
+
+def test_an_agent_without_a_definition_is_skipped_without_blocking_other_projects(
+    client: TestClient, engine: Engine, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    broken = create(client)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO project_agents (id, project_id, agent_key, name) "
+                "VALUES (gen_random_uuid(), :project_id, 'retired', 'old')"
+            ),
+            {"project_id": broken["id"]},
+        )
+    other = create(client, slug="other")
+    with capture_logs() as logs:
+        reconcile()
+    assert project_of(client, other)["state"] == "active"
+    assert project_of(client, broken)["state"] == "active"
+    assert resources.agents["demo"] == []
+    assert "agent_definition_missing" in [line["event"] for line in logs]
+
+
+def test_a_failing_project_with_agents_still_backs_off(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    project = create(client)
+    reconcile()
+    client.post(f"{PROJECTS}/{project['id']}/agents", json={"agent_key": "greeting"})
+    resources.error = ResourcesUnavailableError()
+    reconcile()
+    reconcile()
+    assert project_of(client, project)["state_reason"] == ResourcesUnavailableError.detail
+    resources.error = None
+    ensured = len(resources.ensured)
+    reconcile()
+    assert len(resources.ensured) == ensured

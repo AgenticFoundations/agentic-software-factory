@@ -43,7 +43,7 @@ flowchart LR
 | Component | Role | Owns |
 |---|---|---|
 | **Control plane** | Single backend and front door. Provisions projects on Kubernetes, forwards users to runtimes. | Project config, resources and their status, the model gateway key |
-| **Runtime** | One per project. Runs the agent harness: agents, their tools and memory. Serves the project's own API (chat). Learns its agents from the `agents` ConfigMap the control plane writes, mounted as a file. Calls the LLM gateway itself, with the gateway key from its namespace's `llm-gateway` Secret (for now one key shared by every project). | The project's content: conversations, history, working data |
+| **Runtime** | One per project. Runs the agent harness: agents, their tools and memory. Serves the project's own API (chat). Learns its agents from the `agents` ConfigMap the control plane writes, mounted as a directory so changes reach it without a restart. Calls the LLM gateway itself, with the gateway key from its namespace's `llm-gateway` Secret (for now one key shared by every project). | The project's content: conversations, history, working data |
 | **Sandbox** | Where agents' commands run (tests, builds, file edits). Created on demand, up to `max_sandboxes` per project. | Nothing; it works on the project's workspace volume |
 | **Git sync job** | Short-lived job that pushes the workspace to GitHub (before delete) or clones it back (on restore). | The project's GitHub credential |
 | **Postgres** | Control plane database. In development a disposable container; deployed, a persistent Postgres (in the cluster, or managed, such as Aurora). | Project config only |

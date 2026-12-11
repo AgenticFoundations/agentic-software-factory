@@ -34,7 +34,10 @@ import type { ErrorType } from '../request';
  * A kind of agent that projects can use.
  */
 export interface AgentDefinition {
-  /** Stable identifier; used to add the agent to a project. */
+  /**
+     * Stable identifier; used to add the agent to a project. Lowercase letters, digits and dashes, 1-40 characters, starting and ending alphanumeric.
+     * @pattern ^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$
+     */
   key: string;
   /** Human-readable name. */
   name: string;
@@ -178,9 +181,12 @@ export interface ProjectAgent {
  * An agent to add to a project.
  */
 export interface ProjectAgentCreate {
-  /** Key of the agent definition to instantiate. */
+  /**
+     * Key of the agent definition to instantiate. Lowercase letters, digits and dashes, 1-40 characters, starting and ending alphanumeric.
+     * @pattern ^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$
+     */
   agent_key: string;
-  /** Unique within the project; defaults to `<agent_key>-<n>`. */
+  /** Unique within the project; defaults to `<agent_key>-<n>`. No control or invisible formatting characters. */
   name?: string | null;
 }
 
@@ -4835,7 +4841,7 @@ export const getAddProjectAgentUrl = (projectId: string,) => {
 }
 
 /**
- * Adds an instance of an agent definition to the project, in any state but `deleting` and `deleted`. The project's runtime lists it within about a minute.
+ * Adds an instance of an agent definition to the project, in any state but `deleting` and `deleted`; while the project's runtime is running, it reflects the change within about a minute.
  * @summary Add an agent to a project
  */
 export const addProjectAgent = async (projectId: string,
@@ -4889,7 +4895,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AddProjectAgentMutationVariables = {projectId: string;data: ProjectAgentCreate}
 
     /**
- * Adds an instance of an agent definition to the project, in any state but `deleting` and `deleted`. The project's runtime lists it within about a minute.
+ * Adds an instance of an agent definition to the project, in any state but `deleting` and `deleted`; while the project's runtime is running, it reflects the change within about a minute.
  * @summary Add an agent to a project
  */
 export const useAddProjectAgent = <TError = ErrorType<AddProjectAgent404 | AddProjectAgent409 | AddProjectAgent422 | AddProjectAgentDefault>,
@@ -5308,7 +5314,7 @@ export const getRemoveProjectAgentUrl = (projectId: string,
 }
 
 /**
- * Removes the agent for good. The project's runtime stops listing it within about a minute.
+ * Removes the agent for good; while the project's runtime is running, it reflects the change within about a minute.
  * @summary Remove an agent from a project
  */
 export const removeProjectAgent = async (projectId: string,
@@ -5362,7 +5368,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RemoveProjectAgentMutationVariables = {projectId: string;agentId: string}
 
     /**
- * Removes the agent for good. The project's runtime stops listing it within about a minute.
+ * Removes the agent for good; while the project's runtime is running, it reflects the change within about a minute.
  * @summary Remove an agent from a project
  */
 export const useRemoveProjectAgent = <TError = ErrorType<RemoveProjectAgent404 | RemoveProjectAgent409 | RemoveProjectAgent422 | RemoveProjectAgentDefault>,
