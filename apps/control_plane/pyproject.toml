@@ -6,6 +6,7 @@ dependencies = [
     "fastapi",
     "uvicorn",
     "pydantic",
+    "asf-contracts",
     "asf-model-client",
     "pydantic-ai-slim",
     "fastapi-problem-details",
@@ -33,6 +34,7 @@ build-backend = "hatchling.build"
 packages = ["src/asf_control_plane"]
 
 [tool.uv.sources]
+asf-contracts = { workspace = true }
 asf-model-client = { workspace = true }
 
 [tool.deptry.per_rule_ignores]

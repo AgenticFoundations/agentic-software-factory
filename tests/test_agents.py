@@ -1,0 +1,174 @@
+import threading
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from asf_control_plane.agents.service import load_catalog
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from sqlalchemy import Engine, text
+
+PROJECTS = "/api/v1/projects"
+
+
+def new_project(client: TestClient) -> str:
+    response = client.post(PROJECTS, json={"slug": f"p-{uuid4().hex[:8]}", "name": "P"})
+    return response.json()["id"]
+
+
+def add(client: TestClient, project_id: str, **fields: object) -> dict[str, Any]:
+    response = client.post(
+        f"{PROJECTS}/{project_id}/agents", json={"agent_key": "greeting", **fields}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_the_catalog_lists_and_gets_definitions(client: TestClient) -> None:
+    items = client.get("/api/v1/agents").json()["items"]
+    assert [d["key"] for d in items] == ["greeting"]
+    assert client.get("/api/v1/agents/greeting").json() == items[0]
+    missing = client.get("/api/v1/agents/nope")
+    assert (missing.status_code, missing.json()["detail"]) == (
+        404,
+        "No agent definition has this key.",
+    )
+
+
+def test_add_returns_the_agent_and_its_location(client: TestClient) -> None:
+    project_id = new_project(client)
+    response = client.post(f"{PROJECTS}/{project_id}/agents", json={"agent_key": "greeting"})
+    agent = response.json()
+    assert response.status_code == 201
+    assert agent | {"id": None, "created_at": None} == {
+        "id": None,
+        "project_id": project_id,
+        "agent_key": "greeting",
+        "name": "greeting-1",
+        "created_at": None,
+    }
+    assert client.get(response.headers["location"]).json() == agent
+
+
+def test_default_names_take_the_lowest_free_number(client: TestClient) -> None:
+    project_id = new_project(client)
+    first = add(client, project_id)
+    add(client, project_id)
+    client.delete(f"{PROJECTS}/{project_id}/agents/{first['id']}")
+    assert add(client, project_id)["name"] == "greeting-1"
+    assert add(client, project_id)["name"] == "greeting-3"
+
+
+def test_concurrent_adds_get_distinct_default_names(client: TestClient) -> None:
+    project_id = new_project(client)
+    names: list[str] = []
+    threads = [
+        threading.Thread(target=lambda: names.append(add(client, project_id)["name"]))
+        for _ in range(4)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(names) == ["greeting-1", "greeting-2", "greeting-3", "greeting-4"]
+
+
+def test_names_are_unique_per_project_only(client: TestClient) -> None:
+    project_id = new_project(client)
+    add(client, project_id, name="helper")
+    taken = client.post(
+        f"{PROJECTS}/{project_id}/agents", json={"agent_key": "greeting", "name": "helper"}
+    )
+    assert (taken.status_code, taken.json()["detail"]) == (
+        409,
+        "The project already has an agent with this name.",
+    )
+    assert add(client, new_project(client), name="helper")["name"] == "helper"
+
+
+def test_list_pages_by_name_and_only_the_projects_own(client: TestClient) -> None:
+    project_id = new_project(client)
+    for name in ["c", "a", "b"]:
+        add(client, project_id, name=name)
+    add(client, new_project(client), name="other")
+    url = f"{PROJECTS}/{project_id}/agents"
+    first = client.get(url, params={"limit": 2}).json()
+    second = client.get(url, params={"limit": 2, "cursor": first["next_cursor"]}).json()
+    assert [a["name"] for a in first["items"] + second["items"]] == ["a", "b", "c"]
+    assert second["next_cursor"] is None
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        pytest.param("POST", "agents", {"agent_key": "greeting"}, id="add"),
+        pytest.param("GET", "agents", None, id="list"),
+        pytest.param("GET", f"agents/{uuid4()}", None, id="get"),
+        pytest.param("DELETE", f"agents/{uuid4()}", None, id="remove"),
+    ],
+)
+def test_unknown_project_is_404(
+    client: TestClient, method: str, path: str, body: dict[str, str] | None
+) -> None:
+    response = client.request(method, f"{PROJECTS}/{uuid4()}/{path}", json=body)
+    assert (response.status_code, response.json()["detail"]) == (404, "Project not found.")
+
+
+def test_unknown_definition_or_agent_is_404(client: TestClient) -> None:
+    project_id = new_project(client)
+    url = f"{PROJECTS}/{project_id}/agents"
+    assert client.post(url, json={"agent_key": "nope"}).status_code == 404
+    assert client.get(f"{url}/{uuid4()}").status_code == 404
+    assert client.delete(f"{url}/{uuid4()}").status_code == 404
+
+
+def test_an_agent_is_reached_only_through_its_own_project(client: TestClient) -> None:
+    agent = add(client, new_project(client))
+    other = new_project(client)
+    assert client.get(f"{PROJECTS}/{other}/agents/{agent['id']}").status_code == 404
+    assert client.delete(f"{PROJECTS}/{other}/agents/{agent['id']}").status_code == 404
+
+
+def test_removed_agents_are_gone(client: TestClient) -> None:
+    project_id = new_project(client)
+    agent = add(client, project_id)
+    url = f"{PROJECTS}/{project_id}/agents/{agent['id']}"
+    assert client.delete(url).status_code == 204
+    assert client.get(url).status_code == 404
+    assert client.get(f"{PROJECTS}/{project_id}/agents").json()["items"] == []
+
+
+@pytest.mark.parametrize("state", ["deleting", "deleted"])
+def test_a_deleted_projects_agents_can_be_read_but_not_changed(
+    client: TestClient, engine: Engine, state: str
+) -> None:
+    project_id = new_project(client)
+    agent = add(client, project_id)
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE projects SET state = :state WHERE id = :id"),
+            {"state": state, "id": project_id},
+        )
+    url = f"{PROJECTS}/{project_id}/agents"
+    assert client.get(url).json()["items"] == [agent]
+    assert client.get(f"{url}/{agent['id']}").json() == agent
+    for response in [
+        client.post(url, json={"agent_key": "greeting"}),
+        client.delete(f"{url}/{agent['id']}"),
+    ]:
+        assert response.status_code == 409
+        assert response.json()["detail"] == "The project is already deleted."
+
+
+def test_catalog_files_are_keyed_by_name_and_reject_unknown_fields(tmp_path: Path) -> None:
+    (tmp_path / "helper.yaml").write_text(
+        "name: Helper\ndescription: Helps.\nsystem_prompt: Be kind.\ntools: []\n"
+        "capabilities: [chat]\n"
+    )
+    assert load_catalog(tmp_path)["helper"].key == "helper"
+    (tmp_path / "typo.yaml").write_text(
+        "name: T\ndescription: T.\nsystem_promt: T\ntools: []\ncapabilities: []\n"
+    )
+    with pytest.raises(ValidationError, match="system_promt"):
+        load_catalog(tmp_path)

@@ -7,8 +7,11 @@ from dataclasses import dataclass
 from uuid import UUID
 
 import structlog
+from asf_contracts.agents import PublishedAgent
 from sqlalchemy import Connection, Engine, Row, select, text, update
 
+from asf_control_plane.agents.entities import ProjectAgentRecord
+from asf_control_plane.agents.service import CATALOG
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_control_plane.resources.interface import ProjectRef, Resources
@@ -48,9 +51,10 @@ TARGET = {
 
 @dataclass(frozen=True)
 class Check:
-    """When a project is due again; a project whose state has changed since is due at once."""
+    """When a project is due again; one whose state or agents have changed since is due at once."""
 
     state: str
+    agents: tuple[PublishedAgent, ...]
     due_at: float
     failures: int = 0
 
@@ -146,10 +150,39 @@ class Reconciler:
                 ProjectRecord.state_reason,
             ).order_by(ProjectRecord.created_at)
         ).all()
+        agents: dict[UUID, list[PublishedAgent]] = {}
+        for agent in connection.execute(
+            select(
+                ProjectAgentRecord.project_id,
+                ProjectAgentRecord.id,
+                ProjectAgentRecord.agent_key,
+                ProjectAgentRecord.name,
+            ).order_by(ProjectAgentRecord.name)
+        ):
+            definition = CATALOG[agent.agent_key]
+            agents.setdefault(agent.project_id, []).append(
+                PublishedAgent(
+                    id=agent.id,
+                    key=agent.agent_key,
+                    name=agent.name,
+                    system_prompt=definition.system_prompt,
+                    tools=tuple(definition.tools),
+                    capabilities=tuple(definition.capabilities),
+                )
+            )
+        refs = {
+            p.id: ProjectRef(
+                id=p.id,
+                slug=p.slug,
+                harness_version=p.harness_version,
+                agents=tuple(agents.get(p.id, ())),
+            )
+            for p in projects
+        }
         # No transaction stays open while attempts run, so requests never wait on the reconciler.
         connection.commit()
         self._checks = {p.id: self._checks[p.id] for p in projects if p.id in self._checks}
-        due = [p for p in projects if self._is_due(p)]
+        due = [p for p in projects if self._is_due(p, refs[p.id])]
         transitions = [p for p in due if p.state != TARGET[p.state]]
         settled = [p for p in due if p.state == TARGET[p.state]]
         # Never-checked projects first, then the longest overdue, so none waits behind the others.
@@ -158,14 +191,18 @@ class Reconciler:
         for project in transitions + rechecks:
             if self._stopping.is_set():
                 return
-            self._reconcile(connection, project)
+            self._reconcile(connection, project, refs[project.id])
 
-    def _is_due(self, project: ProjectRow) -> bool:
+    def _is_due(self, project: ProjectRow, ref: ProjectRef) -> bool:
         check = self._checks.get(project.id)
-        return check is None or check.state != project.state or self._clock() >= check.due_at
+        return (
+            check is None
+            or check.state != project.state
+            or check.agents != ref.agents
+            or self._clock() >= check.due_at
+        )
 
-    def _reconcile(self, connection: Connection, project: ProjectRow) -> None:
-        ref = ProjectRef(id=project.id, slug=project.slug, harness_version=project.harness_version)
+    def _reconcile(self, connection: Connection, project: ProjectRow, ref: ProjectRef) -> None:
         done, reason = attempt(ref, project.state, self._get_resources)
         state = TARGET[project.state] if done else project.state
         changed = (state, reason) != (project.state, project.state_reason)
@@ -183,12 +220,14 @@ class Reconciler:
                 )
             previous = self._checks.get(project.id)
             failures = previous.failures + 1 if previous and previous.state == state else 1
-            self._checks[project.id] = Check(state, self._clock() + retry_delay(failures), failures)
+            self._checks[project.id] = Check(
+                state, ref.agents, self._clock() + retry_delay(failures), failures
+            )
             return
         if done and (state != project.state or project.state_reason):
             log.info("project_synced", log_id="f70277", project_id=str(project.id), state=state)
         if done:
-            self._checks[project.id] = Check(state, self._clock() + RECHECK_SECONDS)
+            self._checks[project.id] = Check(state, ref.agents, self._clock() + RECHECK_SECONDS)
         else:
             # Still under way (a removal, or a runtime starting): checked again on the next pass.
             self._checks.pop(project.id, None)

@@ -29,16 +29,22 @@ sequenceDiagram
     actor User
     participant CP as Control plane
     participant DB as Postgres
+    participant R as Reconciler
     participant K8s as Kubernetes
+    participant RT as Runtime
 
     User->>CP: POST /projects/{id}/agents {agent_key}
-    CP->>DB: insert project agent
-    alt pool has fewer than max_sandboxes
-        CP->>K8s: create sandbox pod
-    end
-    CP->>DB: assign agent to a sandbox (new one, or shared round-robin)
+    CP->>DB: insert project agent (409 if the project is deleted or the name taken)
     CP-->>User: 201 project agent + Location
+    R->>DB: next pass: the project's agents changed
+    R->>K8s: apply ConfigMap agents: each agent with its definition (mounted into the runtime as a file)
+    Note over K8s,RT: the file updates in place within about a minute
+    User->>CP: GET /projects/{id}/runtime/agents
+    CP->>RT: forward to /public/agents
+    RT-->>User: agents read from the file
 ```
+
+Removing an agent works the same way. The runtime never calls the control plane for its agents.
 
 ## Chat with an agent
 

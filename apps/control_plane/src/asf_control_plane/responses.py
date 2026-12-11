@@ -23,9 +23,13 @@ def error_response(
     }
 
 
-def error_responses(described: dict[int, str]) -> dict[int | str, dict[str, Any]]:
+def error_responses(
+    described: dict[int, str | dict[str, Any]],
+) -> dict[int | str, dict[str, Any]]:
+    """Each status with its description, or a response built elsewhere, ordered by status."""
     return {
-        status: error_response(status, description) for status, description in described.items()
+        status: error_response(status, value) if isinstance(value, str) else value
+        for status, value in sorted(described.items())
     }
 
 

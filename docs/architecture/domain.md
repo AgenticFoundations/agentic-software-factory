@@ -32,8 +32,7 @@ classDiagram
         uuid id
         str name
         str agent_key
-        str sandbox_name
-        AgentStatus status
+        datetime created_at
     }
 
     class Runtime {
@@ -45,7 +44,6 @@ classDiagram
         uuid project_id
         str name
         SandboxPhase phase
-        list~uuid~ agent_ids
         datetime created_at
     }
 
@@ -53,14 +51,13 @@ classDiagram
     Project "1" *-- "0..max_sandboxes" Sandbox : sandbox pool
     Project "1" *-- "*" ProjectAgent : agents
     AgentDefinition "1" <-- "*" ProjectAgent : instance of
-    ProjectAgent "*" --> "0..1" Sandbox : works in
 ```
 
 | Entity | Stored in | Description |
 |---|---|---|
 | **Project** | Control plane (Postgres) | A unit of work with its own namespace. `slug` names the namespace (`asf-<slug>`). |
-| **AgentDefinition** | Code | A kind of agent: system prompt, tools and capabilities (such as `chat`). |
-| **ProjectAgent** | Control plane (Postgres) | An agent added to a project. Projects and agent definitions are many-to-many; each pairing is an instance with its own name and sandbox. |
+| **AgentDefinition** | Code (control plane) | A kind of agent: system prompt, tools and capabilities (such as `chat`). Published to the runtime with each agent of that kind. |
+| **ProjectAgent** | Control plane (Postgres) | An agent added to a project. Projects and agent definitions are many-to-many; each pairing is an instance with its own name. The control plane publishes a project's agents to its runtime. Deleted projects keep their agents, read-only. |
 | **Runtime** | Kubernetes | The project's runtime pod, running the project's pinned harness version. |
 | **Sandbox** | Kubernetes | A sandbox pod in the project's pool. |
 

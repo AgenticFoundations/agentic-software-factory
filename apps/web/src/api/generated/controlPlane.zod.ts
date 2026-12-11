@@ -83,15 +83,17 @@ export const UpdateProjectBody = zod.object({
 
 
 /**
- * Adds an instance of an agent definition. It gets its own sandbox while the project has fewer than `max_sandboxes`; otherwise it shares one, assigned round-robin.
+ * Adds an instance of an agent definition to the project, in any state but `deleting` and `deleted`. The project's runtime lists it within about a minute.
  * @summary Add an agent to a project
  */
 export const addProjectAgentBodyNameOneMin = 1;
 export const addProjectAgentBodyNameOneMax = 60;
 
 
+export const addProjectAgentBodyNameOneRegExp = new RegExp('^[^\\x00]*$');
+
 
 export const AddProjectAgentBody = zod.object({
   "agent_key": zod.string().describe('Key of the agent definition to instantiate.'),
-  "name": zod.union([zod.string().min(addProjectAgentBodyNameOneMin).max(addProjectAgentBodyNameOneMax),zod.null()]).optional().describe('Unique within the project; defaults to `<agent_key>-<n>`.')
+  "name": zod.union([zod.string().min(addProjectAgentBodyNameOneMin).max(addProjectAgentBodyNameOneMax).regex(addProjectAgentBodyNameOneRegExp),zod.null()]).optional().describe('Unique within the project; defaults to `<agent_key>-<n>`.')
 }).describe('An agent to add to a project.')

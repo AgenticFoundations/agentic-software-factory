@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
+from asf_contracts.agents import PublishedAgent
+
 from asf_control_plane.errors import ControlPlaneError
 
 
@@ -10,6 +12,8 @@ class ProjectRef:
     id: UUID
     slug: str
     harness_version: str
+    # The agents its runtime serves, ordered by name.
+    agents: tuple[PublishedAgent, ...] = ()
 
 
 class Resources(Protocol):

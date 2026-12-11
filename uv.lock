@@ -12,6 +12,7 @@ resolution-markers = [
 [manifest]
 members = [
     "asf",
+    "asf-contracts",
     "asf-control-plane",
     "asf-model-client",
     "asf-project-runtime",
@@ -253,6 +254,7 @@ name = "asf"
 version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "asf-contracts" },
     { name = "asf-control-plane" },
     { name = "asf-model-client" },
     { name = "asf-project-runtime" },
@@ -280,6 +282,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "asf-contracts", editable = "packages/contracts" },
     { name = "asf-control-plane", editable = "apps/control_plane" },
     { name = "asf-model-client", editable = "packages/model_client" },
     { name = "asf-project-runtime", editable = "apps/project_runtime" },
@@ -306,12 +309,28 @@ dev = [
 ]
 
 [[package]]
+name = "asf-contracts"
+version = "0.0.0"
+source = { editable = "packages/contracts" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic" },
+    { name = "pyyaml" },
+]
+
+[[package]]
 name = "asf-control-plane"
 version = "0.0.0"
 source = { editable = "apps/control_plane" }
 dependencies = [
     { name = "alembic" },
     { name = "anyio" },
+    { name = "asf-contracts" },
     { name = "asf-model-client" },
     { name = "asgi-correlation-id" },
     { name = "fastapi" },
@@ -336,6 +355,7 @@ dependencies = [
 requires-dist = [
     { name = "alembic" },
     { name = "anyio" },
+    { name = "asf-contracts", editable = "packages/contracts" },
     { name = "asf-model-client", editable = "packages/model_client" },
     { name = "asgi-correlation-id" },
     { name = "fastapi" },
@@ -380,6 +400,7 @@ name = "asf-project-runtime"
 version = "0.0.0"
 source = { editable = "apps/project_runtime" }
 dependencies = [
+    { name = "asf-contracts" },
     { name = "asf-model-client" },
     { name = "fastapi" },
     { name = "fastapi-problem-details" },
@@ -391,6 +412,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "asf-contracts", editable = "packages/contracts" },
     { name = "asf-model-client", editable = "packages/model_client" },
     { name = "fastapi" },
     { name = "fastapi-problem-details" },

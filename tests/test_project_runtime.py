@@ -1,17 +1,33 @@
 from collections.abc import Iterator
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
+import yaml
 from asf_project_runtime.main import create_app, get_model
 from fastapi.testclient import TestClient
 from pydantic_ai.exceptions import ModelHTTPError, ModelServerError
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ThinkingPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelResponse,
+    SystemPromptPart,
+    TextPart,
+    ThinkingPart,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 
 ASK = "/public/ask-model"
 UPSTREAM_BODY = "upstream-body-with-the-prompt"
+AGENT = {
+    "id": "5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f",
+    "key": "chat",
+    "name": "chat-1",
+    "system_prompt": "Answer like a pirate.",
+    "tools": [],
+    "capabilities": ["chat"],
+}
 
 
 def client_with_model(model: Model) -> TestClient:
@@ -51,7 +67,7 @@ def test_health_is_public() -> None:
 def test_documents_its_own_api() -> None:
     spec = create_app().openapi()
     assert spec["info"]["title"] == "ASF Project Runtime"
-    assert set(spec["paths"]) == {"/public/healthz", ASK}
+    assert set(spec["paths"]) == {"/public/healthz", ASK, "/public/agents"}
     assert spec["paths"][ASK]["post"]["operationId"] == "ask_model"
 
 
@@ -126,3 +142,49 @@ def test_missing_gateway_settings_fail_startup_without_echoing_the_key(
     with pytest.raises(ValueError, match="base_url") as raised, TestClient(create_app()):
         pass
     assert key not in str(raised.value)
+
+
+def test_agents_are_read_from_the_file_on_every_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agents = tmp_path / "agents.yaml"
+    monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
+    client = TestClient(create_app())
+    agents.write_text("[]")
+    assert client.get("/public/agents").json() == {"items": []}
+    agents.write_text(yaml.safe_dump([AGENT]))
+    assert client.get("/public/agents").json() == {"items": [AGENT]}
+
+
+def test_without_an_agents_file_there_are_no_agents(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ASF_AGENTS_PATH", raising=False)
+    assert TestClient(create_app()).get("/public/agents").json() == {"items": []}
+
+
+def system_prompts_seen(seen: list[str]) -> FunctionModel:
+    def fn(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        seen.extend(
+            part.content
+            for message in messages
+            for part in message.parts
+            if isinstance(part, SystemPromptPart)
+        )
+        return ModelResponse(parts=[TextPart("arr")])
+
+    return FunctionModel(fn, model_name="local-coder")
+
+
+def test_ask_uses_the_agents_system_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    agents = tmp_path / "agents.yaml"
+    agents.write_text(yaml.safe_dump([AGENT]))
+    monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
+    seen: list[str] = []
+    client = client_with_model(system_prompts_seen(seen))
+    assert client.post(ASK, json={"prompt": "hi", "agent_id": AGENT["id"]}).status_code == 200
+    assert seen == ["Answer like a pirate."]
+    seen.clear()
+    assert client.post(ASK, json={"prompt": "hi"}).status_code == 200
+    assert seen == []
+    unknown = client.post(ASK, json={"prompt": "hi", "agent_id": str(uuid4())})
+    assert unknown.status_code == 404
+    assert unknown.headers["content-type"] == "application/problem+json"

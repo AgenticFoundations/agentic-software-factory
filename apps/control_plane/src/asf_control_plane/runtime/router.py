@@ -8,7 +8,7 @@ from starlette.concurrency import run_in_threadpool
 from asf_control_plane.dependencies import RuntimeAccessDep, RuntimeHttpDep, get_session
 from asf_control_plane.params import ProjectIdPath
 from asf_control_plane.projects.errors import ProjectNotFoundError
-from asf_control_plane.responses import error_responses
+from asf_control_plane.responses import VALIDATION_ERROR_RESPONSE, error_responses
 from asf_control_plane.runtime import service
 from asf_control_plane.runtime.errors import (
     RuntimeDeletedError,
@@ -74,6 +74,7 @@ for method in ["GET", "POST", "PUT", "PATCH", "DELETE"]:
                     400: RuntimePathError.detail,
                     404: ProjectNotFoundError.detail,
                     409: RuntimeDeletedError.detail,
+                    422: VALIDATION_ERROR_RESPONSE,
                     503: RuntimeUnavailableError.detail,
                 }
             ),

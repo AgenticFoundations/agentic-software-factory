@@ -14,7 +14,8 @@ from asf_control_plane.projects.errors import (
 )
 from asf_control_plane.projects.schemas import Project, ProjectCreate, ProjectList, ProjectUpdate
 from asf_control_plane.responses import (
-    NOT_IMPLEMENTED_RESPONSES,
+    NOT_IMPLEMENTED_DETAIL,
+    VALIDATION_ERROR_RESPONSE,
     created_response,
     error_responses,
 )
@@ -37,7 +38,7 @@ def to_project(record: ProjectRecord) -> Project:
     ),
     responses={
         201: created_response("The new project."),
-        **error_responses({409: SlugTakenError.detail}),
+        **error_responses({409: SlugTakenError.detail, 422: VALIDATION_ERROR_RESPONSE}),
     },
 )
 def create_project(
@@ -57,7 +58,7 @@ def create_project(
     description="Every project except those being deleted or deleted, newest first.",
     responses={
         200: {"description": "A page of projects."},
-        **error_responses({400: InvalidCursorError.detail}),
+        **error_responses({400: InvalidCursorError.detail, 422: VALIDATION_ERROR_RESPONSE}),
     },
 )
 def list_projects(page: PageParams, session: SessionDep) -> ProjectList:
@@ -71,7 +72,7 @@ def list_projects(page: PageParams, session: SessionDep) -> ProjectList:
     description="The project and its current state.",
     responses={
         200: {"description": "The project."},
-        **error_responses({404: ProjectNotFoundError.detail}),
+        **error_responses({404: ProjectNotFoundError.detail, 422: VALIDATION_ERROR_RESPONSE}),
     },
 )
 def get_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
@@ -84,7 +85,13 @@ def get_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
     description="Changes name, description or `max_sandboxes`. A deleted project can't be changed.",
     responses={
         200: {"description": "The updated project."},
-        **error_responses({404: ProjectNotFoundError.detail, 409: ProjectDeletedError.detail}),
+        **error_responses(
+            {
+                404: ProjectNotFoundError.detail,
+                409: ProjectDeletedError.detail,
+                422: VALIDATION_ERROR_RESPONSE,
+            }
+        ),
     },
 )
 def update_project(project_id: ProjectIdPath, body: ProjectUpdate, session: SessionDep) -> Project:
@@ -100,7 +107,13 @@ def update_project(project_id: ProjectIdPath, body: ProjectUpdate, session: Sess
     ),
     responses={
         200: {"description": "The project, now `stopping`."},
-        **error_responses({404: ProjectNotFoundError.detail, 409: ProjectNotActiveError.detail}),
+        **error_responses(
+            {
+                404: ProjectNotFoundError.detail,
+                409: ProjectNotActiveError.detail,
+                422: VALIDATION_ERROR_RESPONSE,
+            }
+        ),
     },
 )
 def stop_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
@@ -116,7 +129,13 @@ def stop_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
     ),
     responses={
         200: {"description": "The project, now `starting`."},
-        **error_responses({404: ProjectNotFoundError.detail, 409: ProjectNotStoppedError.detail}),
+        **error_responses(
+            {
+                404: ProjectNotFoundError.detail,
+                409: ProjectNotStoppedError.detail,
+                422: VALIDATION_ERROR_RESPONSE,
+            }
+        ),
     },
 )
 def start_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
@@ -133,7 +152,13 @@ def start_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
     ),
     responses={
         200: {"description": "The project, now `deleting`."},
-        **error_responses({404: ProjectNotFoundError.detail, 409: ProjectDeletedError.detail}),
+        **error_responses(
+            {
+                404: ProjectNotFoundError.detail,
+                409: ProjectDeletedError.detail,
+                422: VALIDATION_ERROR_RESPONSE,
+            }
+        ),
     },
 )
 def delete_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
@@ -148,12 +173,13 @@ def delete_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
         "Conversations are not restored."
     ),
     responses={
-        **NOT_IMPLEMENTED_RESPONSES,
         200: {"description": "The project, now `active`."},
         **error_responses(
             {
                 404: ProjectNotFoundError.detail,
                 409: "The project is not deleted.",
+                422: VALIDATION_ERROR_RESPONSE,
+                501: NOT_IMPLEMENTED_DETAIL,
             }
         ),
     },
@@ -165,11 +191,16 @@ def restore_project(project_id: ProjectIdPath) -> Project:
 @router.get(
     "/{project_id}/sandboxes",
     summary="List a project's sandboxes",
-    description="The project's sandboxes as they are now, with the agents in each.",
+    description="The project's sandboxes as they are now.",
     responses={
-        **NOT_IMPLEMENTED_RESPONSES,
         200: {"description": "A page of sandboxes."},
-        **error_responses({404: ProjectNotFoundError.detail}),
+        **error_responses(
+            {
+                404: ProjectNotFoundError.detail,
+                422: VALIDATION_ERROR_RESPONSE,
+                501: NOT_IMPLEMENTED_DETAIL,
+            }
+        ),
     },
 )
 def list_project_sandboxes(project_id: ProjectIdPath, page: PageParams) -> SandboxList:

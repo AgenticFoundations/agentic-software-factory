@@ -22,7 +22,7 @@ def client() -> TestClient:
 
 
 def test_unbuilt_endpoint_is_a_501_problem(client: TestClient) -> None:
-    response = client.get("/api/v1/agents")
+    response = client.get("/api/v1/admin/projects")
     assert response.status_code == 501
     assert response.headers["content-type"] == PROBLEM
     assert response.json()["detail"] == "Not implemented yet."

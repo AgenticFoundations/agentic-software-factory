@@ -1,4 +1,5 @@
 import base64
+import dataclasses
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -6,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 import yaml
+from asf_contracts.agents import PublishedAgent
 from asf_control_plane.resources.interface import (
     ProjectRef,
     ResourcesConflictError,
@@ -338,6 +340,46 @@ def test_a_new_gateway_key_restarts_the_runtime(
     rotated = GATEWAY.model_copy(update={"api_key": SecretStr(uuid4().hex)})
     KubernetesResources(api_client, rotated).ensure(project)
     assert gateway_hash(api_client, name) != before
+
+
+def read_agents(api_client: client.ApiClient, namespace: str) -> list[dict[str, str]]:
+    config_map = client.CoreV1Api(api_client).read_namespaced_config_map("agents", namespace)
+    return yaml.safe_load(as_dict(api_client, config_map)["data"]["agents.yaml"])
+
+
+def test_ensure_publishes_the_projects_agents_to_its_runtime(
+    resources: KubernetesResources, api_client: client.ApiClient
+) -> None:
+    project = new_project()
+    name = f"asf-{project.slug}"
+    resources.ensure(project)
+    assert read_agents(api_client, name) == []
+    pod_spec = read_runtime(api_client, "deployment", name)["spec"]["template"]["spec"]
+    container = pod_spec["containers"][0]
+    assert {"name": "ASF_AGENTS_PATH", "value": "/etc/asf/agents/agents.yaml"} in container["env"]
+    assert container["volumeMounts"] == [
+        {"name": "agents", "mountPath": "/etc/asf/agents", "readOnly": True}
+    ]
+    assert pod_spec["volumes"][0]["configMap"]["name"] == "agents"
+    agent = PublishedAgent(
+        id=uuid4(),
+        key="chat",
+        name="chat-1",
+        system_prompt="Be brief.",
+        tools=("run_command",),
+        capabilities=("chat",),
+    )
+    resources.ensure(dataclasses.replace(project, agents=(agent,)))
+    assert read_agents(api_client, name) == [
+        {
+            "id": str(agent.id),
+            "key": "chat",
+            "name": "chat-1",
+            "system_prompt": "Be brief.",
+            "tools": ["run_command"],
+            "capabilities": ["chat"],
+        }
+    ]
 
 
 def test_the_runtime_is_reached_at_its_service_in_the_project_namespace() -> None:

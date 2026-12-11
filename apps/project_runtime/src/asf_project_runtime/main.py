@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from typing import Annotated, Literal
+from uuid import UUID
 
 import fastapi_problem_details
 import structlog
@@ -12,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelAPIError, OutputTokenLimitExceeded, UnexpectedModelBehavior
 from pydantic_ai.models import Model
+
+from asf_project_runtime import agents
 
 log = structlog.stdlib.get_logger(__name__)
 
@@ -30,7 +33,13 @@ class AskRequest(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
         json_schema_extra={
-            "examples": [{"prompt": "Reply with one word: pong", "max_tokens": 1024}]
+            "examples": [
+                {
+                    "prompt": "Reply with one word: pong",
+                    "max_tokens": 1024,
+                    "agent_id": "5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f",
+                }
+            ]
         },
     )
 
@@ -45,6 +54,11 @@ class AskRequest(BaseModel):
         le=4096,  # bounds what one call can generate on the shared gateway
         description="Generation limit. Reasoning models spend tokens thinking, so small "
         "values may leave none for the answer.",
+    )
+    agent_id: UUID | None = Field(
+        default=None,
+        description="One of the project's agents: the model answers with that agent's system "
+        "prompt. Omitted: no system prompt.",
     )
 
 
@@ -89,9 +103,11 @@ async def healthz() -> HealthResponse:
 @public.post(
     "/ask-model",
     summary="Ask the model a question",
-    description="Sends one prompt to the project's default model and returns its answer.",
+    description="Sends one prompt to the project's default model and returns its answer. "
+    "Temporary, for testing model access until agents can chat.",
     responses={
         200: {"description": "The model answered."},
+        404: {"description": "The project has no agent with this `agent_id`."},
         502: {
             "description": "The gateway rejected the request (bad key, unknown model), or the "
             "model gave no usable answer (e.g. `max_tokens` used up)."
@@ -100,8 +116,16 @@ async def healthz() -> HealthResponse:
     },
 )
 async def ask_model(body: AskRequest, model: Annotated[Model, Depends(get_model)]) -> AskResponse:
+    system_prompt: list[str] = []
+    if body.agent_id:
+        agent = next((a for a in agents.load_agents() if a.id == body.agent_id), None)
+        if agent is None:
+            raise HTTPException(404, "The project has no agent with this id.")
+        system_prompt.append(agent.system_prompt)
     try:
-        result = await Agent(model).run(body.prompt, model_settings={"max_tokens": body.max_tokens})
+        result = await Agent(model, system_prompt=system_prompt).run(
+            body.prompt, model_settings={"max_tokens": body.max_tokens}
+        )
     except OutputTokenLimitExceeded as exc:
         raise HTTPException(502, "The model used all max_tokens before answering.") from exc
     except UnexpectedModelBehavior as exc:
@@ -125,4 +149,5 @@ def create_app() -> FastAPI:
     )
     fastapi_problem_details.init_app(app)
     app.include_router(public)
+    app.include_router(agents.router)
     return app

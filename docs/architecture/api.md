@@ -20,7 +20,7 @@ The live, detailed reference is the control plane's OpenAPI docs at `/docs` (Swa
 | `POST` | `/projects/{project_id}/start` | Resume development |
 | `DELETE` | `/projects/{project_id}` | Delete (soft): resources removed in the background, config kept, restorable |
 | `POST` | `/projects/{project_id}/restore` | Restore a deleted project from its config and its GitHub repository |
-| `GET` | `/projects/{project_id}/sandboxes` | The project's sandboxes as they are now, with the agents in each |
+| `GET` | `/projects/{project_id}/sandboxes` | The project's sandboxes as they are now |
 
 ### Agents
 | Method | Path | Does |
@@ -60,7 +60,8 @@ Paths as the runtime serves them; through the proxy, drop `/public` (`/api/v1/pr
 | Method | Path | Does |
 |---|---|---|
 | `GET` | `/public/healthz` | Health check: the runtime is serving requests |
-| `POST` | `/public/ask-model` | Send one prompt to the project's default model, straight to the LLM gateway |
+| `POST` | `/public/ask-model` | Send one prompt to the project's default model, straight to the LLM gateway, optionally with one agent's system prompt (temporary, for testing) |
+| `GET` | `/public/agents` | The project's agents with their definitions, as the control plane published them |
 | `POST` | `/public/agents/{agent_id}/chat` | Send a message; the reply streams back as server-sent events, with the agent's tool steps |
 | `GET` | `/public/agents/{agent_id}/sessions/{session_id}` | A chat session's history |
 
