@@ -11,7 +11,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from asf_control_plane.admin.router import router as admin_router
 from asf_control_plane.agents.router import router as agents_router
-from asf_control_plane.dependencies import get_engine, get_resources, get_role_model_factory
+from asf_control_plane.dependencies import (
+    RuntimeSettings,
+    get_engine,
+    get_resources,
+    get_role_model_factory,
+)
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.health.router import router as health_router
 from asf_control_plane.llm.router import router as llm_router
@@ -23,6 +28,7 @@ from asf_control_plane.responses import (
     VALIDATION_ERROR_RESPONSE,
     error_response,
 )
+from asf_control_plane.runtime.router import router as runtime_router
 from asf_control_plane.web import web_ui
 
 log = structlog.stdlib.get_logger(__name__)
@@ -43,6 +49,7 @@ TAGS = [
     {"name": "health", "description": "Whether the service is up and ready to serve."},
     {"name": "llm", "description": "Model access through the gateway."},
     {"name": "projects", "description": "Projects and their lifecycle."},
+    {"name": "runtime", "description": "Each project's own API, served by its runtime."},
     {"name": "agents", "description": "Agent definitions and the agents in each project."},
     {"name": "admin", "description": "Every provisioned resource, across projects."},
 ]
@@ -52,6 +59,7 @@ TAGS = [
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Fail on bad config at startup. The engine connects lazily: a down database won't block it.
     get_role_model_factory()
+    RuntimeSettings()
     engine = get_engine()
     reconciler = Reconciler(engine, get_resources)
     reconciler.start()
@@ -125,6 +133,7 @@ def create_app() -> FastAPI:
     api_v1 = APIRouter(prefix="/api/v1", responses={422: VALIDATION_ERROR_RESPONSE})
     api_v1.include_router(llm_router)
     api_v1.include_router(projects_router)
+    api_v1.include_router(runtime_router)
     api_v1.include_router(agents_router)
     api_v1.include_router(admin_router)
     app.include_router(api_v1)

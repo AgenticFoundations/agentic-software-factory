@@ -150,6 +150,7 @@ source_modules = [
   "asf_control_plane.params",
   "asf_control_plane.resources",
   "asf_control_plane.responses",
+  "asf_control_plane.runtime_access",
   "asf_control_plane.web",
 ]
 forbidden_modules = [
@@ -158,6 +159,7 @@ forbidden_modules = [
   "asf_control_plane.health",
   "asf_control_plane.llm",
   "asf_control_plane.projects",
+  "asf_control_plane.runtime",
   "asf_control_plane.sandboxes",
 ]
 
@@ -177,6 +179,7 @@ containers = [
   "asf_control_plane.health",
   "asf_control_plane.llm",
   "asf_control_plane.projects",
+  "asf_control_plane.runtime",
   "asf_control_plane.sandboxes",
 ]
 layers = ["(router) | (reconciler)", "(service)", "(errors) | (schemas) | (entities)"]

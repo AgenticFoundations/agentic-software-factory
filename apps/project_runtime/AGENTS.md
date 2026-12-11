@@ -2,6 +2,10 @@
 
 One per project, released as the harness (`harness/vX.Y.Z`): runs the project's agents and owns its conversations and data. Reaches only its own project's sandboxes.
 
+## Rules
+- Users reach the runtime only through the control plane's forward, which reaches routes under `/public` and nothing else. Put a route there only if any user of the project may call it; everything else stays outside `/public`.
+- The forward passes no credentials or cookies, and only content headers come back: don't rely on cookies, `Set-Cookie`, redirects or custom response headers.
+
 ## Planned features
 Feature folders inside the app, each added when it is built:
 - `harness`: the agent step loop: roles, prompts, tool-call handling, pause checks between steps.

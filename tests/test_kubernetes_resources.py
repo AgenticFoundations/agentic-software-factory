@@ -257,6 +257,11 @@ def test_ensure_starts_the_runtime_at_the_project_version(
         time.sleep(1)
 
 
+def test_the_runtime_is_reached_at_its_service_in_the_project_namespace() -> None:
+    resources = KubernetesResources(client.ApiClient())
+    assert resources.url("demo") == "http://runtime.asf-demo.svc:8000"
+
+
 def test_ensure_restores_a_changed_or_deleted_runtime(
     resources: KubernetesResources, api_client: client.ApiClient
 ) -> None:

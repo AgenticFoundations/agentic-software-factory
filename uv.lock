@@ -311,10 +311,12 @@ version = "0.0.0"
 source = { editable = "apps/control_plane" }
 dependencies = [
     { name = "alembic" },
+    { name = "anyio" },
     { name = "asf-model-client" },
     { name = "asgi-correlation-id" },
     { name = "fastapi" },
     { name = "fastapi-problem-details" },
+    { name = "httpx" },
     { name = "kubernetes" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
@@ -333,10 +335,12 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "alembic" },
+    { name = "anyio" },
     { name = "asf-model-client", editable = "packages/model_client" },
     { name = "asgi-correlation-id" },
     { name = "fastapi" },
     { name = "fastapi-problem-details" },
+    { name = "httpx" },
     { name = "kubernetes" },
     { name = "psycopg", extras = ["binary"] },
     { name = "pydantic" },

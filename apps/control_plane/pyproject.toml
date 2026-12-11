@@ -21,6 +21,8 @@ dependencies = [
     "kubernetes",
     "urllib3",
     "pyyaml",
+    "httpx",
+    "anyio",
 ]
 
 [build-system]

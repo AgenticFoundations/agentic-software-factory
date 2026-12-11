@@ -51,8 +51,8 @@ sequenceDiagram
     participant SB as Sandbox
     participant LLM as LLM gateway
 
-    User->>CP: POST /projects/{id}/runtime/public/agents/{agent_id}/chat
-    CP->>RT: forward
+    User->>CP: POST /projects/{id}/runtime/agents/{agent_id}/chat
+    CP->>RT: forward to /public/agents/{agent_id}/chat
     RT->>RT: load session, append user message
     loop until the agent answers
         RT->>CP: model call (model proxy)
@@ -65,6 +65,26 @@ sequenceDiagram
     end
     RT->>RT: save reply
     RT-->>User: stream final reply (via CP)
+```
+
+## Reach a runtime
+
+The forward is the same everywhere; only where the runtime answers differs. Deployed, each project's runtime is reached at its Service address in the cluster. In development (`ASF_RUNTIME_URL`), every project's requests go to the one runtime `make dev` runs on the host. The forward refuses projects being deleted or deleted, and otherwise forwards in any state: a runtime not up yet answers `503`.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant CP as Control plane
+    participant RT as Runtime
+
+    User->>CP: GET /projects/{id}/runtime/healthz
+    CP->>CP: project exists and isn't deleted
+    alt deployed
+        CP->>RT: GET http://runtime.asf-<slug>.svc:8000/public/healthz
+    else development
+        CP->>RT: GET http://127.0.0.1:8001/public/healthz
+    end
+    RT-->>User: response, streamed back as it arrives (via CP)
 ```
 
 ## Stop and start
