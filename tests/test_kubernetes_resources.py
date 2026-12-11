@@ -8,10 +8,11 @@ import yaml
 from asf_control_plane.resources.interface import (
     ProjectRef,
     ResourcesConflictError,
+    ResourcesNotStartingError,
     ResourcesRejectedError,
     ResourcesUnavailableError,
 )
-from asf_control_plane.resources.kubernetes import KubernetesResources
+from asf_control_plane.resources.kubernetes import KubernetesResources, runtime_running
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
 from testcontainers.community.k3s import K3SContainer
@@ -234,7 +235,8 @@ def test_ensure_starts_the_runtime_at_the_project_version(
     resources: KubernetesResources, api_client: client.ApiClient
 ) -> None:
     project = new_project()
-    resources.ensure(project)
+    # The image for this version doesn't exist, so the runtime never becomes available.
+    assert resources.ensure(project) is False
     name = f"asf-{project.slug}"
     pod_spec = read_runtime(api_client, "deployment", name)["spec"]["template"]["spec"]
     assert pod_spec["containers"][0]["image"] == "ghcr.io/agenticfoundations/asf-runtime:1.2.3"
@@ -268,6 +270,57 @@ def test_ensure_restores_a_changed_or_deleted_runtime(
     apps.patch_namespaced_deployment("runtime", name, swapped)
     client.CoreV1Api(api_client).delete_namespaced_service("runtime", name)
     resources.ensure(project)
+    rerouted = {"spec": {"ports": [{"name": "http", "port": 8000, "targetPort": 8001}]}}
+    client.CoreV1Api(api_client).patch_namespaced_service("runtime", name, rerouted)
+    resources.ensure(project)
+    assert read_runtime(api_client, "service", name)["spec"]["ports"][0]["targetPort"] == 8000
     pod_spec = read_runtime(api_client, "deployment", name)["spec"]["template"]["spec"]
     assert pod_spec["containers"][0]["image"] == "ghcr.io/agenticfoundations/asf-runtime:1.2.3"
     assert read_runtime(api_client, "service", name)["metadata"]["name"] == "runtime"
+
+
+def deployment(
+    generation: int = 2, conditions: list[dict[str, str]] | None = None, **status: int
+) -> dict[str, Any]:
+    return {
+        "metadata": {"generation": generation},
+        "spec": {"replicas": 1},
+        "status": {"observedGeneration": 2, **status, "conditions": conditions or []},
+    }
+
+
+STALLED = [{"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded"}]
+
+
+@pytest.mark.parametrize(
+    ("applied", "running"),
+    [
+        pytest.param(deployment(), False, id="no-pods-yet"),
+        pytest.param(
+            deployment(generation=3, replicas=1, updatedReplicas=1, availableReplicas=1),
+            False,
+            id="change-not-seen-yet",
+        ),
+        pytest.param(
+            deployment(replicas=2, updatedReplicas=1, availableReplicas=1), False, id="rolling-out"
+        ),
+        pytest.param(deployment(replicas=1, updatedReplicas=1), False, id="starting"),
+        pytest.param(
+            deployment(replicas=1, updatedReplicas=1, availableReplicas=1), True, id="running"
+        ),
+        pytest.param(
+            deployment(conditions=STALLED, replicas=1, updatedReplicas=1, availableReplicas=1),
+            True,
+            id="recovered-after-stalling",
+        ),
+    ],
+)
+def test_the_runtime_is_running_once_its_current_version_is_available(
+    applied: dict[str, Any], running: bool
+) -> None:
+    assert runtime_running(applied) is running
+
+
+def test_a_runtime_that_stops_progressing_does_not_start() -> None:
+    with pytest.raises(ResourcesNotStartingError):
+        runtime_running(deployment(conditions=STALLED, replicas=1, updatedReplicas=1))

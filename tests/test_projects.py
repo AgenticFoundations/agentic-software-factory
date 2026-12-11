@@ -27,6 +27,7 @@ from asf_control_plane.resources.interface import (
     ProjectRef,
     Resources,
     ResourcesConflictError,
+    ResourcesNotStartingError,
     ResourcesRejectedError,
     ResourcesUnavailableError,
 )
@@ -57,9 +58,10 @@ class FakeResources:
         self.error: ControlPlaneError | None = None
         self.crash_on: str | None = None
         self.removal_finished = True
+        self.running = True
         self.during_ensure: Callable[[], object] | None = None
 
-    def ensure(self, project: ProjectRef) -> None:
+    def ensure(self, project: ProjectRef) -> bool:
         if self.during_ensure:
             self.during_ensure()
         if project.slug == self.crash_on:
@@ -69,6 +71,7 @@ class FakeResources:
         self.ensured.append(project.slug)
         self.slugs.add(project.slug)
         self.versions[project.slug] = project.harness_version
+        return self.running
 
     def remove(self, project: ProjectRef) -> bool:
         self.removed.append(project.slug)
@@ -192,10 +195,26 @@ def test_resources_are_set_up_at_the_projects_harness_version(
     assert resources.versions == {"demo": "1.2.3"}
 
 
+def test_a_project_waits_for_its_runtime_and_is_checked_again_next_pass(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    project = create(client)
+    resources.running = False
+    reconcile()
+    assert (project_of(client, project)["state"], project_of(client, project)["state_reason"]) == (
+        "creating",
+        None,
+    )
+    resources.running = True
+    reconcile()
+    assert project_of(client, project)["state"] == "active"
+
+
 RESOURCE_FAILURES = [
     pytest.param(ResourcesRejectedError(), id="rejected"),
     pytest.param(ResourcesUnavailableError(), id="unavailable"),
     pytest.param(ResourcesConflictError(), id="name-taken"),
+    pytest.param(ResourcesNotStartingError(), id="runtime-not-starting"),
 ]
 
 
@@ -339,6 +358,26 @@ def test_new_work_goes_first_and_rechecks_per_pass_are_bounded(
     resources.ensured.clear()
     reconcile()
     assert len(resources.ensured) == 2
+
+
+def test_never_checked_projects_are_rechecked_before_checked_ones(
+    client: TestClient,
+    engine: Engine,
+    resources: FakeResources,
+    reconcile: Callable[[], None],
+    clock: Clock,
+) -> None:
+    for i in range(MAX_RECHECKS_PER_PASS):
+        create(client, slug=f"old{i}")
+    reconcile()
+    # A project that is already active, as after a restart or an upgrade, has never been checked.
+    create(client, slug="unchecked")
+    run_sql(engine, "UPDATE projects SET state = 'active' WHERE slug = 'unchecked'")
+    clock.now += RECHECK_SECONDS
+    resources.ensured.clear()
+    reconcile()
+    assert resources.ensured[0] == "unchecked"
+    assert len(resources.ensured) == MAX_RECHECKS_PER_PASS
 
 
 def test_only_one_reconciler_runs_at_a_time(engine: Engine) -> None:

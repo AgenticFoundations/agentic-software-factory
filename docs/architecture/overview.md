@@ -85,7 +85,7 @@ flowchart TB
 
 - **Pod Security `restricted`:** no root, no privileges, read-only root filesystem for sandboxes. Sandbox pods get no service-account token.
 - **Network:** everything is denied unless allowed. Only the control plane may reach the runtime. The runtime may reach only the control plane's model proxy and the Kubernetes API; the git sync job only GitHub; sandboxes nothing.
-- **Runtime:** a Deployment with one replica and a Service, `runtime`, in the project namespace. It runs the image `ghcr.io/agenticfoundations/asf-runtime:<harness_version>`, the version recorded on the project at creation. It keeps running while the project is stopped and goes with the namespace on delete. Like the rest of the namespace, the reconciler applies it on every check, so projects created before it existed get it too, and a runtime changed by hand is put back.
+- **Runtime:** a Deployment with one replica and a Service, `runtime`, in the project namespace. It runs the image `ghcr.io/agenticfoundations/asf-runtime:<harness_version>`, the version recorded on the project at creation. It keeps running while the project is stopped and goes with the namespace on delete. Like the rest of the namespace, the reconciler applies it on every check, so projects created before it existed get it too, and the fields it sets are put back if changed by hand. A project becomes `active` only once its runtime is running; a runtime that can't start (missing image, crash loop) shows as the project's `state_reason` after three minutes.
 - **Quota:** caps sandboxes at the project's `max_sandboxes`.
 - **Workspace volume:** outlives pods, so recreating a sandbox loses no work.
 

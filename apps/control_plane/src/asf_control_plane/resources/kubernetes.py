@@ -3,7 +3,7 @@ import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import structlog
 import yaml
@@ -15,6 +15,7 @@ from urllib3.exceptions import HTTPError
 from asf_control_plane.resources.interface import (
     ProjectRef,
     ResourcesConflictError,
+    ResourcesNotStartingError,
     ResourcesRejectedError,
     ResourcesUnavailableError,
 )
@@ -67,6 +68,25 @@ def render_manifests(project: ProjectRef) -> list[dict[str, Any]]:
     return manifests
 
 
+def runtime_running(deployment: dict[str, Any]) -> bool:
+    """Whether the runtime's current version is up; raises once Kubernetes stops waiting for it."""
+    status = deployment.get("status") or {}
+    wanted = deployment["spec"]["replicas"]
+    if (
+        status.get("observedGeneration", 0) >= deployment["metadata"]["generation"]
+        and status.get("replicas", 0) == wanted
+        and status.get("updatedReplicas", 0) == wanted
+        and status.get("availableReplicas", 0) == wanted
+    ):
+        return True
+    progressing = next(
+        (c for c in status.get("conditions") or [] if c["type"] == "Progressing"), {}
+    )
+    if progressing.get("reason") == "ProgressDeadlineExceeded":
+        raise ResourcesNotStartingError
+    return False
+
+
 def is_owned(metadata: client.V1ObjectMeta, project: ProjectRef) -> bool:
     return (metadata.labels or {}).get(PROJECT_ID_LABEL) == str(project.id)
 
@@ -105,10 +125,13 @@ class KubernetesResources:
             raise exc.api_exceptions[0] from exc
         return created.metadata.uid
 
-    def _apply(self, patch: Callable[..., object], *names: str, manifest: dict[str, Any]) -> None:
+    def _apply(
+        self, patch: Callable[..., object], *names: str, manifest: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The object as it now is, status included."""
         # Server-side apply creates the object or puts back whatever was changed since; forcing
         # takes over fields someone else has set.
-        patch(
+        applied = patch(
             *names,
             manifest,
             field_manager=FIELD_MANAGER,
@@ -116,6 +139,7 @@ class KubernetesResources:
             _content_type=APPLY_PATCH,
             _request_timeout=REQUEST_TIMEOUT,
         )
+        return cast(dict[str, Any], self._api_client.sanitize_for_serialization(applied))
 
     def _read_metadata(self, name: str) -> client.V1ObjectMeta | None:
         """None when the namespace is missing."""
@@ -127,7 +151,7 @@ class KubernetesResources:
             raise
         return namespace.metadata or client.V1ObjectMeta()
 
-    def ensure(self, project: ProjectRef) -> None:
+    def ensure(self, project: ProjectRef) -> bool:
         name = namespace_name(project)
         namespace_manifest, *namespaced_manifests = render_manifests(project)
         with translate_errors():
@@ -154,14 +178,17 @@ class KubernetesResources:
                 "Service": self._core.patch_namespaced_service,
                 "Deployment": self._apps.patch_namespaced_deployment,
             }
-            for manifest in namespaced_manifests:
-                self._apply(
+            applied = {
+                manifest["kind"]: self._apply(
                     patches[manifest["kind"]],
                     manifest["metadata"]["name"],
                     name,
                     manifest=manifest,
                 )
+                for manifest in namespaced_manifests
+            }
         log.info("namespace_ensured", log_id="bc2498", namespace=name)
+        return runtime_running(applied["Deployment"])
 
     def remove(self, project: ProjectRef) -> bool:
         name = namespace_name(project)

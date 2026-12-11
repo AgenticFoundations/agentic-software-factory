@@ -13,8 +13,12 @@ class ProjectRef:
 
 
 class Resources(Protocol):
-    def ensure(self, project: ProjectRef) -> None:
-        """Idempotent: creates what is missing. A name another project holds is a conflict."""
+    def ensure(self, project: ProjectRef) -> bool:
+        """True once everything is in place and running; False while the runtime is still starting.
+
+        Idempotent: creates what is missing. A name another project holds is a conflict.
+        """
+        ...
 
     def remove(self, project: ProjectRef) -> bool:
         """True once nothing of the project is left; resources another project owns are kept."""
@@ -29,6 +33,11 @@ class ResourcesConflictError(ControlPlaneError):
 class ResourcesRejectedError(ControlPlaneError):
     status = 502
     detail = "The project's resources could not be set up or removed."
+
+
+class ResourcesNotStartingError(ControlPlaneError):
+    status = 502
+    detail = "The project's runtime does not start."
 
 
 class ResourcesUnavailableError(ControlPlaneError):

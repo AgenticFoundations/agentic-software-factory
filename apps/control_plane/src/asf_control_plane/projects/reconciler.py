@@ -1,3 +1,4 @@
+import math
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -80,13 +81,13 @@ def attempt(
         resources = get_resources()
         if TARGET[state] == "deleted":
             return resources.remove(project), None
-        resources.ensure(project)
+        running = resources.ensure(project)
     except ControlPlaneError as exc:
         return False, exc.detail
     except Exception:
         log.exception("project_sync_crashed", log_id="1da8fd", project_id=str(project.id))
         return False, UNEXPECTED_ERROR
-    return True, None
+    return running, None
 
 
 def save(connection: Connection, project: ProjectRow, state: str, reason: str | None) -> bool:
@@ -150,7 +151,10 @@ class Reconciler:
         self._checks = {p.id: self._checks[p.id] for p in projects if p.id in self._checks}
         due = [p for p in projects if self._is_due(p)]
         transitions = [p for p in due if p.state != TARGET[p.state]]
-        rechecks = [p for p in due if p.state == TARGET[p.state]][:MAX_RECHECKS_PER_PASS]
+        settled = [p for p in due if p.state == TARGET[p.state]]
+        # Never-checked projects first, then the longest overdue, so none waits behind the others.
+        settled.sort(key=lambda p: c.due_at if (c := self._checks.get(p.id)) else -math.inf)
+        rechecks = settled[:MAX_RECHECKS_PER_PASS]
         for project in transitions + rechecks:
             if self._stopping.is_set():
                 return
@@ -181,12 +185,12 @@ class Reconciler:
             failures = previous.failures + 1 if previous and previous.state == state else 1
             self._checks[project.id] = Check(state, self._clock() + retry_delay(failures), failures)
             return
-        if state != project.state or project.state_reason:
+        if done and (state != project.state or project.state_reason):
             log.info("project_synced", log_id="f70277", project_id=str(project.id), state=state)
         if done:
             self._checks[project.id] = Check(state, self._clock() + RECHECK_SECONDS)
         else:
-            # Removal is under way: checked again on the next pass.
+            # Still under way (a removal, or a runtime starting): checked again on the next pass.
             self._checks.pop(project.id, None)
 
     def _run(self) -> None:
