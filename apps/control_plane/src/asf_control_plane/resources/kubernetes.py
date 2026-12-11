@@ -32,6 +32,7 @@ APPLY_PATCH = "application/apply-patch+yaml"
 
 # Tagged with the project's harness version.
 RUNTIME_IMAGE = "ghcr.io/agenticfoundations/asf-runtime"
+RUNTIME_PORT = 8000
 
 MANIFEST_TEMPLATE = list(
     yaml.safe_load_all((Path(__file__).parent / "kubernetes.yaml").read_text())
@@ -52,8 +53,8 @@ def create_api_client() -> client.ApiClient:
     return client.ApiClient(configuration)
 
 
-def namespace_name(project: ProjectRef) -> str:
-    return f"asf-{project.slug}"
+def namespace_name(slug: str) -> str:
+    return f"asf-{slug}"
 
 
 def render_manifests(project: ProjectRef) -> list[dict[str, Any]]:
@@ -64,7 +65,7 @@ def render_manifests(project: ProjectRef) -> list[dict[str, Any]]:
         if manifest["kind"] == "Deployment":
             image = f"{RUNTIME_IMAGE}:{project.harness_version}"
             manifest["spec"]["template"]["spec"]["containers"][0]["image"] = image
-    manifests[0]["metadata"]["name"] = namespace_name(project)
+    manifests[0]["metadata"]["name"] = namespace_name(project.slug)
     return manifests
 
 
@@ -105,7 +106,10 @@ def translate_errors() -> Iterator[None]:
 
 
 class KubernetesResources:
-    """Never execs into pods or reads their files."""
+    """Project resources, and where each project's runtime answers.
+
+    Never execs into pods or reads their files.
+    """
 
     def __init__(self, api_client: client.ApiClient) -> None:
         self._api_client = api_client
@@ -152,7 +156,7 @@ class KubernetesResources:
         return namespace.metadata or client.V1ObjectMeta()
 
     def ensure(self, project: ProjectRef) -> bool:
-        name = namespace_name(project)
+        name = namespace_name(project.slug)
         namespace_manifest, *namespaced_manifests = render_manifests(project)
         with translate_errors():
             try:
@@ -191,7 +195,7 @@ class KubernetesResources:
         return runtime_running(applied["Deployment"])
 
     def remove(self, project: ProjectRef) -> bool:
-        name = namespace_name(project)
+        name = namespace_name(project.slug)
         with translate_errors():
             metadata = self._read_metadata(name)
             if metadata is None:
@@ -214,3 +218,6 @@ class KubernetesResources:
         log.info("namespace_removal_started", log_id="112b84", namespace=name)
         # Deletion finishes in the background; the namespace is gone only once a later read says so.
         return False
+
+    def url(self, slug: str, /) -> str:
+        return f"http://runtime.{namespace_name(slug)}.svc:{RUNTIME_PORT}"

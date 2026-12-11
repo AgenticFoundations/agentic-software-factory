@@ -1,15 +1,12 @@
 import base64
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
 import pytest
-from alembic import command
-from alembic.config import Config
-from asf_control_plane.db import create_db_engine
 from asf_control_plane.dependencies import get_engine
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.main import create_app
@@ -37,16 +34,6 @@ from structlog.testing import capture_logs
 
 PROJECTS = "/api/v1/projects"
 DEMO = {"slug": "demo", "name": "Demo"}
-
-
-@pytest.fixture
-def engine(alembic_config: Config, database_url: str) -> Iterator[Engine]:
-    command.upgrade(alembic_config, "head")
-    engine = create_db_engine(database_url)
-    with engine.begin() as connection:
-        connection.execute(text("TRUNCATE projects"))
-    yield engine
-    engine.dispose()
 
 
 class FakeResources:

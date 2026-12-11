@@ -23,6 +23,7 @@ from asf_control_plane.responses import (
     VALIDATION_ERROR_RESPONSE,
     error_response,
 )
+from asf_control_plane.runtime.router import router as runtime_router
 from asf_control_plane.web import web_ui
 
 log = structlog.stdlib.get_logger(__name__)
@@ -43,6 +44,7 @@ TAGS = [
     {"name": "health", "description": "Whether the service is up and ready to serve."},
     {"name": "llm", "description": "Model access through the gateway."},
     {"name": "projects", "description": "Projects and their lifecycle."},
+    {"name": "runtime", "description": "Each project's own API, served by its runtime."},
     {"name": "agents", "description": "Agent definitions and the agents in each project."},
     {"name": "admin", "description": "Every provisioned resource, across projects."},
 ]
@@ -125,6 +127,7 @@ def create_app() -> FastAPI:
     api_v1 = APIRouter(prefix="/api/v1", responses={422: VALIDATION_ERROR_RESPONSE})
     api_v1.include_router(llm_router)
     api_v1.include_router(projects_router)
+    api_v1.include_router(runtime_router)
     api_v1.include_router(agents_router)
     api_v1.include_router(admin_router)
     app.include_router(api_v1)

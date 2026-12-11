@@ -3,16 +3,19 @@ from collections.abc import Callable, Iterator
 from functools import lru_cache
 from typing import Annotated
 
+import httpx
 from asf_model_client import build_model, load_config
 from dotenv import dotenv_values
 from fastapi import Depends
 from pydantic_ai.models import Model
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from asf_control_plane.db import DatabaseSettings, create_db_engine
 from asf_control_plane.resources.interface import Resources
 from asf_control_plane.resources.kubernetes import KubernetesResources, create_api_client
+from asf_control_plane.runtime_access import RuntimeAccess, SharedRuntime
 
 RoleModelFactory = Callable[[str], Model]
 
@@ -52,7 +55,37 @@ def get_session(engine: Annotated[Engine, Depends(get_engine)]) -> Iterator[Sess
 SessionDep = Annotated[Session, Depends(get_session)]
 
 
+class RuntimeSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="ASF_RUNTIME_")
+
+    # Development: the one runtime on the host that every project's requests go to. Unset, each
+    # project's own runtime is reached in the cluster.
+    url: str | None = None
+
+
 @lru_cache
-def get_resources() -> Resources:
+def get_kubernetes() -> KubernetesResources:
     load_asf_env(".env")
     return KubernetesResources(create_api_client())
+
+
+def get_resources() -> Resources:
+    return get_kubernetes()
+
+
+def get_runtime_access() -> RuntimeAccess:
+    load_asf_env(".env")
+    if url := RuntimeSettings().url:
+        return SharedRuntime(url.rstrip("/"))
+    return get_kubernetes()
+
+
+@lru_cache
+def get_runtime_http() -> httpx.AsyncClient:
+    # No read timeout short enough to cut a chat stream while the agent waits on a slow model,
+    # but a bound, so an abandoned stream can't hold a connection forever.
+    return httpx.AsyncClient(timeout=httpx.Timeout(10, read=300))
+
+
+RuntimeAccessDep = Annotated[RuntimeAccess, Depends(get_runtime_access)]
+RuntimeHttpDep = Annotated[httpx.AsyncClient, Depends(get_runtime_http)]
