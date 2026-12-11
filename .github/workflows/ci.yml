@@ -2,9 +2,11 @@ name: ci
 on:
   push:
     branches: [main]
+    # A harness release publishes its runtime image.
+    tags: ["harness/v*"]
   pull_request:
 
-# Read-only by default; only the deploy job may publish an image.
+# Read-only by default; only the deploy and runtime release jobs may publish images.
 permissions:
   contents: read
 
@@ -82,3 +84,34 @@ jobs:
           git commit -am "chore: deploy control-plane ${GITHUB_SHA::7}"
           # Another commit (e.g. sealed secrets) may have landed meanwhile.
           git push || { git pull --rebase && git push; }
+
+  # After a harness release tag: publish its runtime image under the release's version, once. Tags are
+  # never moved or reused, so the image for a version never changes.
+  release-runtime:
+    needs: check
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/harness/v')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Read the version from the tag
+        id: version
+        run: |
+          version=${GITHUB_REF_NAME#harness/v}
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a release tag: $GITHUB_REF_NAME"; exit 1; }
+          echo "image=ghcr.io/agenticfoundations/asf-runtime:$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: infrastructure/docker/runtime.Dockerfile
+          tags: ${{ steps.version.outputs.image }}
+          push: true

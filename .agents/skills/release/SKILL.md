@@ -82,6 +82,8 @@ git tag -a <component>/vX.Y.Z main -m "<component> vX.Y.Z"
 git push origin <component>/vX.Y.Z
 ```
 
+For a harness release, pushing the tag makes CI publish `ghcr.io/agenticfoundations/asf-runtime:X.Y.Z`. Wait for that run (`gh run list --workflow ci --branch <component>/vX.Y.Z --limit 1`) to succeed before going on; if it fails, stop and report, and fix it with a new patch release.
+
 ### B. GitHub release (ask first)
 ```bash
 gh release create <component>/vX.Y.Z --title "<component> vX.Y.Z" --notes-file <notes file> --verify-tag
@@ -97,5 +99,4 @@ gh release view <component>/vX.Y.Z --json name,tagName,isDraft,isPrerelease,publ
 Links to the GitHub release and the Jira release, the tag's commit, and the tickets included.
 
 ## Later
-- When runtime containers exist (ASF-19), harness releases also build and tag the runtime image (`asf-runtime:X.Y.Z`).
 - When the compatibility test exists (ASF-11), a control-plane release requires it to pass first.

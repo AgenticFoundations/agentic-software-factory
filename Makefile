@@ -1,4 +1,4 @@
-MEMBERS = apps/control_plane apps/sandbox_runtime packages/model_client
+MEMBERS = apps/control_plane apps/project_runtime apps/sandbox_runtime packages/model_client
 SKYLOS_RULES = SKY-U001,SKY-U002,SKY-U003,SKY-U004,SKY-Q302,SKY-Q306
 # Approved vulnerabilities: add `--ignore-vuln <ID>` here, each with a TODO linking its ticket.
 AUDIT_IGNORE =
@@ -42,14 +42,16 @@ check: ## Lint, format, types, secrets, dead code, duplication, boundaries, depe
 	@test -z "$$(git status --porcelain -- $(WEB_DIR)/src/api/generated)" || { git status --short -- $(WEB_DIR)/src/api/generated; echo "The generated API client is out of date with the control plane; commit the regenerated files."; exit 1; }
 	pnpm --dir $(WEB_DIR) check
 
-build: ## Build the artifacts without publishing them: Python packages (wheels), the web UI, the container image
+build: ## Build the artifacts without publishing them: Python packages (wheels), the web UI, the container images
 	uv build --all-packages --out-dir dist
 	pnpm --dir $(WEB_DIR) build
 	docker build -f infrastructure/docker/control-plane.Dockerfile -t asf-control-plane .
+	docker build -f infrastructure/docker/runtime.Dockerfile -t asf-runtime .
 
-dev: dc-up ## Start dependencies, migrate, run the API and web UI with hot reload (UI http://127.0.0.1:5173, API docs :8000/docs)
+dev: dc-up ## Start dependencies, migrate, run the API, the project runtime and the web UI with hot reload (UI http://127.0.0.1:5173, API docs :8000/docs, runtime :8001)
 	$(ALEMBIC) upgrade head
 	ASF_LOG_FORMAT=console ASF_KUBE_CONTEXT=k3d-$(DEV_CLUSTER) uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000 & \
+	uv run uvicorn asf_project_runtime.main:create_app --factory --reload --host 127.0.0.1 --port 8001 & \
 	pnpm --dir $(WEB_DIR) dev --host 127.0.0.1 --port 5173 --strictPort & \
 	trap 'kill 0' INT TERM; wait
 
