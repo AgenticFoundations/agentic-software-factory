@@ -16,6 +16,7 @@ from asf_control_plane.dependencies import (
     get_engine,
     get_resources,
     get_role_model_factory,
+    get_runtime_gateway,
 )
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.health.router import router as health_router
@@ -60,6 +61,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Fail on bad config at startup. The engine connects lazily: a down database won't block it.
     get_role_model_factory()
     RuntimeSettings()
+    get_runtime_gateway()
     engine = get_engine()
     reconciler = Reconciler(engine, get_resources)
     reconciler.start()
@@ -104,7 +106,7 @@ def create_app() -> FastAPI:
         version="0.0.0",
         description=(
             "The single control plane of the Agentic Software Factory. Provisions projects "
-            "(runtime and sandbox pool) and brokers model requests. Enum values may gain new "
+            "(runtime and sandbox pool) and forwards users to them. Enum values may gain new "
             "members; clients should handle values they don't know."
         ),
         contact={

@@ -36,12 +36,45 @@ spec:
       ports:
         - port: 8000
 ---
+# The gateway rule stays last: its address range and port are filled in by position when rendered.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: runtime-to-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: runtime
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    - to:
+        - ipBlock: {}
+      ports:
+        - protocol: TCP
+---
 # Its identity; it gets no token until it needs Kubernetes access.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: runtime
 automountServiceAccountToken: false
+---
+# Its data is filled in when rendered.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: llm-gateway
+type: Opaque
 ---
 apiVersion: v1
 kind: Service
@@ -83,6 +116,9 @@ spec:
           type: RuntimeDefault
       containers:
         - name: runtime
+          envFrom:
+            - secretRef:
+                name: llm-gateway
           ports:
             - containerPort: 8000
           livenessProbe:

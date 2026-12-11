@@ -380,15 +380,23 @@ name = "asf-project-runtime"
 version = "0.0.0"
 source = { editable = "apps/project_runtime" }
 dependencies = [
+    { name = "asf-model-client" },
     { name = "fastapi" },
+    { name = "fastapi-problem-details" },
     { name = "pydantic" },
+    { name = "pydantic-ai-slim" },
+    { name = "structlog" },
     { name = "uvicorn" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "asf-model-client", editable = "packages/model_client" },
     { name = "fastapi" },
+    { name = "fastapi-problem-details" },
     { name = "pydantic" },
+    { name = "pydantic-ai-slim" },
+    { name = "structlog" },
     { name = "uvicorn" },
 ]
 

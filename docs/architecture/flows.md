@@ -17,6 +17,7 @@ sequenceDiagram
     CP-->>User: 201 project (creating) + Location
     R->>DB: read projects due for an attempt
     R->>K8s: apply namespace asf-<slug> (security labels, deny-all network)
+    R->>K8s: apply llm-gateway Secret and network policies (control plane in, gateway out)
     R->>K8s: apply runtime (Deployment + Service), image asf-runtime:<harness_version>
     R->>DB: state = active, or a state_reason (retried later)
 ```
@@ -55,10 +56,8 @@ sequenceDiagram
     CP->>RT: forward to /public/agents/{agent_id}/chat
     RT->>RT: load session, append user message
     loop until the agent answers
-        RT->>CP: model call (model proxy)
-        CP->>LLM: forward with gateway key
-        LLM-->>CP: next step
-        CP-->>RT: next step
+        RT->>LLM: model call with the gateway key
+        LLM-->>RT: next step
         RT->>SB: exec tool (read, write, run)
         SB-->>RT: result
         RT-->>User: stream tool step (via CP)

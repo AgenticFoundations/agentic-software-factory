@@ -1,6 +1,6 @@
 # control_plane
 
-The single control plane: provisions projects (namespace, runtime, sandbox pool) and forwards users to runtimes; model proxy; admin. Owns project config and resources, never project content. Never execs into sandboxes.
+The single control plane: provisions projects (namespace, runtime, sandbox pool) and forwards users to runtimes; admin. Owns project config and resources, never project content. Never execs into sandboxes.
 
 ## API rules
 - All endpoints under `/api/v1` (except `/healthz` and `/readyz`). Unmatched paths outside `/api` serve the built web UI (`apps/web/dist`).

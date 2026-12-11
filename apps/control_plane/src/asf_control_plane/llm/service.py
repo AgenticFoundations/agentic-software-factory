@@ -1,13 +1,9 @@
 import structlog
+from asf_model_client import TEMPORARY_ERRORS
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import (
     ModelAPIError,
-    ModelConnectionError,
     ModelHTTPError,
-    ModelRateLimitError,
-    ModelRequestTimeout,
-    ModelServerError,
-    ModelUnavailableError,
     OutputTokenLimitExceeded,
     UnexpectedModelBehavior,
 )
@@ -22,16 +18,6 @@ from asf_control_plane.llm.errors import (
 from asf_control_plane.llm.schemas import PingRequest, PingResponse
 
 log = structlog.stdlib.get_logger(__name__)
-
-# Temporary failures -> 503 (retry later); others -> 502 (refused). Categories are pydantic-ai's:
-# an exhausted quota is a 429 but not temporary.
-TEMPORARY_ERRORS = (
-    ModelConnectionError,
-    ModelUnavailableError,
-    ModelRateLimitError,
-    ModelServerError,
-    ModelRequestTimeout,
-)
 
 
 async def ping_model(model: Model, request: PingRequest) -> PingResponse:

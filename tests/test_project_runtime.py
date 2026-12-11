@@ -1,5 +1,45 @@
-from asf_project_runtime.main import create_app
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from asf_project_runtime.main import create_app, get_model
 from fastapi.testclient import TestClient
+from pydantic_ai.exceptions import ModelHTTPError, ModelServerError
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ThinkingPart
+from pydantic_ai.models import Model
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.openai import OpenAIChatModel
+
+ASK = "/public/ask-model"
+UPSTREAM_BODY = "upstream-body-with-the-prompt"
+
+
+def client_with_model(model: Model) -> TestClient:
+    app = create_app()
+    app.dependency_overrides[get_model] = lambda: model
+    return TestClient(app)
+
+
+def answering(response: ModelResponse) -> FunctionModel:
+    return FunctionModel(lambda _messages, _info: response, model_name="local-coder")
+
+
+def raising(status: int, *, temporary: bool) -> FunctionModel:
+    def fn(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        category = ModelServerError if temporary else None
+        raise ModelHTTPError.for_category(
+            category, status_code=status, model_name="m", body=UPSTREAM_BODY
+        )
+
+    return FunctionModel(fn)
+
+
+@pytest.fixture
+def clean_model_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    monkeypatch.chdir(tmp_path)
+    get_model.cache_clear()
+    yield tmp_path
+    get_model.cache_clear()
 
 
 def test_health_is_public() -> None:
@@ -11,4 +51,78 @@ def test_health_is_public() -> None:
 def test_documents_its_own_api() -> None:
     spec = create_app().openapi()
     assert spec["info"]["title"] == "ASF Project Runtime"
-    assert set(spec["paths"]) == {"/public/healthz"}
+    assert set(spec["paths"]) == {"/public/healthz", ASK}
+    assert spec["paths"][ASK]["post"]["operationId"] == "ask_model"
+
+
+def test_ask_returns_the_answer_and_passes_max_tokens() -> None:
+    seen: dict[str, object] = {}
+
+    def fn(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen["max_tokens"] = (info.model_settings or {}).get("max_tokens")
+        return ModelResponse(parts=[TextPart("pong")])
+
+    model = FunctionModel(fn, model_name="local-coder")
+    response = client_with_model(model).post(ASK, json={"prompt": "ping", "max_tokens": 50})
+    assert response.json() == {"output": "pong", "model_alias": "local-coder"}
+    assert seen["max_tokens"] == 50
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        pytest.param(raising(503, temporary=True), 503, id="temporary-is-503"),
+        pytest.param(raising(401, temporary=False), 502, id="refused-is-502"),
+        pytest.param(
+            answering(ModelResponse(parts=[ThinkingPart("hmm")], finish_reason="length")),
+            502,
+            id="max-tokens-used-up",
+        ),
+        pytest.param(
+            answering(ModelResponse(parts=[ThinkingPart("hmm")], finish_reason="stop")),
+            502,
+            id="no-usable-answer",
+        ),
+    ],
+)
+def test_failures_are_problem_details_without_the_gateway_body(model: Model, expected: int) -> None:
+    response = client_with_model(model).post(ASK, json={"prompt": "ping"})
+    assert response.status_code == expected
+    assert response.headers["content-type"] == "application/problem+json"
+    assert UPSTREAM_BODY not in response.text
+
+
+def test_invalid_input_is_a_problem() -> None:
+    response = client_with_model(answering(ModelResponse(parts=[]))).post(
+        ASK, json={"prompt": "ping", "max_tokens": 0}
+    )
+    assert response.status_code == 422
+    assert response.headers["content-type"] == "application/problem+json"
+
+
+def test_the_model_comes_from_the_environment(
+    clean_model_cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = clean_model_cache / "asf.yaml"
+    config.write_text("role_models: {default: model-a}\n")
+    monkeypatch.setenv("ASF_CONFIG_PATH", str(config))
+    monkeypatch.setenv("ASF_LLM_BASE_URL", "http://gateway.invalid/v1")
+    monkeypatch.setenv("ASF_LLM_API_KEY", "test-key")
+    with TestClient(create_app()):
+        model = get_model()
+    assert isinstance(model, OpenAIChatModel)
+    assert model.model_name == "model-a"
+
+
+def test_missing_gateway_settings_fail_startup_without_echoing_the_key(
+    clean_model_cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = clean_model_cache / "asf.yaml"
+    config.write_text("role_models: {default: model-a}\n")
+    monkeypatch.setenv("ASF_CONFIG_PATH", str(config))
+    monkeypatch.delenv("ASF_LLM_BASE_URL", raising=False)
+    key = "key-that-must-not-leak"
+    monkeypatch.setenv("ASF_LLM_API_KEY", key)
+    with pytest.raises(ValueError, match="base_url") as raised, TestClient(create_app()):
+        pass
+    assert key not in str(raised.value)
