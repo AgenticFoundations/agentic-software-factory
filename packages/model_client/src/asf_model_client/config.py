@@ -21,7 +21,10 @@ class MissingDefaultRoleError(ValueError):
 
 
 class LLMGatewaySettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="ASF_LLM_", extra="ignore")
+    # No input in errors: a missing field would otherwise print the key next to it.
+    model_config = SettingsConfigDict(
+        env_prefix="ASF_LLM_", extra="ignore", hide_input_in_errors=True
+    )
 
     base_url: str
     api_key: SecretStr

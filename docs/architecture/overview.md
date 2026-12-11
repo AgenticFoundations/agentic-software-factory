@@ -43,7 +43,7 @@ flowchart LR
 | Component | Role | Owns |
 |---|---|---|
 | **Control plane** | Single backend and front door. Provisions projects on Kubernetes, forwards users to runtimes. | Project config, resources and their status, the model gateway key |
-| **Runtime** | One per project. Runs the agent harness: agents, their tools and memory. Serves the project's own API (chat). Calls the LLM gateway itself, with the key from its namespace's `llm-gateway` Secret. | The project's content: conversations, history, working data |
+| **Runtime** | One per project. Runs the agent harness: agents, their tools and memory. Serves the project's own API (chat). Calls the LLM gateway itself, with the gateway key from its namespace's `llm-gateway` Secret (for now one key shared by every project). | The project's content: conversations, history, working data |
 | **Sandbox** | Where agents' commands run (tests, builds, file edits). Created on demand, up to `max_sandboxes` per project. | Nothing; it works on the project's workspace volume |
 | **Git sync job** | Short-lived job that pushes the workspace to GitHub (before delete) or clones it back (on restore). | The project's GitHub credential |
 | **Postgres** | Control plane database. In development a disposable container; deployed, a persistent Postgres (in the cluster, or managed, such as Aurora). | Project config only |
@@ -54,10 +54,9 @@ flowchart LR
 
 ## Boundaries
 
-- **The control plane never stores project content.** It owns config and resources; conversations and working data stay in the project. Model calls never pass through it.
+- **The control plane never stores project content.** It owns config and resources; conversations and working data stay in the project.
 - **The control plane never execs into sandboxes or reads project files.** It creates and deletes resources only.
 - **The runtime reaches only its own project's sandboxes.** Its Kubernetes identity may exec only into its own sandbox pods.
-- **The runtime never calls the control plane.** Its only outside call is the LLM gateway.
 - **Sandboxes have no network and no secrets,** not even a Kubernetes service-account token. Only the runtime talks to them.
 - **The git sync job treats the workspace as untrusted.** Sandboxes write to it, so the job runs git with hooks disabled and repository config ignored. It alone holds the GitHub credential and may reach only GitHub.
 - **Users reach runtimes only through the control plane.** Runtimes are never exposed directly.
@@ -83,7 +82,7 @@ flowchart TB
 ```
 
 - **Pod Security `restricted`:** no root, no privileges, read-only root filesystem for sandboxes. Sandbox pods get no service-account token.
-- **Network:** everything is denied unless allowed. Only the control plane may reach the runtime. The runtime may reach only DNS, the LLM gateway (its address and port, set per deployment, since network policies match addresses rather than names) and the Kubernetes API; the git sync job only GitHub; sandboxes nothing.
+- **Network:** everything is denied unless allowed. Only the control plane may reach the runtime. The runtime may reach only DNS and the LLM gateway (its address range and port, set per installation, since network policies match addresses rather than names), and later the Kubernetes API for its sandboxes. Two accepted risks: DNS lookups leave the cluster, so a compromised runtime could leak data through them, and the gateway's range may hold other hosts on the same port; the git sync job only GitHub; sandboxes nothing.
 - **Runtime:** a Deployment with one replica and a Service, `runtime`, in the project namespace. It runs the image `ghcr.io/agenticfoundations/asf-runtime:<harness_version>`, the version recorded on the project at creation. It keeps running while the project is stopped and goes with the namespace on delete. Like the rest of the namespace, the reconciler applies it on every check, so projects created before it existed get it too, and the fields it sets are put back if changed by hand. A project becomes `active` only once its runtime is running; a runtime that can't start (missing image, crash loop) shows as the project's `state_reason` after three minutes.
 - **Quota:** caps sandboxes at the project's `max_sandboxes`.
 - **Workspace volume:** outlives pods, so recreating a sandbox loses no work.
@@ -111,7 +110,7 @@ flowchart LR
 - **Runtime images** come from harness releases: pushing a `harness/vX.Y.Z` tag makes CI publish `ghcr.io/agenticfoundations/asf-runtime:X.Y.Z` (public, so clusters pull it without a credential), only for a commit on `main` and only once per version. A tag rule lets only admins create release tags and nobody move or delete them, so a version's image never changes. In development, `make dev` runs the runtime on the host with hot reload instead.
 - **Every sync** applies Postgres, runs the migration, then rolls out the control plane. A failed migration stops the sync and the running version keeps serving. Rollback is a revert of the tag commit; when that release's migration changed the schema in a way the older version can't read, run the migration's downgrade first. It refuses while a project is changing state: start no lifecycle actions during a rollback, and if a project can't settle, fix what its `state_reason` names first.
 - **Front door:** Traefik routes requests by host name. Each app declares its host in an Ingress, and the control plane relies on the gateway to refuse unknown hosts (outside the cluster it checks them itself).
-- **Control plane permissions:** its service account may only create, read, update and delete namespaces and apply what a project namespace holds. An admission policy confines it to namespaces named `asf-<slug>`, labelled `app.kubernetes.io/managed-by=asf` with Pod Security `restricted`, and owned by a project (`asf.dev/project-id`, which it can never change), so it can never reach `kube-system`, `asf-system` or other apps. Inside them it may only manage exactly what a project holds: the deny-all network policy, the policies letting the control plane reach the runtime and the runtime reach the gateway, the `llm-gateway` Secret with the runtime's gateway address and key, and the runtime itself (its service account without a token, a cluster-internal Service, and a Deployment of the ASF runtime image). It has no exec or logs rights, and no secrets rights outside project namespaces.
+- **Control plane permissions:** its service account may only create, read, update and delete namespaces and apply what a project namespace holds. An admission policy confines it to namespaces named `asf-<slug>`, labelled `app.kubernetes.io/managed-by=asf` with Pod Security `restricted`, and owned by a project (`asf.dev/project-id`, which it can never change), so it can never reach `kube-system`, `asf-system` or other apps. Inside them it may only manage exactly what a project holds: the deny-all network policy, the policies letting the control plane reach the runtime and the runtime reach the gateway, the `llm-gateway` Secret with the runtime's gateway address and key, and the runtime itself (its service account without a token, a cluster-internal Service, and a Deployment of the ASF runtime image). It has no exec or logs rights, and no secrets rights outside project namespaces; it can read back the `llm-gateway` Secrets it writes.
 - **Postgres** runs under the CloudNativePG operator. Migrations run as the account that owns the tables; the control plane's account may only read and write data.
 - **Secrets** live in GitHub Secrets and reach the cluster encrypted (Sealed Secrets); Kubernetes stores them encrypted at rest.
 

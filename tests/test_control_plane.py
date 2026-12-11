@@ -181,3 +181,20 @@ def test_startup_builds_the_engine_and_shutdown_disposes_it(
     with TestClient(create_app(), base_url=LOCAL):
         engine.dispose.assert_not_called()
     engine.dispose.assert_called_once()
+
+
+@pytest.mark.usefixtures("config_env")
+def test_missing_runtime_gateway_settings_fail_startup_without_echoing_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    key = "key-that-must-not-leak"
+    monkeypatch.setenv("ASF_LLM_BASE_URL", "http://gateway.invalid/v1")
+    monkeypatch.setenv("ASF_LLM_API_KEY", key)
+    for name in ("ASF_RUNTIME_LLM_BASE_URL", "ASF_RUNTIME_LLM_CIDR"):
+        monkeypatch.delenv(name, raising=False)
+    with (
+        pytest.raises(ValueError, match="cidr") as raised,
+        TestClient(create_app(), base_url=LOCAL),
+    ):
+        pass
+    assert key not in str(raised.value)

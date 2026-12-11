@@ -9,6 +9,7 @@ dependencies = [
     "asf-model-client",
     "pydantic-ai-slim",
     "structlog",
+    "fastapi-problem-details",
 ]
 
 [build-system]

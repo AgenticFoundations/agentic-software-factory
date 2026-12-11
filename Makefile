@@ -50,6 +50,7 @@ build: ## Build the artifacts without publishing them: Python packages (wheels),
 
 dev: dc-up ## Start dependencies, migrate, run the API, the project runtime and the web UI with hot reload (UI http://127.0.0.1:5173, API docs :8000/docs, runtime :8001)
 	$(ALEMBIC) upgrade head
+	set -a; . ./.env; set +a; \
 	ASF_LOG_FORMAT=console uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000 & \
 	uv run uvicorn asf_project_runtime.main:create_app --factory --reload --host 127.0.0.1 --port 8001 & \
 	pnpm --dir $(WEB_DIR) dev --host 127.0.0.1 --port 5173 --strictPort & \

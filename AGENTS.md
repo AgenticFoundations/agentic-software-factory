@@ -5,7 +5,7 @@ Autonomous, sandboxed, multi-agent software engineering.
 ## Boundaries
 Kubernetes, one namespace per project (runtime + sandbox pool). Details: `docs/architecture/overview.md`.
 - Control plane: provisions projects and forwards users to runtimes. Owns config and resources; never stores project content, never execs into sandboxes.
-- Project runtime: runs the agents; owns the project's conversations and data; reaches only its own sandboxes.
+- Project runtime: runs the agents; owns the project's conversations and data; reaches only its own sandboxes and the LLM gateway.
 - Sandbox: the only place project commands run; no network, no secrets.
 
 ## Stack

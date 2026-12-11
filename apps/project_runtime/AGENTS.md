@@ -1,6 +1,6 @@
 # project_runtime
 
-One per project, released as the harness (`harness/vX.Y.Z`): runs the project's agents and owns its conversations and data. Reaches only its own project's sandboxes.
+One per project, released as the harness (`harness/vX.Y.Z`): runs the project's agents and owns its conversations and data. Reaches only its own project's sandboxes and the LLM gateway.
 
 ## Rules
 - Users reach the runtime only through the control plane's forward, which reaches routes under `/public` and nothing else. Put a route there only if any user of the project may call it; everything else stays outside `/public`.

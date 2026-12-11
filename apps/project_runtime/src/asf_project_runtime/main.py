@@ -1,13 +1,16 @@
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from typing import Annotated, Literal
 
+import fastapi_problem_details
 import structlog
-from asf_model_client import build_model, load_config
+from asf_model_client import TEMPORARY_ERRORS, build_model, load_config
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
+from pydantic_ai.exceptions import ModelAPIError, OutputTokenLimitExceeded, UnexpectedModelBehavior
 from pydantic_ai.models import Model
 
 log = structlog.stdlib.get_logger(__name__)
@@ -25,18 +28,28 @@ class AskRequest(BaseModel):
     """A question for the project's default model."""
 
     model_config = ConfigDict(
-        extra="forbid", json_schema_extra={"examples": [{"prompt": "Reply with one word: pong"}]}
+        extra="forbid",
+        json_schema_extra={
+            "examples": [{"prompt": "Reply with one word: pong", "max_tokens": 1024}]
+        },
     )
 
     prompt: str = Field(
         min_length=1,
-        max_length=4000,  # a check, not a chat: bounds what one call can spend
+        max_length=4000,  # one question, not a conversation
         description="Text sent to the model.",
+    )
+    max_tokens: int = Field(
+        default=1024,
+        gt=0,
+        le=4096,  # bounds what one call can generate on the shared gateway
+        description="Generation limit. Reasoning models spend tokens thinking, so small "
+        "values may leave none for the answer.",
     )
 
 
 class AskResponse(BaseModel):
-    """The model's answer."""
+    """The model's answer, and which gateway model gave it."""
 
     model_config = ConfigDict(
         json_schema_extra={"examples": [{"output": "pong", "model_alias": "local-coder"}]}
@@ -48,9 +61,15 @@ class AskResponse(BaseModel):
 
 @lru_cache
 def get_model() -> Model:
-    # Gateway address and key come from the environment (ASF_LLM_*), which the project's Secret
-    # fills in the cluster.
     return build_model(load_config(os.environ.get("ASF_CONFIG_PATH", "config/asf.yaml")))
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Fail on missing gateway settings at startup, so the runtime never reports healthy without
+    # them.
+    get_model()
+    yield
 
 
 # Routes any user of the project may call; everything outside this prefix is internal.
@@ -70,22 +89,29 @@ async def healthz() -> HealthResponse:
 @public.post(
     "/ask-model",
     summary="Ask the model a question",
-    description=(
-        "Sends one prompt straight to the LLM gateway with the project's key and returns the "
-        "answer. Checks that this runtime can reach the gateway."
-    ),
+    description="Sends one prompt to the project's default model and returns its answer.",
     responses={
         200: {"description": "The model answered."},
-        502: {"description": "The gateway refused the request or the model gave no answer."},
+        502: {
+            "description": "The gateway rejected the request (bad key, unknown model), or the "
+            "model gave no usable answer (e.g. `max_tokens` used up)."
+        },
+        503: {"description": "Model unreachable, overloaded or rate-limited; retry later."},
     },
 )
 async def ask_model(body: AskRequest, model: Annotated[Model, Depends(get_model)]) -> AskResponse:
     try:
-        result = await Agent(model).run(body.prompt)
-    except (ModelAPIError, UnexpectedModelBehavior) as exc:
-        # Only the type: gateway error bodies can echo the prompt.
+        result = await Agent(model).run(body.prompt, model_settings={"max_tokens": body.max_tokens})
+    except OutputTokenLimitExceeded as exc:
+        raise HTTPException(502, "The model used all max_tokens before answering.") from exc
+    except UnexpectedModelBehavior as exc:
+        raise HTTPException(502, "The model returned no usable answer.") from exc
+    except ModelAPIError as exc:
+        # Fields only: gateway error bodies can echo the prompt.
         log.warning("model_request_failed", log_id="c41e9d", error_type=type(exc).__name__)
-        raise HTTPException(502, "The model could not answer.") from exc
+        if isinstance(exc, TEMPORARY_ERRORS):
+            raise HTTPException(503, "Model unavailable. Try again later.") from exc
+        raise HTTPException(502, "The gateway rejected the request.") from exc
     return AskResponse(output=result.output, model_alias=model.model_name)
 
 
@@ -93,6 +119,10 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="ASF Project Runtime",
         description="A project's own API, reached through the control plane.",
+        # Operation ids are handler names (`ask_model`), so generated clients get stable names.
+        generate_unique_id_function=lambda route: route.name,
+        lifespan=lifespan,
     )
+    fastapi_problem_details.init_app(app)
     app.include_router(public)
     return app

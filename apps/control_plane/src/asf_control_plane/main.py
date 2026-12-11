@@ -106,7 +106,7 @@ def create_app() -> FastAPI:
         version="0.0.0",
         description=(
             "The single control plane of the Agentic Software Factory. Provisions projects "
-            "(runtime and sandbox pool) and brokers model requests. Enum values may gain new "
+            "(runtime and sandbox pool) and forwards users to them. Enum values may gain new "
             "members; clients should handle values they don't know."
         ),
         contact={

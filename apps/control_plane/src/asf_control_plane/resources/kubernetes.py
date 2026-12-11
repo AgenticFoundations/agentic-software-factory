@@ -1,5 +1,6 @@
 import base64
 import copy
+import hashlib
 import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -27,6 +28,7 @@ log = structlog.stdlib.get_logger(__name__)
 
 MANAGED_BY_LABEL = "app.kubernetes.io/managed-by"
 PROJECT_ID_LABEL = "asf.dev/project-id"
+GATEWAY_HASH_ANNOTATION = "asf.dev/llm-gateway-hash"
 # Seconds per Kubernetes call; without it, a silent API server can hold a request thread
 # indefinitely.
 REQUEST_TIMEOUT = 10
@@ -45,7 +47,8 @@ MANIFEST_TEMPLATE = list(
 class RuntimeGatewaySettings(BaseSettings):
     """The LLM gateway as project runtimes reach it, which can differ from the control plane's."""
 
-    model_config = SettingsConfigDict(env_prefix="ASF_RUNTIME_LLM_")
+    # No input in errors: a missing field would otherwise print the key next to it.
+    model_config = SettingsConfigDict(env_prefix="ASF_RUNTIME_LLM_", hide_input_in_errors=True)
 
     base_url: HttpUrl
     # Network policies match addresses, not host names, so the gateway's are stated.
@@ -72,24 +75,31 @@ def namespace_name(slug: str) -> str:
     return f"asf-{slug}"
 
 
-def encode(value: str) -> str:
+def b64(value: str) -> str:
     return base64.b64encode(value.encode()).decode()
 
 
 def render_manifests(project: ProjectRef, gateway: RuntimeGatewaySettings) -> list[dict[str, Any]]:
     manifests = copy.deepcopy(MANIFEST_TEMPLATE)
     labels = {MANAGED_BY_LABEL: "asf", PROJECT_ID_LABEL: str(project.id)}
+    gateway_data = {
+        "ASF_LLM_BASE_URL": b64(str(gateway.base_url)),
+        "ASF_LLM_API_KEY": b64(gateway.api_key.get_secret_value()),
+    }
     for manifest in manifests:
         manifest["metadata"].setdefault("labels", {}).update(labels)
         if manifest["kind"] == "Deployment":
-            image = f"{RUNTIME_IMAGE}:{project.harness_version}"
-            manifest["spec"]["template"]["spec"]["containers"][0]["image"] = image
+            template = manifest["spec"]["template"]
+            template["spec"]["containers"][0]["image"] = (
+                f"{RUNTIME_IMAGE}:{project.harness_version}"
+            )
+            # The Secret is read only when the runtime starts; a new hash restarts it on a change.
+            digest = hashlib.sha256(repr(sorted(gateway_data.items())).encode()).hexdigest()[:16]
+            template["metadata"].setdefault("annotations", {})[GATEWAY_HASH_ANNOTATION] = digest
         if manifest["kind"] == "Secret":
-            # `data`, not `stringData`: server-side apply can then restore a changed value.
-            manifest["data"] = {
-                "ASF_LLM_BASE_URL": encode(str(gateway.base_url)),
-                "ASF_LLM_API_KEY": encode(gateway.api_key.get_secret_value()),
-            }
+            # `data`, not `stringData`: `stringData` is write-only, so server-side apply can't
+            # track or restore the keys it sets.
+            manifest["data"] = gateway_data
         if manifest["metadata"].get("name") == "runtime-to-gateway":
             to_gateway = manifest["spec"]["egress"][1]
             to_gateway["to"][0]["ipBlock"]["cidr"] = str(gateway.cidr)
