@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
@@ -7,9 +8,16 @@ import httpx
 import structlog
 from asf_contracts.sandboxes import PROJECT_KEY
 from opensandbox.config.connection_sync import ConnectionConfigSync
-from opensandbox.exceptions import SandboxConnectionException, SandboxException
+from opensandbox.exceptions import (
+    SandboxApiException,
+    SandboxConnectionException,
+    SandboxException,
+    SandboxTimeoutException,
+)
+from opensandbox.models import SandboxState
 from opensandbox.models.sandboxes import SandboxFilter, SandboxInfo
 from opensandbox.sync import SandboxManagerSync, SandboxSync
+from opensandbox.transport import RetryPolicy
 from pydantic import HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -23,21 +31,29 @@ from asf_control_plane.sandbox_status import (
 )
 
 log = structlog.stdlib.get_logger(__name__)
+# The SDK logs upstream error bodies at warning level; failures are logged here by kind instead.
+logging.getLogger("opensandbox").setLevel(logging.ERROR)
 
 # Marks every sandbox ASF manages, so all of them can be listed at once.
 MANAGED_BY = "asf-managed-by"
 PAGE_SIZE = 100
-# Creating a sandbox waits until it is ready, image pull included.
+# Creating a sandbox waits until the service has given it an address, not until it runs.
 READY_TIMEOUT = timedelta(seconds=120)
-LIVE_STATES = {"Pending", "Running"}
+# Bounds every other call, retries included, so a slow service can't hold up the reconciler,
+# which serves every project in turn.
+REQUEST_TIMEOUT = timedelta(seconds=30)
+RETRY_DEADLINE = timedelta(seconds=60)
+LIVE_STATES = {SandboxState.PENDING, SandboxState.RUNNING}
+# Already on their way out: killing them again would only race with the service.
+LEAVING_STATES = {SandboxState.STOPPING, SandboxState.TERMINATED}
 PHASES: dict[str, SandboxPhase] = {
-    "Pending": "starting",
-    "Running": "ready",
-    "Pausing": "stopped",
-    "Paused": "stopped",
-    "Stopping": "stopped",
-    "Terminated": "stopped",
-    "Failed": "failed",
+    SandboxState.PENDING: "starting",
+    SandboxState.RUNNING: "ready",
+    SandboxState.PAUSING: "stopped",
+    SandboxState.PAUSED: "stopped",
+    SandboxState.STOPPING: "stopped",
+    SandboxState.TERMINATED: "stopped",
+    SandboxState.FAILED: "failed",
 }
 
 
@@ -59,21 +75,33 @@ class SandboxServiceSettings(BaseSettings):
 
 @contextmanager
 def translate_errors() -> Iterator[None]:
-    # Type only: error messages can echo request details.
+    # Type and status only: error messages can echo request details.
     try:
         yield
-    except SandboxConnectionException as exc:
+    except (SandboxConnectionException, SandboxTimeoutException) as exc:
         log.warning("sandbox_service_unreachable", log_id="a40d5b", error_type=type(exc).__name__)
         raise SandboxServiceUnavailableError from exc
     except SandboxException as exc:
-        log.warning("sandbox_service_rejected", log_id="7c3e91", error_type=type(exc).__name__)
+        log.warning(
+            "sandbox_service_rejected",
+            log_id="7c3e91",
+            error_type=type(exc).__name__,
+            status_code=getattr(exc, "status_code", None),
+        )
         raise SandboxServiceRejectedError from exc
 
 
-def to_status(info: SandboxInfo) -> SandboxStatus:
+def owner(info: SandboxInfo) -> UUID | None:
+    try:
+        return UUID((info.metadata or {}).get(PROJECT_KEY, ""))
+    except ValueError:
+        return None
+
+
+def to_status(info: SandboxInfo, project_id: UUID) -> SandboxStatus:
     return SandboxStatus(
-        project_id=UUID((info.metadata or {})[PROJECT_KEY]),
-        name=info.id,
+        project_id=project_id,
+        id=info.id,
         phase=PHASES.get(info.status.state, "unknown"),
         created_at=info.created_at,
     )
@@ -82,7 +110,7 @@ def to_status(info: SandboxInfo) -> SandboxStatus:
 def page_number(cursor: str | None) -> int:
     if cursor is None:
         return 1
-    if not cursor.isdigit() or int(cursor) < 1:
+    if not (cursor.isascii() and cursor.isdecimal()) or int(cursor) < 1:
         raise InvalidCursorError
     return int(cursor)
 
@@ -98,21 +126,34 @@ class OpenSandbox:
             domain=str(settings.api_url),
             api_key=settings.api_key.get_secret_value(),
             headers={"Host": settings.api_host} if settings.api_host else {},
+            request_timeout=REQUEST_TIMEOUT,
+            retry_policy=RetryPolicy(overall_deadline=RETRY_DEADLINE),
             transport=transport,
         )
         self._manager = SandboxManagerSync.create(connection_config=self._config)
 
-    def _sandboxes(self, metadata: dict[str, str]) -> list[SandboxInfo]:
+    def _sandboxes(self, project: ProjectRef) -> list[SandboxInfo]:
         infos: list[SandboxInfo] = []
         page = 1
         while True:
             paged = self._manager.list_sandbox_infos(
-                SandboxFilter(metadata=metadata, page=page, page_size=PAGE_SIZE)
+                SandboxFilter(
+                    metadata={PROJECT_KEY: str(project.id)}, page=page, page_size=PAGE_SIZE
+                )
             )
-            infos += paged.sandbox_infos
+            # Checked here too, so a filter the service drops never reaches another project's.
+            infos += [info for info in paged.sandbox_infos if owner(info) == project.id]
             if not paged.pagination.has_next_page:
                 return infos
             page += 1
+
+    def _kill(self, info: SandboxInfo) -> None:
+        try:
+            self._manager.kill_sandbox(info.id)
+        except SandboxApiException as exc:
+            # Gone already, which is what was asked for.
+            if exc.status_code != httpx.codes.NOT_FOUND:
+                raise
 
     def _create(self, project: ProjectRef) -> None:
         sandbox = SandboxSync.create(
@@ -120,7 +161,6 @@ class OpenSandbox:
             # Kept until the project stops or is deleted, never expired by the service.
             timeout=None,
             ready_timeout=READY_TIMEOUT,
-            entrypoint=["sleep", "infinity"],
             resource={"cpu": self._settings.cpu, "memory": self._settings.memory},
             metadata={PROJECT_KEY: str(project.id), MANAGED_BY: "asf"},
             connection_config=self._config,
@@ -133,22 +173,17 @@ class OpenSandbox:
     def ensure_sandboxes(self, project: ProjectRef) -> None:
         with translate_errors():
             live: list[SandboxInfo] = []
-            for info in self._sandboxes({PROJECT_KEY: str(project.id)}):
-                # Failed or stopped ones are replaced rather than repaired.
+            for info in self._sandboxes(project):
                 if info.status.state in LIVE_STATES:
                     live.append(info)
-                else:
-                    self._manager.kill_sandbox(info.id)
+                # Failed or paused ones are replaced rather than repaired.
+                elif info.status.state not in LEAVING_STATES:
+                    self._kill(info)
             live.sort(key=lambda info: info.created_at)
             for extra in live[project.sandbox_count :]:
-                self._manager.kill_sandbox(extra.id)
+                self._kill(extra)
             for _ in range(project.sandbox_count - len(live)):
                 self._create(project)
-
-    def remove_sandboxes(self, project: ProjectRef) -> None:
-        with translate_errors():
-            for info in self._sandboxes({PROJECT_KEY: str(project.id)}):
-                self._manager.kill_sandbox(info.id)
 
     def list_sandboxes(
         self, project_id: UUID | None, limit: int, cursor: str | None
@@ -159,5 +194,10 @@ class OpenSandbox:
             paged = self._manager.list_sandbox_infos(
                 SandboxFilter(metadata=metadata, page=page, page_size=limit)
             )
+        statuses = [
+            to_status(info, found)
+            for info in paged.sandbox_infos
+            if (found := owner(info)) is not None and project_id in (None, found)
+        ]
         next_cursor = str(page + 1) if paged.pagination.has_next_page else None
-        return [to_status(info) for info in paged.sandbox_infos], next_cursor
+        return statuses, next_cursor

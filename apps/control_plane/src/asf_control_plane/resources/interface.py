@@ -14,7 +14,7 @@ class ProjectRef:
     harness_version: str
     # The agents its runtime serves, ordered by name.
     agents: tuple[PublishedAgent, ...] = ()
-    # How many sandboxes it has: its `max_sandboxes` while active, none otherwise.
+    # How many sandboxes it should have: its `max_sandboxes` while active, none otherwise.
     sandbox_count: int = 0
 
 
@@ -38,8 +38,6 @@ class SandboxProvider(Protocol):
         Idempotent; a sandbox removed by other means is recreated.
         """
         ...
-
-    def remove_sandboxes(self, project: ProjectRef) -> None: ...
 
 
 class ResourcesConflictError(ControlPlaneError):

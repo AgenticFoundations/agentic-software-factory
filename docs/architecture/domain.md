@@ -97,7 +97,7 @@ stateDiagram-v2
 
 | State | Kind | Accepted actions | Runtime | Sandboxes | Data |
 |---|---|---|---|---|---|
-| **creating** | in progress → active | delete | being set up | none | kept |
+| **creating** | in progress → active | delete | being set up | being created | kept |
 | **active** | settled | stop, delete | running | `max_sandboxes` running, agents working | kept |
 | **stopping** | in progress → stopped | delete | running | being removed, agents halting | kept |
 | **stopped** | settled | start, delete | running (history stays readable) | none | kept |
@@ -112,7 +112,7 @@ Editing a project's settings, and adding or removing its agents, is accepted in 
 ```mermaid
 stateDiagram-v2
     direction LR
-    [*] --> due : the state or its agents changed, or a retry or recheck is due
+    [*] --> due : the state, its agents or max_sandboxes changed, or a retry or recheck is due
     due --> attempted : on the next pass (transitions first, then a few rechecks)
     attempted --> settled : resources in line (the in-progress state moves on)
     attempted --> retrying : attempt failed, state_reason set

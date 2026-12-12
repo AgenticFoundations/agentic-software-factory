@@ -9,7 +9,11 @@ DONE = {"type": "execution_complete", "exit_code": 0}
 
 
 class FakeOpenSandbox:
-    """OpenSandbox's lifecycle API and command proxy, in memory, as its SDK calls them."""
+    """OpenSandbox's lifecycle API and command proxy, in memory, as its SDK calls them.
+
+    Like the real service it lists newest first, and a deleted sandbox stays listed as `Stopping`
+    until `settle()`.
+    """
 
     def __init__(self) -> None:
         self.sandboxes: dict[str, dict[str, Any]] = {}
@@ -19,21 +23,30 @@ class FakeOpenSandbox:
         self.command_events: list[dict[str, Any]] = [DONE]
         self.command_status = 200
         self.status = 0
+        self.ignore_filter = False
+        self._clock = 0
 
     def add(self, metadata: dict[str, str], state: str = "Running") -> str:
-        sandbox_id = uuid4().hex
+        sandbox_id = str(uuid4())
+        self._clock += 1
         self.sandboxes[sandbox_id] = {
             "id": sandbox_id,
             "status": {"state": state},
             "metadata": metadata,
             "image": {"uri": "python:3.12-slim"},
-            "entrypoint": ["sleep", "infinity"],
-            "createdAt": f"2026-12-12T05:00:{len(self.sandboxes):02d}Z",
+            "entrypoint": ["tail", "-f", "/dev/null"],
+            "createdAt": f"2026-12-12T05:{self._clock // 60:02d}:{self._clock % 60:02d}Z",
         }
         return sandbox_id
 
     def add_for(self, project_id: object, state: str = "Running") -> str:
         return self.add({PROJECT_KEY: str(project_id), "asf-managed-by": "asf"}, state)
+
+    def live(self) -> set[str]:
+        return {i for i, s in self.sandboxes.items() if s["status"]["state"] != "Stopping"}
+
+    def settle(self) -> None:
+        self.sandboxes = {i: s for i, s in self.sandboxes.items() if i in self.live()}
 
     def _list(self, request: httpx.Request) -> httpx.Response:
         key, _, value = request.url.params["metadata"].partition("=")
@@ -43,8 +56,10 @@ class FakeOpenSandbox:
         matching = [
             s
             for s in self.sandboxes.values()
-            if s["metadata"].get(key) == value and state in (None, s["status"]["state"])
+            if (self.ignore_filter or s["metadata"].get(key) == value)
+            and state in (None, s["status"]["state"])
         ]
+        matching.sort(key=lambda s: s["createdAt"], reverse=True)
         items = matching[(page - 1) * size : page * size]
         pagination = {
             "page": page,
@@ -70,6 +85,8 @@ class FakeOpenSandbox:
                 headers={"content-type": "text/event-stream"},
             )
         if len(parts) == 4 and parts[2] == "endpoints":
+            if parts[1] not in self.live():
+                return httpx.Response(404, json={"code": "NOT_FOUND", "message": "gone"})
             proxied = request.url.params.get("use_server_proxy") == "true"
             host = request.url.host if proxied else "sandbox.example.com"
             route = f"v1/sandboxes/{parts[1]}/proxy/{parts[3]}" if proxied else parts[1]
@@ -84,5 +101,9 @@ class FakeOpenSandbox:
             self.created.append(body)
             return httpx.Response(202, json=self.sandboxes[self.add(body["metadata"])])
         if len(parts) == 2 and request.method == "DELETE":
-            return httpx.Response(204 if self.sandboxes.pop(parts[1], None) else 404)
+            sandbox = self.sandboxes.get(parts[1])
+            if sandbox is None:
+                return httpx.Response(404, json={"code": "NOT_FOUND", "message": "gone"})
+            sandbox["status"]["state"] = "Stopping"
+            return httpx.Response(204)
         return httpx.Response(404)

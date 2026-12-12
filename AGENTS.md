@@ -3,10 +3,10 @@
 Autonomous, sandboxed, multi-agent software engineering.
 
 ## Boundaries
-Kubernetes, one namespace per project (runtime + sandbox pool). Details: `docs/architecture/overview.md`.
-- Control plane: provisions projects and forwards users to runtimes. Owns config and resources; never stores project content, never execs into sandboxes.
-- Project runtime: runs the agents; owns the project's conversations and data; reaches only its own sandboxes and the LLM gateway.
-- Sandbox: the only place project commands run; no network, no secrets.
+Kubernetes, one namespace per project for its runtime; sandboxes come from the sandbox service (OpenSandbox), a standalone service. Details: `docs/architecture/overview.md`.
+- Control plane: provisions projects, keeps their sandboxes in the sandbox service and forwards users to runtimes. Owns config and resources; never stores project content, never runs commands in sandboxes.
+- Project runtime: runs the agents; owns the project's conversations and data; reaches only the LLM gateway and the sandbox service, and uses only its own project's sandboxes.
+- Sandbox: the only place project commands run; internet access (package installs), nothing internal, no secrets.
 
 ## Stack
 Python 3.12+, uv, FastAPI, Pydantic, pytest, Ruff, Pyright. Kubernetes (k3d locally). Postgres for control plane (SQLAlchemy, Alembic), SQLite per project runtime. Agents: PydanticAI. Workflows: LangGraph. Supervisor: plain Python.

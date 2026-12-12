@@ -273,7 +273,7 @@ export interface Sandbox {
   /** Id of the project the sandbox belongs to. */
   project_id: string;
   /** The sandbox's id, unique across all projects. */
-  name: string;
+  id: string;
   /** `starting`: not ready yet. `ready`: accepts commands. `stopped`: no longer running. `failed`: stopped by an error. `unknown`: its state can't be read. */
   phase: SandboxPhase;
   /** When the sandbox was created (UTC). */
@@ -286,7 +286,7 @@ export interface Sandbox {
 export interface SandboxList {
   /** Opaque cursor for retrieving the next page. Null if no further results are available. */
   next_cursor: string | null;
-  /** Sandboxes ordered by name. */
+  /** Sandboxes, newest first. Pages may repeat or skip one while sandboxes are added or removed. */
   items: Sandbox[];
 }
 
@@ -3864,7 +3864,7 @@ export const getListProjectSandboxesUrl = (projectId: string,
 }
 
 /**
- * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change shows within about a minute.
+ * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change usually shows within a minute; a sandbox that failed is replaced within about five.
  * @summary List a project's sandboxes
  */
 export const listProjectSandboxes = async (projectId: string,
@@ -3915,7 +3915,7 @@ export type ListProjectSandboxesQueryError = ErrorType<ListProjectSandboxes400 |
 
 
 /**
- * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change shows within about a minute.
+ * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change usually shows within a minute; a sandbox that failed is replaced within about five.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes400 | ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes502 | ListProjectSandboxes503 | ListProjectSandboxesDefault>>(
@@ -3930,7 +3930,7 @@ export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listPr
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change shows within about a minute.
+ * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change usually shows within a minute; a sandbox that failed is replaced within about five.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes400 | ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes502 | ListProjectSandboxes503 | ListProjectSandboxesDefault>>(
@@ -3945,7 +3945,7 @@ export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listPr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change shows within about a minute.
+ * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change usually shows within a minute; a sandbox that failed is replaced within about five.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes400 | ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes502 | ListProjectSandboxes503 | ListProjectSandboxesDefault>>(
@@ -3954,7 +3954,7 @@ export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listPr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change shows within about a minute.
+ * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change usually shows within a minute; a sandbox that failed is replaced within about five.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxes<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes400 | ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes502 | ListProjectSandboxes503 | ListProjectSandboxesDefault>>(
@@ -3999,7 +3999,7 @@ export type ListProjectSandboxesSuspenseQueryError = ErrorType<ListProjectSandbo
 
 
 /**
- * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change shows within about a minute.
+ * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change usually shows within a minute; a sandbox that failed is replaced within about five.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes400 | ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes502 | ListProjectSandboxes503 | ListProjectSandboxesDefault>>(
@@ -4008,7 +4008,7 @@ export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeo
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change shows within about a minute.
+ * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change usually shows within a minute; a sandbox that failed is replaced within about five.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes400 | ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes502 | ListProjectSandboxes503 | ListProjectSandboxesDefault>>(
@@ -4017,7 +4017,7 @@ export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeo
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change shows within about a minute.
+ * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change usually shows within a minute; a sandbox that failed is replaced within about five.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes400 | ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes502 | ListProjectSandboxes503 | ListProjectSandboxesDefault>>(
@@ -4026,7 +4026,7 @@ export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeo
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change shows within about a minute.
+ * The project's sandboxes as they are now: `max_sandboxes` of them while the project is active, none once it is stopped or deleted. A change usually shows within a minute; a sandbox that failed is replaced within about five.
  * @summary List a project's sandboxes
  */
 export function useListProjectSandboxesSuspense<TData = Awaited<ReturnType<typeof listProjectSandboxes>>, TError = ErrorType<ListProjectSandboxes400 | ListProjectSandboxes404 | ListProjectSandboxes422 | ListProjectSandboxes502 | ListProjectSandboxes503 | ListProjectSandboxesDefault>>(
@@ -5843,12 +5843,12 @@ export function useListAllSandboxesSuspense<TData = Awaited<ReturnType<typeof li
 
 
 export const getForceDeleteSandboxUrl = (projectId: string,
-    sandboxName: string,) => {
+    sandboxId: string,) => {
 
 
 
 
-  return `/api/v1/admin/projects/${projectId}/sandboxes/${sandboxName}`
+  return `/api/v1/admin/projects/${projectId}/sandboxes/${sandboxId}`
 }
 
 /**
@@ -5856,9 +5856,9 @@ export const getForceDeleteSandboxUrl = (projectId: string,
  * @summary Force-delete a sandbox
  */
 export const forceDeleteSandbox = async (projectId: string,
-    sandboxName: string, options?: Parameters<typeof request>[1]): Promise<void> => {
+    sandboxId: string, options?: Parameters<typeof request>[1]): Promise<void> => {
 
-  return request<void>(getForceDeleteSandboxUrl(projectId,sandboxName),
+  return request<void>(getForceDeleteSandboxUrl(projectId,sandboxId),
   {
     ...options,
     method: 'DELETE'
@@ -5888,9 +5888,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof forceDeleteSandbox>>, ForceDeleteSandboxMutationVariables> = (props) => {
-          const {projectId,sandboxName} = props ?? {};
+          const {projectId,sandboxId} = props ?? {};
 
-          return  forceDeleteSandbox(projectId,sandboxName,requestOptions)
+          return  forceDeleteSandbox(projectId,sandboxId,requestOptions)
         }
 
 
@@ -5903,7 +5903,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ForceDeleteSandboxMutationResult = NonNullable<Awaited<ReturnType<typeof forceDeleteSandbox>>>
 
     export type ForceDeleteSandboxMutationError = ErrorType<ForceDeleteSandbox404 | ForceDeleteSandbox422 | ForceDeleteSandbox501 | ForceDeleteSandboxDefault>
-    export type ForceDeleteSandboxMutationVariables = {projectId: string;sandboxName: string}
+    export type ForceDeleteSandboxMutationVariables = {projectId: string;sandboxId: string}
 
     /**
  * Deletes a stuck sandbox. The project's files are kept, and the sandbox is recreated if the project still needs it.

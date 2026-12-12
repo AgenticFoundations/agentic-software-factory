@@ -11,15 +11,17 @@ sequenceDiagram
     participant R as Reconciler
     participant DB as Postgres
     participant K8s as Kubernetes
+    participant SBX as Sandbox service
 
     User->>CP: POST /projects {slug, name, max_sandboxes}
     CP->>DB: insert project (creating)
     CP-->>User: 201 project (creating) + Location
     R->>DB: read projects due for an attempt
     R->>K8s: apply namespace asf-<slug> (security labels, deny-all network)
-    R->>K8s: apply llm-gateway Secret and network policies (control plane in, gateway out)
+    R->>K8s: apply llm-gateway and sandbox-service Secrets, network policies (control plane in; gateway and sandbox service out)
     R->>K8s: apply ConfigMap agents (the project's agents)
     R->>K8s: apply runtime (Deployment + Service), image asf-runtime:<harness_version>
+    R->>SBX: create max_sandboxes sandboxes, tagged with the project
     R->>DB: state = active, or a state_reason (retried later)
 ```
 
@@ -102,19 +104,20 @@ sequenceDiagram
     participant R as Reconciler
     participant DB as Postgres
     participant K8s as Kubernetes
+    participant SBX as Sandbox service
     participant RT as Runtime
 
     User->>CP: POST /projects/{id}/stop (active only)
     CP->>DB: state = stopping
     CP-->>User: 200 project (stopping)
     R->>RT: halt agents (planned)
-    R->>K8s: delete sandbox pods (planned)
+    R->>SBX: remove the project's sandboxes
     R->>DB: state = stopped
     Note over RT: runtime keeps running,<br/>so chat history stays readable
     User->>CP: POST /projects/{id}/start (stopped only)
     CP->>DB: state = starting
     CP-->>User: 200 project (starting)
-    R->>K8s: create sandbox pods for the agents, up to max_sandboxes (planned)
+    R->>SBX: create max_sandboxes sandboxes, tagged with the project
     R->>DB: state = active
 ```
 
@@ -127,6 +130,7 @@ sequenceDiagram
     participant R as Reconciler
     participant DB as Postgres
     participant K8s as Kubernetes
+    participant SBX as Sandbox service
     participant GH as GitHub
 
     User->>CP: DELETE /projects/{id}
@@ -134,6 +138,7 @@ sequenceDiagram
     CP-->>User: 200 project (deleting)
     R->>K8s: run git sync job: push latest work (planned)
     K8s->>GH: push (hooks disabled, repo config ignored)
+    R->>SBX: remove the project's sandboxes (they live outside its namespace)
     R->>K8s: delete namespace
     loop until the namespace is gone
         R->>K8s: check again shortly

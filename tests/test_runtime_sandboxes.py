@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from opensandbox_fake import DONE, FakeOpenSandbox
 
 RUN = "/public/run"
+NOT_READY = (409, "The sandbox isn't ready yet.")
 PROJECT_ID = uuid4()
 KEY = uuid4().hex
 SETTINGS = SandboxServiceSettings.model_validate(
@@ -64,7 +65,7 @@ def test_a_command_runs_in_the_projects_oldest_sandbox(
 ) -> None:
     api.command_events = [{"type": "init"}, stdout("hello\n"), DONE]
     assert run(runtime).json() == {
-        "sandbox": owned[0],
+        "sandbox_id": owned[0],
         "timed_out": False,
         "exit_code": 0,
         "stdout": "hello\n",
@@ -75,7 +76,28 @@ def test_a_command_runs_in_the_projects_oldest_sandbox(
 
 
 def test_a_named_sandbox_of_the_project_is_used(runtime: TestClient, owned: list[str]) -> None:
-    assert run(runtime, sandbox=owned[1]).json()["sandbox"] == owned[1]
+    assert run(runtime, sandbox_id=owned[1]).json()["sandbox_id"] == owned[1]
+
+
+def test_sandboxes_not_ready_are_skipped_or_reported(
+    runtime: TestClient, api: FakeOpenSandbox, owned: list[str]
+) -> None:
+    starting = api.add_for(PROJECT_ID, state="Pending")
+    assert run(runtime).json()["sandbox_id"] == owned[0]
+    response = run(runtime, sandbox_id=starting)
+    assert (response.status_code, response.json()["detail"]) == (
+        409,
+        "The sandbox isn't ready yet.",
+    )
+
+
+def test_another_projects_sandbox_stays_out_of_reach_even_if_the_filter_is_dropped(
+    runtime: TestClient, api: FakeOpenSandbox, owned: list[str]
+) -> None:
+    api.ignore_filter = True
+    others = [s for s in api.sandboxes if s not in owned]
+    assert run(runtime, sandbox_id=others[0]).status_code == 404
+    assert run(runtime).json()["sandbox_id"] == owned[0]
 
 
 def test_another_projects_or_an_unknown_sandbox_is_404(
@@ -83,7 +105,7 @@ def test_another_projects_or_an_unknown_sandbox_is_404(
 ) -> None:
     others = [s for s in api.sandboxes if s not in owned]
     for sandbox in [*others, "unknown"]:
-        assert run(runtime, sandbox=sandbox).status_code == 404
+        assert run(runtime, sandbox_id=sandbox).status_code == 404
 
 
 def test_a_failing_command_reports_its_exit_code_and_both_streams(
@@ -125,7 +147,40 @@ def test_a_command_that_never_ran_is_502(runtime: TestClient, api: FakeOpenSandb
 
 def test_a_refusing_sandbox_service_is_502(runtime: TestClient, api: FakeOpenSandbox) -> None:
     api.status = 401
-    assert run(runtime).status_code == 502
+    response = run(runtime)
+    assert (response.status_code, response.json()["detail"]) == (
+        502,
+        "The sandbox service rejected the request.",
+    )
+
+
+def test_a_sandbox_that_stops_before_it_is_reached_is_409(
+    api: FakeOpenSandbox, owned: list[str]
+) -> None:
+    real = api.handle
+
+    def stopped(request: httpx.Request) -> httpx.Response:
+        if "/endpoints/" in request.url.path:
+            api.sandboxes[owned[0]]["status"]["state"] = "Stopping"
+        return real(request)
+
+    response = runtime_for(httpx.MockTransport(stopped)).post(RUN, json={"command": "ls"})
+    assert (response.status_code, response.json()["detail"]) == (
+        409,
+        "The sandbox isn't ready yet.",
+    )
+
+
+def test_a_sandbox_service_that_times_out_is_504(owned: list[str], api: FakeOpenSandbox) -> None:
+    assert owned
+    real = api.handle
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/command"):
+            raise httpx.ReadTimeout("refused", request=request)
+        return real(request)
+
+    assert run(runtime_for(httpx.MockTransport(slow))).status_code == 504
 
 
 def test_an_unreachable_sandbox_service_is_503() -> None:
@@ -145,18 +200,20 @@ def test_a_silent_sandbox_service_is_504(monkeypatch: pytest.MonkeyPatch) -> Non
     assert run(runtime_for(httpx.MockTransport(hang)), timeout_seconds=1).status_code == 504
 
 
-@pytest.mark.parametrize(
-    "settings",
-    [
-        pytest.param(SETTINGS, id="no-sandboxes-yet"),
-        pytest.param(SandboxServiceSettings.model_validate({}), id="outside-a-project"),
-    ],
-)
-def test_a_project_without_sandboxes_runs_nothing(settings: SandboxServiceSettings) -> None:
-    response = run(runtime_for(httpx.MockTransport(FakeOpenSandbox().handle), settings))
+def test_a_project_without_sandboxes_runs_nothing() -> None:
+    response = run(runtime_for(httpx.MockTransport(FakeOpenSandbox().handle)))
     assert (response.status_code, response.json()["detail"]) == (
         409,
-        "The project has no sandboxes yet.",
+        "The project has no sandboxes ready yet.",
+    )
+
+
+def test_a_runtime_without_sandbox_settings_says_so() -> None:
+    unset = SandboxServiceSettings.model_validate({})
+    response = run(runtime_for(httpx.MockTransport(FakeOpenSandbox().handle), unset))
+    assert (response.status_code, response.json()["detail"]) == (
+        503,
+        "Sandboxes aren't set up for this runtime.",
     )
 
 

@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from datetime import timedelta
 from functools import lru_cache
 from typing import Annotated
@@ -9,8 +10,14 @@ import structlog
 from asf_contracts.sandboxes import PROJECT_KEY
 from fastapi import APIRouter, Depends, HTTPException
 from opensandbox.config import ConnectionConfig
-from opensandbox.exceptions import SandboxConnectionException, SandboxException
+from opensandbox.exceptions import (
+    SandboxApiException,
+    SandboxConnectionException,
+    SandboxException,
+    SandboxTimeoutException,
+)
 from opensandbox.manager import SandboxManager
+from opensandbox.models import SandboxState
 from opensandbox.models.execd import Execution, RunCommandOpts
 from opensandbox.models.sandboxes import SandboxFilter
 from opensandbox.sandbox import Sandbox
@@ -18,12 +25,15 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 log = structlog.stdlib.get_logger(__name__)
+# The SDK logs upstream error bodies at warning level; failures are logged here by kind instead.
+logging.getLogger("opensandbox").setLevel(logging.ERROR)
 
 # Characters returned per stream, so one command can't flood the caller (or a prompt later).
 MAX_OUTPUT = 64 * 1024
-# Below the control plane forward's 300-second read timeout, so the answer always gets through.
+# Well below the control plane forward's read timeout, so the answer always gets through.
 MAX_TIMEOUT_SECONDS = 240
-# Seconds past the command's timeout before the runtime stops waiting on a silent sandbox.
+# Seconds allowed on top of the command's timeout for each of the two stages: finding and
+# connecting to the sandbox, then streaming the command's result.
 GRACE_SECONDS = 10
 
 
@@ -50,11 +60,11 @@ class RunRequest(BaseModel):
     )
 
     command: str = Field(min_length=1, max_length=10_000, description="Run with `bash -c`.")
-    sandbox: str | None = Field(
+    sandbox_id: str | None = Field(
         default=None,
         max_length=64,
         description="Id of the sandbox to run it in, as listed for the project. Omitted: the "
-        "project's oldest sandbox.",
+        "project's oldest ready sandbox.",
     )
     timeout_seconds: int = Field(
         default=60,
@@ -71,7 +81,7 @@ class RunResponse(BaseModel):
         json_schema_extra={
             "examples": [
                 {
-                    "sandbox": "6cbe5d2f-18e0-432d-acc5-78a844597e39",
+                    "sandbox_id": "6cbe5d2f-18e0-432d-acc5-78a844597e39",
                     "timed_out": False,
                     "exit_code": 0,
                     "stdout": "hello\n",
@@ -81,14 +91,17 @@ class RunResponse(BaseModel):
         }
     )
 
-    sandbox: str = Field(description="Id of the sandbox it ran in.")
+    sandbox_id: str = Field(description="Id of the sandbox it ran in.")
     timed_out: bool = Field(description="Whether it was stopped at its timeout.")
     exit_code: int | None = Field(description="The command's exit code; null when it timed out.")
     stdout: str = Field(
         description=f"Standard output, cut after {MAX_OUTPUT} characters; what it printed "
         "before its timeout when it timed out."
     )
-    stderr: str = Field(description=f"Standard error, cut after {MAX_OUTPUT} characters.")
+    stderr: str = Field(
+        description=f"Standard error, cut after {MAX_OUTPUT} characters; what it printed "
+        "before its timeout when it timed out."
+    )
 
 
 @lru_cache
@@ -102,7 +115,7 @@ def connection(
     transport: httpx.AsyncBaseTransport | None,
 ) -> tuple[ConnectionConfig, UUID]:
     if not (settings.api_url and settings.api_key and settings.project_id):
-        raise HTTPException(409, "The project has no sandboxes yet.")
+        raise HTTPException(503, "Sandboxes aren't set up for this runtime.")
     return ConnectionConfig(
         domain=str(settings.api_url),
         api_key=settings.api_key.get_secret_value(),
@@ -118,29 +131,46 @@ def connection(
 async def project_sandbox(config: ConnectionConfig, project_id: UUID, wanted: str | None) -> str:
     async with await SandboxManager.create(connection_config=config) as manager:
         paged = await manager.list_sandbox_infos(
-            SandboxFilter(metadata={PROJECT_KEY: str(project_id)}, states=["Running"])
+            SandboxFilter(metadata={PROJECT_KEY: str(project_id)})
         )
-    ids = [info.id for info in sorted(paged.sandbox_infos, key=lambda info: info.created_at)]
-    if not ids:
-        raise HTTPException(409, "The project has no sandboxes yet.")
+    # Checked here too, so a filter the service drops never reaches another project's sandbox.
+    owned = [
+        info
+        for info in sorted(paged.sandbox_infos, key=lambda info: info.created_at)
+        if (info.metadata or {}).get(PROJECT_KEY) == str(project_id)
+    ]
+    ready = [info.id for info in owned if info.status.state == SandboxState.RUNNING]
     if wanted is None:
-        return ids[0]
-    if wanted not in ids:
+        if not ready:
+            raise HTTPException(409, "The project has no sandboxes ready yet.")
+        return ready[0]
+    if wanted not in {info.id for info in owned}:
         raise HTTPException(404, "The project has no sandbox with this id.")
+    if wanted not in ready:
+        raise HTTPException(409, "The sandbox isn't ready yet.")
     return wanted
+
+
+def sandbox_service_rejected(exc: SandboxException) -> HTTPException:
+    # Type and status only: messages can echo the command.
+    log.warning(
+        "sandbox_service_rejected",
+        log_id="b71e04",
+        error_type=type(exc).__name__,
+        status_code=getattr(exc, "status_code", None),
+    )
+    return HTTPException(502, "The sandbox service rejected the request.")
 
 
 def to_response(sandbox_id: str, execution: Execution) -> RunResponse:
     timed_out = execution.error is not None and execution.error.name == "CommandTimeout"
     exit_code = execution.exit_code
-    if exit_code is None and execution.error is not None:
-        exit_code = execution.error.exit_code
     if not timed_out and exit_code is None:
         # The command never ran: there is no exit status to report.
         log.warning("sandbox_command_failed", log_id="e29c6a")
         raise HTTPException(502, "The sandbox could not run the command.")
     return RunResponse(
-        sandbox=sandbox_id,
+        sandbox_id=sandbox_id,
         timed_out=timed_out,
         exit_code=None if timed_out else exit_code,
         stdout="".join(m.text for m in execution.logs.stdout)[:MAX_OUTPUT],
@@ -168,15 +198,18 @@ async def run_in_sandbox(
                 )
             finally:
                 await sandbox.close()
-    except TimeoutError as exc:
+    except (TimeoutError, SandboxTimeoutException) as exc:
         raise HTTPException(504, "The sandbox stopped answering.") from exc
     except SandboxConnectionException as exc:
-        log.warning("sandbox_unreachable", log_id="9f2b73", error_type=type(exc).__name__)
-        raise HTTPException(503, "The sandbox can't be reached; try again later.") from exc
+        log.warning("sandbox_service_unreachable", log_id="9f2b73", error_type=type(exc).__name__)
+        raise HTTPException(503, "The sandbox service can't be reached; retry later.") from exc
+    except SandboxApiException as exc:
+        # The sandbox stopped between being listed and being reached.
+        if exc.status_code == httpx.codes.NOT_FOUND:
+            raise HTTPException(409, "The sandbox isn't ready yet.") from exc
+        raise sandbox_service_rejected(exc) from exc
     except SandboxException as exc:
-        # Type only: messages can echo the command.
-        log.warning("sandbox_refused", log_id="b71e04", error_type=type(exc).__name__)
-        raise HTTPException(502, "The sandbox refused the command.") from exc
+        raise sandbox_service_rejected(exc) from exc
     return to_response(sandbox_id, execution)
 
 
@@ -195,9 +228,18 @@ router = APIRouter()
     responses={
         200: {"description": "The command ran or timed out; a failing command still answers 200."},
         404: {"description": "The project has no sandbox with this id."},
-        409: {"description": "The project has no sandboxes yet (or is stopped)."},
-        502: {"description": "The sandbox refused or could not run the command."},
-        503: {"description": "The sandbox can't be reached; retry later."},
+        409: {
+            "description": "No sandbox is ready: the project has none yet (or is stopped), or "
+            "the one named is still starting."
+        },
+        502: {
+            "description": "The sandbox service rejected the request, or the sandbox could not "
+            "run the command."
+        },
+        503: {
+            "description": "The sandbox service can't be reached, or sandboxes aren't set up for "
+            "this runtime; retry later."
+        },
         504: {"description": "The sandbox stopped answering before the command ended."},
     },
 )
@@ -207,5 +249,5 @@ async def run_command(
     transport: Annotated[httpx.AsyncBaseTransport | None, Depends(get_sandbox_transport)],
 ) -> RunResponse:
     return await run_in_sandbox(
-        settings, body.sandbox, body.command, body.timeout_seconds, transport
+        settings, body.sandbox_id, body.command, body.timeout_seconds, transport
     )

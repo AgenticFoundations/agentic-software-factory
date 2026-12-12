@@ -1,3 +1,3 @@
 # sandbox_runtime
 
-Small helper that runs inside the sandbox container: execute commands, read/write files, return structured results.
+Unused: commands in sandboxes run through the sandbox service's own command service (OpenSandbox's `execd`). Kept as a placeholder for code that may need to run inside sandboxes later.

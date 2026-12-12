@@ -86,10 +86,12 @@ def attempt(
         resources, sandboxes = get_resources(), get_sandboxes()
         if TARGET[state] == "deleted":
             # Sandboxes first: they live outside the project's namespace and outlast it.
-            sandboxes.remove_sandboxes(project)
+            sandboxes.ensure_sandboxes(project)
             return resources.remove(project), None
-        sandboxes.ensure_sandboxes(project)
+        # Its own resources first: a sandbox service outage then holds up only the sandboxes, and
+        # a project whose namespace is taken gets none.
         running = resources.ensure(project)
+        sandboxes.ensure_sandboxes(project)
     except ControlPlaneError as exc:
         return False, exc.detail
     except Exception:

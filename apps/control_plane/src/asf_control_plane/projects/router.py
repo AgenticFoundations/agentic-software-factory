@@ -198,7 +198,8 @@ def restore_project(project_id: ProjectIdPath) -> Project:
     summary="List a project's sandboxes",
     description=(
         "The project's sandboxes as they are now: `max_sandboxes` of them while the project is "
-        "active, none once it is stopped or deleted. A change shows within about a minute."
+        "active, none once it is stopped or deleted. A change usually shows within a minute; a "
+        "sandbox that failed is replaced within about five."
     ),
     responses={
         200: {"description": "A page of sandboxes."},

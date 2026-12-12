@@ -38,7 +38,7 @@ def test_ensure_creates_the_projects_sandboxes_tagged_and_never_expiring(
 ) -> None:
     ref = project(2)
     service.ensure_sandboxes(ref)
-    assert len(api.sandboxes) == 2
+    assert len(api.live()) == 2
     created = api.created[0]
     assert created["metadata"] == {PROJECT_KEY: str(ref.id), MANAGED_BY: "asf"}
     assert created["image"] == {"uri": "python:3.12-slim"}
@@ -48,68 +48,117 @@ def test_ensure_creates_the_projects_sandboxes_tagged_and_never_expiring(
     assert {r.headers["host"] for r in api.requests} == {"sandbox-api.example.com"}
 
 
-def test_ensure_is_idempotent_and_matches_the_wanted_count(
+def test_ensure_is_idempotent_and_keeps_the_oldest(
     service: OpenSandbox, api: FakeOpenSandbox
 ) -> None:
     ref = project(3)
     service.ensure_sandboxes(ref)
-    kept = set(api.sandboxes)
+    kept = api.live()
     service.ensure_sandboxes(ref)
-    assert set(api.sandboxes) == kept
-    oldest = min(api.sandboxes.values(), key=lambda s: s["createdAt"])["id"]
+    assert api.live() == kept
+    oldest = min(kept, key=lambda i: api.sandboxes[i]["createdAt"])
     service.ensure_sandboxes(dataclasses.replace(ref, sandbox_count=1))
-    # The oldest is kept, the newest removed.
-    assert set(api.sandboxes) == {oldest}
+    assert api.live() == {oldest}
 
 
-def test_failed_or_stopped_sandboxes_are_replaced(
+def test_sandboxes_still_stopping_are_neither_counted_nor_killed_again(
     service: OpenSandbox, api: FakeOpenSandbox
 ) -> None:
     ref = project(1)
-    failed = api.add_for(ref.id, state="Failed")
+    service.ensure_sandboxes(dataclasses.replace(ref, sandbox_count=2))
     service.ensure_sandboxes(ref)
-    assert failed not in api.sandboxes
-    assert len(api.sandboxes) == 1
+    deletes = [r for r in api.requests if r.method == "DELETE"]
+    service.ensure_sandboxes(ref)
+    assert len(api.live()) == 1
+    assert [r for r in api.requests if r.method == "DELETE"] == deletes
 
 
-def test_remove_deletes_only_the_projects_sandboxes(
+def test_failed_sandboxes_are_replaced_and_ones_already_gone_are_fine(
+    api: FakeOpenSandbox,
+) -> None:
+    ref = project(1)
+    failed = api.add_for(ref.id, state="Failed")
+    gone = api.add_for(ref.id, state="Paused")
+    real = api.handle
+
+    def vanished(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE" and request.url.path.endswith(gone):
+            return httpx.Response(404, json={"code": "NOT_FOUND", "message": "gone"})
+        return real(request)
+
+    OpenSandbox(SETTINGS, transport=httpx.MockTransport(vanished)).ensure_sandboxes(ref)
+    assert api.sandboxes[failed]["status"]["state"] == "Stopping"
+    assert len(api.live() - {gone}) == 1
+
+
+def test_no_sandboxes_wanted_removes_only_the_projects_own(
     service: OpenSandbox, api: FakeOpenSandbox
 ) -> None:
     ref = project(0)
     other = api.add_for(uuid4())
     for _ in range(3):
         api.add_for(ref.id)
-    service.remove_sandboxes(ref)
-    assert set(api.sandboxes) == {other}
+    # Even when the service ignores the filter, another project's sandbox is left alone.
+    api.ignore_filter = True
+    service.ensure_sandboxes(ref)
+    assert api.live() == {other}
 
 
-def test_sandboxes_are_listed_page_by_page(service: OpenSandbox, api: FakeOpenSandbox) -> None:
+def test_sandboxes_are_listed_newest_first_page_by_page(
+    service: OpenSandbox, api: FakeOpenSandbox
+) -> None:
     ref = project(0)
     for state in ["Running", "Running", "Pending"]:
         api.add_for(ref.id, state)
-    api.add_for(uuid4(), "Failed")
     first, cursor = service.list_sandboxes(ref.id, 2, None)
     second, last = service.list_sandboxes(ref.id, 2, cursor)
     assert (cursor, last) == ("2", None)
-    assert [s.phase for s in first + second] == ["ready", "ready", "starting"]
-    assert {s.project_id for s in first} == {ref.id}
-    assert [s.phase for s in service.list_sandboxes(None, 10, None)[0]][-1] == "failed"
+    assert [s.phase for s in first + second] == ["starting", "ready", "ready"]
+    assert {s.project_id for s in first + second} == {ref.id}
 
 
-@pytest.mark.parametrize("cursor", ["0", "abc", "-1"])
+def test_the_admin_list_skips_sandboxes_without_a_valid_project(
+    service: OpenSandbox, api: FakeOpenSandbox
+) -> None:
+    api.add_for(uuid4(), "Failed")
+    api.add({MANAGED_BY: "asf"})
+    api.add({MANAGED_BY: "asf", PROJECT_KEY: "not-a-uuid"})
+    assert [s.phase for s in service.list_sandboxes(None, 10, None)[0]] == ["failed"]
+
+
+@pytest.mark.parametrize(
+    "cursor",
+    [
+        pytest.param("0", id="zero"),
+        pytest.param("abc", id="not-a-number"),
+        pytest.param("-1", id="negative"),
+        pytest.param("²", id="non-ascii-digit"),
+    ],
+)
 def test_a_malformed_cursor_is_rejected(service: OpenSandbox, cursor: str) -> None:
     with pytest.raises(InvalidCursorError):
         service.list_sandboxes(None, 10, cursor)
 
 
-def test_a_failing_service_is_reported(service: OpenSandbox, api: FakeOpenSandbox) -> None:
+def test_a_rejecting_service_is_reported(service: OpenSandbox, api: FakeOpenSandbox) -> None:
     api.status = 500
     with pytest.raises(SandboxServiceRejectedError):
         service.ensure_sandboxes(project(1))
 
-    def unreachable(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("refused", request=request)
 
-    down = OpenSandbox(SETTINGS, transport=httpx.MockTransport(unreachable))
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(httpx.ConnectError, id="unreachable"),
+        pytest.param(httpx.ReadTimeout, id="silent"),
+    ],
+)
+def test_an_unreachable_or_silent_service_is_unavailable(
+    failure: type[httpx.TransportError],
+) -> None:
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise failure("refused", request=request)
+
+    down = OpenSandbox(SETTINGS, transport=httpx.MockTransport(fail))
     with pytest.raises(SandboxServiceUnavailableError):
         down.list_sandboxes(None, 10, None)

@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, status
 
-from asf_control_plane.common import EXAMPLE_SANDBOX_NAME
+from asf_control_plane.common import EXAMPLE_SANDBOX_ID
 from asf_control_plane.dependencies import SandboxStatusReaderDep
 from asf_control_plane.pagination import InvalidCursorError
 from asf_control_plane.params import PageParams, ProjectIdPath
@@ -21,9 +21,9 @@ from asf_control_plane.sandboxes.schemas import SandboxList
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
-SandboxNamePath = Annotated[
+SandboxIdPath = Annotated[
     str,
-    Path(description="Sandbox name, as listed for the project.", examples=[EXAMPLE_SANDBOX_NAME]),
+    Path(description="Sandbox id, as listed for the project.", examples=[EXAMPLE_SANDBOX_ID]),
 ]
 
 
@@ -62,7 +62,7 @@ def list_all_sandboxes(page: PageParams, reader: SandboxStatusReaderDep) -> Sand
 
 
 @router.delete(
-    "/projects/{project_id}/sandboxes/{sandbox_name}",
+    "/projects/{project_id}/sandboxes/{sandbox_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Force-delete a sandbox",
     description=(
@@ -80,5 +80,5 @@ def list_all_sandboxes(page: PageParams, reader: SandboxStatusReaderDep) -> Sand
         ),
     },
 )
-def force_delete_sandbox(project_id: ProjectIdPath, sandbox_name: SandboxNamePath) -> None:
+def force_delete_sandbox(project_id: ProjectIdPath, sandbox_id: SandboxIdPath) -> None:
     raise NotImplementedError

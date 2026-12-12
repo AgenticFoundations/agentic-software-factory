@@ -197,7 +197,7 @@ forbidden_modules = ["kubernetes"]
 ignore_imports = ["asf_control_plane.resources.kubernetes -> kubernetes"]
 
 [[tool.importlinter.contracts]]
-name = "Only the composition root chooses the Resources implementation"
+name = "Only the composition root chooses the Resources and sandbox service implementations"
 type = "forbidden"
 source_modules = ["asf_control_plane.*"]
 forbidden_modules = [
@@ -222,7 +222,13 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "Only one module per app uses the OpenSandbox SDK, so the sandbox service can be replaced there alone"
 type = "forbidden"
-source_modules = ["asf_control_plane", "asf_project_runtime"]
+source_modules = [
+  "asf_control_plane",
+  "asf_project_runtime",
+  "asf_sandbox_runtime",
+  "asf_contracts",
+  "asf_model_client",
+]
 forbidden_modules = ["opensandbox"]
 ignore_imports = [
   "asf_control_plane.resources.opensandbox -> opensandbox",

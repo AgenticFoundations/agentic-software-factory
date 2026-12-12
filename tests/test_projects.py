@@ -50,7 +50,9 @@ class FakeResources:
         self.versions: dict[str, str] = {}
         self.agents: dict[str, list[str]] = {}
         self.sandbox_counts: dict[str, int] = {}
-        self.sandboxes_removed: list[str] = []
+        self.sandbox_error: ControlPlaneError | None = None
+        # Every call to either side, in order.
+        self.calls: list[str] = []
         self.removed: list[str] = []
         self.error: ControlPlaneError | None = None
         self.crash_on: str | None = None
@@ -59,6 +61,7 @@ class FakeResources:
         self.during_ensure: Callable[[], object] | None = None
 
     def ensure(self, project: ProjectRef) -> bool:
+        self.calls.append("ensure")
         if self.during_ensure:
             self.during_ensure()
         if project.slug == self.crash_on:
@@ -72,6 +75,7 @@ class FakeResources:
         return self.running
 
     def remove(self, project: ProjectRef) -> bool:
+        self.calls.append("remove")
         self.removed.append(project.slug)
         if self.error:
             raise self.error
@@ -79,12 +83,10 @@ class FakeResources:
         return self.removal_finished
 
     def ensure_sandboxes(self, project: ProjectRef) -> None:
-        if self.error:
-            raise self.error
+        self.calls.append("sandboxes")
+        if self.sandbox_error:
+            raise self.sandbox_error
         self.sandbox_counts[project.slug] = project.sandbox_count
-
-    def remove_sandboxes(self, project: ProjectRef) -> None:
-        self.sandboxes_removed.append(project.slug)
 
 
 @pytest.fixture
@@ -688,9 +690,49 @@ def test_active_projects_get_their_sandboxes_and_lose_them_on_stop_and_delete(
     client.post(f"{url}/start")
     reconcile()
     assert resources.sandbox_counts == {"demo": 3}
+    resources.calls.clear()
     client.delete(url)
     reconcile()
-    assert resources.sandboxes_removed == ["demo"]
+    # Sandboxes go before the namespace: they live outside it.
+    assert (resources.sandbox_counts, resources.calls) == ({"demo": 0}, ["sandboxes", "remove"])
+
+
+def test_a_sandbox_service_failure_shows_but_keeps_the_projects_own_resources_in_line(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    project = create(client)
+    resources.sandbox_error = SandboxServiceUnavailableError()
+    reconcile()
+    failed = project_of(client, project)
+    assert (failed["state"], failed["state_reason"]) == (
+        "creating",
+        SandboxServiceUnavailableError.detail,
+    )
+    assert resources.calls == ["ensure", "sandboxes"]
+    resources.sandbox_error = None
+    reconcile()
+    assert project_of(client, project)["state"] == "creating"
+
+
+def test_a_project_whose_resources_fail_gets_no_sandboxes(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    create(client)
+    resources.error = ResourcesConflictError()
+    reconcile()
+    assert (resources.calls, resources.sandbox_counts) == (["ensure"], {})
+
+
+def test_a_delete_keeps_the_namespace_while_its_sandboxes_cant_be_removed(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    project = create(client)
+    reconcile()
+    client.delete(f"{PROJECTS}/{project['id']}")
+    resources.sandbox_error = SandboxServiceRejectedError()
+    reconcile()
+    assert resources.removed == []
+    assert project_of(client, project)["state_reason"] == SandboxServiceRejectedError.detail
 
 
 class FakeSandboxReader:
@@ -706,7 +748,7 @@ class FakeSandboxReader:
             raise self.error
         status = SandboxStatus(
             project_id=project_id or uuid4(),
-            name="6cbe5d2f-18e0-432d-acc5-78a844597e39",
+            id="6cbe5d2f-18e0-432d-acc5-78a844597e39",
             phase="ready",
             created_at=datetime.fromisoformat("2026-12-11T10:00:00Z"),
         )
@@ -731,7 +773,7 @@ def test_a_projects_sandboxes_are_read_live(client: TestClient, reader: FakeSand
         "items": [
             {
                 "project_id": project["id"],
-                "name": "6cbe5d2f-18e0-432d-acc5-78a844597e39",
+                "id": "6cbe5d2f-18e0-432d-acc5-78a844597e39",
                 "phase": "ready",
                 "created_at": "2026-12-11T10:00:00Z",
             }
@@ -763,9 +805,13 @@ def test_sandboxes_of_an_unknown_project_are_404(
         pytest.param(InvalidCursorError(), id="400"),
     ],
 )
+@pytest.mark.parametrize(
+    "admin", [pytest.param(True, id="admin"), pytest.param(False, id="project")]
+)
 def test_unreadable_sandboxes_are_reported(
-    client: TestClient, reader: FakeSandboxReader, error: ControlPlaneError
+    client: TestClient, reader: FakeSandboxReader, error: ControlPlaneError, admin: bool
 ) -> None:
     reader.error = error
-    response = client.get("/api/v1/admin/sandboxes")
+    url = "/api/v1/admin/sandboxes" if admin else f"{PROJECTS}/{create(client)['id']}/sandboxes"
+    response = client.get(url)
     assert (response.status_code, response.json()["detail"]) == (error.status, error.detail)

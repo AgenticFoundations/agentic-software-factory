@@ -11,7 +11,7 @@ SandboxPhase = Literal["starting", "ready", "stopped", "failed", "unknown"]
 @dataclass(frozen=True)
 class SandboxStatus:
     project_id: UUID
-    name: str
+    id: str
     phase: SandboxPhase
     created_at: datetime
 
@@ -22,7 +22,7 @@ class SandboxStatusReader(Protocol):
     ) -> tuple[list[SandboxStatus], str | None]:
         """A page of the project's sandboxes as they are now, or every project's when None.
 
-        Reads and changes nothing, so requests may use it.
+        Changes nothing, so requests may use it.
         """
         ...
 
