@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Request, Response, status
 
-from asf_control_plane.dependencies import SessionDep
+from asf_control_plane.dependencies import SandboxStatusReaderDep, SessionDep
 from asf_control_plane.pagination import InvalidCursorError
 from asf_control_plane.params import PageParams, ProjectIdPath
 from asf_control_plane.projects import service
@@ -19,6 +19,11 @@ from asf_control_plane.responses import (
     created_response,
     error_responses,
 )
+from asf_control_plane.sandbox_status import (
+    SandboxServiceRejectedError,
+    SandboxServiceUnavailableError,
+)
+from asf_control_plane.sandboxes import service as sandboxes
 from asf_control_plane.sandboxes.schemas import SandboxList
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -191,17 +196,31 @@ def restore_project(project_id: ProjectIdPath) -> Project:
 @router.get(
     "/{project_id}/sandboxes",
     summary="List a project's sandboxes",
-    description="The project's sandboxes as they are now.",
+    description=(
+        "The project's sandboxes as they are now: `max_sandboxes` of them while the project is "
+        "active, none once it is stopped or deleted. A change usually shows within a minute; a "
+        "sandbox that failed is replaced within about five."
+    ),
     responses={
         200: {"description": "A page of sandboxes."},
         **error_responses(
             {
+                400: InvalidCursorError.detail,
                 404: ProjectNotFoundError.detail,
                 422: VALIDATION_ERROR_RESPONSE,
-                501: NOT_IMPLEMENTED_DETAIL,
+                502: SandboxServiceRejectedError.detail,
+                503: SandboxServiceUnavailableError.detail,
             }
         ),
     },
 )
-def list_project_sandboxes(project_id: ProjectIdPath, page: PageParams) -> SandboxList:
-    raise NotImplementedError
+def list_project_sandboxes(
+    project_id: ProjectIdPath,
+    page: PageParams,
+    session: SessionDep,
+    reader: SandboxStatusReaderDep,
+) -> SandboxList:
+    items, next_cursor = sandboxes.list_project_sandboxes(
+        session, reader, project_id, page.limit, page.cursor
+    )
+    return SandboxList(items=items, next_cursor=next_cursor)

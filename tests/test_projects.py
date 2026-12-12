@@ -4,10 +4,12 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from asf_control_plane.dependencies import get_sandbox_status_reader
 from asf_control_plane.errors import ControlPlaneError
+from asf_control_plane.pagination import InvalidCursorError
 from asf_control_plane.projects.reconciler import (
     FIRST_RETRY_SECONDS,
     MAX_RECHECKS_PER_PASS,
@@ -25,7 +27,14 @@ from asf_control_plane.resources.interface import (
     ResourcesNotStartingError,
     ResourcesRejectedError,
     ResourcesUnavailableError,
+    SandboxProvider,
 )
+from asf_control_plane.sandbox_status import (
+    SandboxServiceRejectedError,
+    SandboxServiceUnavailableError,
+    SandboxStatus,
+)
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from structlog.testing import capture_logs
@@ -40,6 +49,10 @@ class FakeResources:
         self.ensured: list[str] = []
         self.versions: dict[str, str] = {}
         self.agents: dict[str, list[str]] = {}
+        self.sandbox_counts: dict[str, int] = {}
+        self.sandbox_error: ControlPlaneError | None = None
+        # Every call to either side, in order.
+        self.calls: list[str] = []
         self.removed: list[str] = []
         self.error: ControlPlaneError | None = None
         self.crash_on: str | None = None
@@ -48,6 +61,7 @@ class FakeResources:
         self.during_ensure: Callable[[], object] | None = None
 
     def ensure(self, project: ProjectRef) -> bool:
+        self.calls.append("ensure")
         if self.during_ensure:
             self.during_ensure()
         if project.slug == self.crash_on:
@@ -61,11 +75,18 @@ class FakeResources:
         return self.running
 
     def remove(self, project: ProjectRef) -> bool:
+        self.calls.append("remove")
         self.removed.append(project.slug)
         if self.error:
             raise self.error
         self.slugs.discard(project.slug)
         return self.removal_finished
+
+    def ensure_sandboxes(self, project: ProjectRef) -> None:
+        self.calls.append("sandboxes")
+        if self.sandbox_error:
+            raise self.sandbox_error
+        self.sandbox_counts[project.slug] = project.sandbox_count
 
 
 @pytest.fixture
@@ -87,9 +108,12 @@ def clock() -> Clock:
 
 
 def reconciler_pass(
-    engine: Engine, get_resources: Callable[[], Resources], clock: Clock
+    engine: Engine,
+    get_resources: Callable[[], Resources],
+    clock: Clock,
+    get_sandboxes: Callable[[], SandboxProvider] | None = None,
 ) -> Callable[[], None]:
-    reconciler = Reconciler(engine, get_resources, clock)
+    reconciler = Reconciler(engine, get_resources, get_sandboxes or FakeResources, clock)
 
     def run() -> None:
         with engine.connect() as connection:
@@ -100,7 +124,7 @@ def reconciler_pass(
 
 @pytest.fixture
 def reconcile(engine: Engine, resources: FakeResources, clock: Clock) -> Callable[[], None]:
-    return reconciler_pass(engine, lambda: resources, clock)
+    return reconciler_pass(engine, lambda: resources, clock, lambda: resources)
 
 
 def run_sql(engine: Engine, sql: str) -> None:
@@ -371,7 +395,7 @@ def test_the_reconciler_thread_syncs_and_stops(
     client: TestClient, engine: Engine, resources: FakeResources
 ) -> None:
     project = create(client)
-    reconciler = Reconciler(engine, lambda: resources)
+    reconciler = Reconciler(engine, lambda: resources, lambda: resources)
     reconciler.start()
     deadline = time.monotonic() + 5
     while project_of(client, project)["state"] != "active" and time.monotonic() < deadline:
@@ -648,3 +672,146 @@ def test_a_failing_project_with_agents_still_backs_off(
     ensured = len(resources.ensured)
     reconcile()
     assert len(resources.ensured) == ensured
+
+
+def test_active_projects_get_their_sandboxes_and_lose_them_on_stop_and_delete(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    project = create(client, max_sandboxes=2)
+    url = f"{PROJECTS}/{project['id']}"
+    reconcile()
+    assert resources.sandbox_counts == {"demo": 2}
+    client.patch(url, json={"max_sandboxes": 3})
+    reconcile()
+    assert resources.sandbox_counts == {"demo": 3}
+    client.post(f"{url}/stop")
+    reconcile()
+    assert resources.sandbox_counts == {"demo": 0}
+    client.post(f"{url}/start")
+    reconcile()
+    assert resources.sandbox_counts == {"demo": 3}
+    resources.calls.clear()
+    client.delete(url)
+    reconcile()
+    # Sandboxes go before the namespace: they live outside it.
+    assert (resources.sandbox_counts, resources.calls) == ({"demo": 0}, ["sandboxes", "remove"])
+
+
+def test_a_sandbox_service_failure_shows_but_keeps_the_projects_own_resources_in_line(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    project = create(client)
+    resources.sandbox_error = SandboxServiceUnavailableError()
+    reconcile()
+    failed = project_of(client, project)
+    assert (failed["state"], failed["state_reason"]) == (
+        "creating",
+        SandboxServiceUnavailableError.detail,
+    )
+    assert resources.calls == ["ensure", "sandboxes"]
+    resources.sandbox_error = None
+    reconcile()
+    assert project_of(client, project)["state"] == "creating"
+
+
+def test_a_project_whose_resources_fail_gets_no_sandboxes(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    create(client)
+    resources.error = ResourcesConflictError()
+    reconcile()
+    assert (resources.calls, resources.sandbox_counts) == (["ensure"], {})
+
+
+def test_a_delete_keeps_the_namespace_while_its_sandboxes_cant_be_removed(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    project = create(client)
+    reconcile()
+    client.delete(f"{PROJECTS}/{project['id']}")
+    resources.sandbox_error = SandboxServiceRejectedError()
+    reconcile()
+    assert resources.removed == []
+    assert project_of(client, project)["state_reason"] == SandboxServiceRejectedError.detail
+
+
+class FakeSandboxReader:
+    def __init__(self) -> None:
+        self.listed: list[tuple[UUID | None, int, str | None]] = []
+        self.error: ControlPlaneError | None = None
+
+    def list_sandboxes(
+        self, project_id: UUID | None, limit: int, cursor: str | None
+    ) -> tuple[list[SandboxStatus], str | None]:
+        self.listed.append((project_id, limit, cursor))
+        if self.error:
+            raise self.error
+        status = SandboxStatus(
+            project_id=project_id or uuid4(),
+            id="6cbe5d2f-18e0-432d-acc5-78a844597e39",
+            phase="ready",
+            created_at=datetime.fromisoformat("2026-12-11T10:00:00Z"),
+        )
+        return [status], "2"
+
+
+@pytest.fixture
+def reader(client: TestClient) -> FakeSandboxReader:
+    fake = FakeSandboxReader()
+    app = client.app
+    assert isinstance(app, FastAPI)
+    app.dependency_overrides[get_sandbox_status_reader] = lambda: fake
+    return fake
+
+
+def test_a_projects_sandboxes_are_read_live(client: TestClient, reader: FakeSandboxReader) -> None:
+    project = create(client)
+    response = client.get(
+        f"{PROJECTS}/{project['id']}/sandboxes", params={"limit": 5, "cursor": "c"}
+    )
+    assert response.json() == {
+        "items": [
+            {
+                "project_id": project["id"],
+                "id": "6cbe5d2f-18e0-432d-acc5-78a844597e39",
+                "phase": "ready",
+                "created_at": "2026-12-11T10:00:00Z",
+            }
+        ],
+        "next_cursor": "2",
+    }
+    assert reader.listed == [(UUID(project["id"]), 5, "c")]
+
+
+def test_every_projects_sandboxes_are_listed_for_admins(
+    client: TestClient, reader: FakeSandboxReader
+) -> None:
+    assert len(client.get("/api/v1/admin/sandboxes").json()["items"]) == 1
+    assert reader.listed == [(None, 20, None)]
+
+
+def test_sandboxes_of_an_unknown_project_are_404(
+    client: TestClient, reader: FakeSandboxReader
+) -> None:
+    response = client.get(f"{PROJECTS}/{uuid4()}/sandboxes")
+    assert (response.status_code, reader.listed) == (404, [])
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(SandboxServiceRejectedError(), id="502"),
+        pytest.param(SandboxServiceUnavailableError(), id="503"),
+        pytest.param(InvalidCursorError(), id="400"),
+    ],
+)
+@pytest.mark.parametrize(
+    "admin", [pytest.param(True, id="admin"), pytest.param(False, id="project")]
+)
+def test_unreadable_sandboxes_are_reported(
+    client: TestClient, reader: FakeSandboxReader, error: ControlPlaneError, admin: bool
+) -> None:
+    reader.error = error
+    url = "/api/v1/admin/sandboxes" if admin else f"{PROJECTS}/{create(client)['id']}/sandboxes"
+    response = client.get(url)
+    assert (response.status_code, response.json()["detail"]) == (error.status, error.detail)

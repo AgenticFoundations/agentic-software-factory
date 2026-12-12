@@ -11,6 +11,9 @@ dependencies = [
     "pydantic-ai-slim",
     "structlog",
     "fastapi-problem-details",
+    "httpx",
+    "opensandbox",
+    "pydantic-settings",
 ]
 
 [build-system]

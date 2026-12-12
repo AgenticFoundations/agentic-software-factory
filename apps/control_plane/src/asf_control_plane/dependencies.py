@@ -14,13 +14,16 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from asf_control_plane.db import DatabaseSettings, create_db_engine
-from asf_control_plane.resources.interface import Resources
+from asf_control_plane.resources.interface import Resources, SandboxProvider
 from asf_control_plane.resources.kubernetes import (
     KubernetesResources,
     RuntimeGatewaySettings,
+    RuntimeSandboxSettings,
     create_api_client,
 )
+from asf_control_plane.resources.opensandbox import OpenSandbox, SandboxServiceSettings
 from asf_control_plane.runtime_access import RuntimeAccess, SharedRuntime
+from asf_control_plane.sandbox_status import SandboxStatusReader
 
 RoleModelFactory = Callable[[str], Model]
 DEVELOPMENT_ONLY = "ASF_RUNTIME_URL is for development, outside the cluster, only."
@@ -83,13 +86,38 @@ def get_runtime_gateway() -> RuntimeGatewaySettings:
 
 
 @lru_cache
+def get_runtime_sandbox_service() -> RuntimeSandboxSettings:
+    load_asf_env(".env")
+    return RuntimeSandboxSettings.model_validate({})
+
+
+@lru_cache
 def get_kubernetes() -> KubernetesResources:
     load_asf_env(".env")
-    return KubernetesResources(create_api_client(), get_runtime_gateway())
+    return KubernetesResources(
+        create_api_client(), get_runtime_gateway(), get_runtime_sandbox_service()
+    )
 
 
 def get_resources() -> Resources:
     return get_kubernetes()
+
+
+@lru_cache
+def get_sandbox_service() -> OpenSandbox:
+    load_asf_env(".env")
+    return OpenSandbox(SandboxServiceSettings.model_validate({}))
+
+
+def get_sandbox_provider() -> SandboxProvider:
+    return get_sandbox_service()
+
+
+def get_sandbox_status_reader() -> SandboxStatusReader:
+    return get_sandbox_service()
+
+
+SandboxStatusReaderDep = Annotated[SandboxStatusReader, Depends(get_sandbox_status_reader)]
 
 
 @lru_cache

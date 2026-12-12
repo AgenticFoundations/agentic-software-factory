@@ -62,7 +62,29 @@ spec:
       ports:
         - protocol: TCP
 ---
-# Its identity; it gets no token until it needs Kubernetes access.
+# The runtime reaches its sandboxes through the sandbox service's API, which relays its commands;
+# never the sandboxes directly.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: runtime-to-sandbox-service
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: runtime
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: opensandbox-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: opensandbox-server
+      ports:
+        - {port: 80, protocol: TCP}
+---
+# Its identity; it gets no token: it never needs Kubernetes access.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -74,6 +96,13 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: llm-gateway
+type: Opaque
+---
+# The sandbox service's address and key, filled in when rendered.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: sandbox-service
 type: Opaque
 ---
 # The project's agents, filled in when rendered. Mounted as a directory rather than a single file,
@@ -126,9 +155,13 @@ spec:
           envFrom:
             - secretRef:
                 name: llm-gateway
+            - secretRef:
+                name: sandbox-service
           env:
             - name: ASF_AGENTS_PATH
               value: /etc/asf/agents/agents.yaml
+            # Filled in when rendered; the runtime's sandboxes are tagged with it.
+            - name: ASF_PROJECT_ID
           volumeMounts:
             - name: agents
               mountPath: /etc/asf/agents

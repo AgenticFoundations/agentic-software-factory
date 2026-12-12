@@ -7,13 +7,12 @@ from dataclasses import dataclass
 from uuid import UUID
 
 import structlog
-from asf_contracts.agents import PublishedAgent
 from sqlalchemy import Connection, Engine, Row, select, text, update
 
 from asf_control_plane.agents.service import published_agents
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.projects.entities import ProjectRecord
-from asf_control_plane.resources.interface import ProjectRef, Resources
+from asf_control_plane.resources.interface import ProjectRef, Resources, SandboxProvider
 
 log = structlog.stdlib.get_logger(__name__)
 
@@ -34,8 +33,8 @@ STOP_TIMEOUT_SECONDS = 15
 # long as every replica uses the same one.
 LEADER_LOCK_KEY = 4_252_033
 UNEXPECTED_ERROR = "An unexpected error occurred."
-# id, slug, harness_version, state and state_reason, as read at the start of a pass.
-type ProjectRow = Row[UUID, str, str, str, str | None]
+# id, slug, harness_version, max_sandboxes, state and state_reason, as read at the start of a pass.
+type ProjectRow = Row[UUID, str, str, int, str, str | None]
 # Where each state is heading once its resources are in line.
 TARGET = {
     "creating": "active",
@@ -50,10 +49,10 @@ TARGET = {
 
 @dataclass(frozen=True)
 class Check:
-    """When a project is due again; one whose state or agents have changed since is due at once."""
+    """When a project is due again; one whose state or wanted resources changed is due at once."""
 
     state: str
-    agents: tuple[PublishedAgent, ...]
+    ref: ProjectRef
     due_at: float
     failures: int = 0
 
@@ -77,14 +76,22 @@ def lead(engine: Engine) -> Iterator[Connection | None]:
 
 
 def attempt(
-    project: ProjectRef, state: str, get_resources: Callable[[], Resources]
+    project: ProjectRef,
+    state: str,
+    get_resources: Callable[[], Resources],
+    get_sandboxes: Callable[[], SandboxProvider],
 ) -> tuple[bool, str | None]:
     """Whether the state's target is reached, and why not when the attempt failed."""
     try:
-        resources = get_resources()
+        resources, sandboxes = get_resources(), get_sandboxes()
         if TARGET[state] == "deleted":
+            # Sandboxes first: they live outside the project's namespace and outlast it.
+            sandboxes.ensure_sandboxes(project)
             return resources.remove(project), None
+        # Its own resources first: a sandbox service outage then holds up only the sandboxes, and
+        # a project whose namespace is taken gets none.
         running = resources.ensure(project)
+        sandboxes.ensure_sandboxes(project)
     except ControlPlaneError as exc:
         return False, exc.detail
     except Exception:
@@ -118,10 +125,12 @@ class Reconciler:
         self,
         engine: Engine,
         get_resources: Callable[[], Resources],
+        get_sandboxes: Callable[[], SandboxProvider],
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._engine = engine
         self._get_resources = get_resources
+        self._get_sandboxes = get_sandboxes
         self._clock = clock
         self._checks: dict[UUID, Check] = {}
         self._failing: str | None = None
@@ -145,6 +154,7 @@ class Reconciler:
                 ProjectRecord.id,
                 ProjectRecord.slug,
                 ProjectRecord.harness_version,
+                ProjectRecord.max_sandboxes,
                 ProjectRecord.state,
                 ProjectRecord.state_reason,
             ).order_by(ProjectRecord.created_at)
@@ -156,6 +166,7 @@ class Reconciler:
                 slug=p.slug,
                 harness_version=p.harness_version,
                 agents=agents.get(p.id, ()),
+                sandbox_count=p.max_sandboxes if TARGET[p.state] == "active" else 0,
             )
             for p in projects
         }
@@ -165,7 +176,7 @@ class Reconciler:
         due = [p for p in projects if self._is_due(p, refs[p.id])]
         transitions = [p for p in due if p.state != TARGET[p.state]]
         settled = [p for p in due if p.state == TARGET[p.state]]
-        # Never-checked projects and changed agents first, then the longest overdue, so none waits
+        # Never-checked and changed projects first, then the longest overdue, so none waits
         # behind the others.
         settled.sort(key=lambda p: self._recheck_order(p, refs[p.id]))
         rechecks = settled[:MAX_RECHECKS_PER_PASS]
@@ -176,7 +187,7 @@ class Reconciler:
 
     def _recheck_order(self, project: ProjectRow, ref: ProjectRef) -> float:
         check = self._checks.get(project.id)
-        if check is None or check.agents != ref.agents:
+        if check is None or check.ref != ref:
             return -math.inf
         return check.due_at
 
@@ -185,12 +196,12 @@ class Reconciler:
         return (
             check is None
             or check.state != project.state
-            or check.agents != ref.agents
+            or check.ref != ref
             or self._clock() >= check.due_at
         )
 
     def _reconcile(self, connection: Connection, project: ProjectRow, ref: ProjectRef) -> None:
-        done, reason = attempt(ref, project.state, self._get_resources)
+        done, reason = attempt(ref, project.state, self._get_resources, self._get_sandboxes)
         state = TARGET[project.state] if done else project.state
         changed = (state, reason) != (project.state, project.state_reason)
         if changed and not save(connection, project, state, reason):
@@ -208,13 +219,13 @@ class Reconciler:
             previous = self._checks.get(project.id)
             failures = previous.failures + 1 if previous and previous.state == state else 1
             self._checks[project.id] = Check(
-                state, ref.agents, self._clock() + retry_delay(failures), failures
+                state, ref, self._clock() + retry_delay(failures), failures
             )
             return
         if done and (state != project.state or project.state_reason):
             log.info("project_synced", log_id="f70277", project_id=str(project.id), state=state)
         if done:
-            self._checks[project.id] = Check(state, ref.agents, self._clock() + RECHECK_SECONDS)
+            self._checks[project.id] = Check(state, ref, self._clock() + RECHECK_SECONDS)
         else:
             # Still under way (a removal, or a runtime starting): checked again on the next pass.
             self._checks.pop(project.id, None)
