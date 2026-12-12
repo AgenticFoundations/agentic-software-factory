@@ -176,6 +176,9 @@ def test_startup_builds_the_engine_and_shutdown_disposes_it(
     monkeypatch.setenv("ASF_LLM_API_KEY", "test-key")
     monkeypatch.setenv("ASF_RUNTIME_LLM_BASE_URL", "http://gateway.invalid:4080/v1")
     monkeypatch.setenv("ASF_RUNTIME_LLM_CIDR", "192.0.2.10/32")
+    monkeypatch.setenv("ASF_SANDBOX_API_URL", "http://sandbox-api.invalid")
+    monkeypatch.setenv("ASF_SANDBOX_API_KEY", "test-key")
+    monkeypatch.setenv("ASF_RUNTIME_SANDBOX_API_URL", "http://sandbox-api.invalid")
     engine = Mock(spec=Engine)
     monkeypatch.setattr(main, "get_engine", lambda: engine)
     with TestClient(create_app(), base_url=LOCAL):

@@ -15,7 +15,7 @@ from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelAPIError, OutputTokenLimitExceeded, UnexpectedModelBehavior
 from pydantic_ai.models import Model
 
-from asf_project_runtime import agents
+from asf_project_runtime import agents, sandboxes
 
 log = structlog.stdlib.get_logger(__name__)
 
@@ -135,6 +135,7 @@ async def ask_model(body: AskRequest, model: Annotated[Model, Depends(get_model)
 
 
 public.include_router(agents.router)
+public.include_router(sandboxes.router)
 
 
 async def handle_internal_error(_request: Request, _exc: Exception) -> ProblemResponse:

@@ -114,7 +114,7 @@ def test_every_line_of_a_request_carries_its_request_id(capsys: pytest.CaptureFi
 
 def test_path_params_are_on_every_line_of_the_request(capsys: pytest.CaptureFixture[str]) -> None:
     project_id = str(uuid4())
-    TestClient(create_app(), base_url=LOCAL).get(f"/api/v1/projects/{project_id}/sandboxes")
+    TestClient(create_app(), base_url=LOCAL).post(f"/api/v1/projects/{project_id}/restore")
     logged = app_lines(capsys.readouterr().err)
     assert [line["event"] for line in logged] == ["endpoint_not_implemented", "request_completed"]
     assert {line["project_id"] for line in logged} == {project_id}

@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -11,8 +10,7 @@ from asf_control_plane.common import (
     Page,
     example,
 )
-
-SandboxPhase = Literal["starting", "ready", "stopped", "failed", "unknown"]
+from asf_control_plane.sandbox_status import SandboxPhase
 
 
 class Sandbox(BaseModel):
@@ -28,7 +26,7 @@ class Sandbox(BaseModel):
     )
 
     project_id: UUID = Field(description="Id of the project the sandbox belongs to.")
-    name: str = Field(description="The sandbox's name, unique within its project.")
+    name: str = Field(description="The sandbox's id, unique across all projects.")
     phase: SandboxPhase = Field(
         description="`starting`: not ready yet. `ready`: accepts commands. `stopped`: no longer "
         "running. `failed`: stopped by an error. `unknown`: its state can't be read."

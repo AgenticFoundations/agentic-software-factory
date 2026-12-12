@@ -59,19 +59,19 @@ classDiagram
 | **AgentDefinition** | YAML files (control plane) | A kind of agent: system prompt, tools and capabilities (such as `chat`). One file per definition; the file name is its key. Published to the runtime with each agent of that kind. |
 | **ProjectAgent** | Control plane (Postgres) | An agent added to a project. Projects and agent definitions are many-to-many; each pairing is an instance with its own name, at most 20 per project. The control plane publishes a project's agents to its runtime. Deleted projects keep their agents, read-only. |
 | **Runtime** | Kubernetes | The project's runtime pod, running the project's pinned harness version. |
-| **Sandbox** | Kubernetes | A sandbox pod in the project's pool. |
+| **Sandbox** | Sandbox service (OpenSandbox) | One of the project's sandboxes, tagged with its id. |
 
 Conversations and agent memory belong to the project and live in the runtime's store, not in the control plane.
 
 ## Sandbox pool
 
-Planned. The control plane owns the pool: while a project is active, its reconciler keeps exactly `max_sandboxes` sandboxes running. Which agent uses which sandbox is the runtime's choice and never reaches the control plane.
+Sandboxes come from the sandbox service (OpenSandbox), a standalone service outside ASF. While a project is active, the control plane's reconciler keeps exactly `max_sandboxes` of them there, tagged with the project's id; failed or stopped ones are replaced. The runtime finds its own by that tag and runs commands in them through the service's API. Which agent uses which sandbox is the runtime's choice and never reaches the control plane.
 
 | Event | Sandboxes |
 |---|---|
 | Start, or the project becomes active | `max_sandboxes` sandboxes created |
 | Change `max_sandboxes` | Sandboxes added or removed to match |
-| Stop | All deleted |
+| Stop or delete | All deleted |
 
 ## Project lifecycle
 

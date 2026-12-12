@@ -18,6 +18,7 @@ from asf_control_plane.resources.interface import (
 from asf_control_plane.resources.kubernetes import (
     KubernetesResources,
     RuntimeGatewaySettings,
+    RuntimeSandboxSettings,
     runtime_running,
 )
 from kubernetes import client, config
@@ -35,6 +36,15 @@ GATEWAY = RuntimeGatewaySettings.model_validate(
 )
 
 
+SANDBOX_KEY = uuid4().hex
+SANDBOXES = RuntimeSandboxSettings.model_validate(
+    {
+        "api_url": "http://opensandbox-server.opensandbox-system.svc",
+        "ASF_SANDBOX_API_KEY": SANDBOX_KEY,
+    }
+)
+
+
 @pytest.fixture(scope="module")
 def api_client() -> Iterator[client.ApiClient]:
     with K3SContainer(K3S_IMAGE) as k3s:
@@ -43,7 +53,7 @@ def api_client() -> Iterator[client.ApiClient]:
 
 @pytest.fixture
 def resources(api_client: client.ApiClient) -> KubernetesResources:
-    return KubernetesResources(api_client, GATEWAY)
+    return KubernetesResources(api_client, GATEWAY, SANDBOXES)
 
 
 def new_project() -> ProjectRef:
@@ -220,7 +230,7 @@ def test_an_unreachable_cluster_is_reported(action: str) -> None:
     configuration = client.Configuration()
     configuration.host = "http://127.0.0.1:9"
     configuration.retries = False
-    unreachable = KubernetesResources(client.ApiClient(configuration), GATEWAY)
+    unreachable = KubernetesResources(client.ApiClient(configuration), GATEWAY, SANDBOXES)
     with pytest.raises(ResourcesUnavailableError):
         getattr(unreachable, action)(new_project())
 
@@ -283,7 +293,7 @@ def read_gateway_secret(api_client: client.ApiClient, namespace: str) -> dict[st
 
 def gateway_hash(api_client: client.ApiClient, namespace: str) -> str:
     template = read_runtime(api_client, "deployment", namespace)["spec"]["template"]
-    return template["metadata"]["annotations"]["asf.dev/llm-gateway-hash"]
+    return template["metadata"]["annotations"]["asf.dev/config-hash"]
 
 
 def test_ensure_gives_the_runtime_the_gateway_address_and_key(
@@ -297,7 +307,7 @@ def test_ensure_gives_the_runtime_the_gateway_address_and_key(
         "ASF_LLM_API_KEY": GATEWAY.api_key.get_secret_value(),
     }
     template = read_runtime(api_client, "deployment", name)["spec"]["template"]
-    assert template["spec"]["containers"][0]["envFrom"] == [{"secretRef": {"name": "llm-gateway"}}]
+    assert {"secretRef": {"name": "llm-gateway"}} in template["spec"]["containers"][0]["envFrom"]
     assert read_runtime(api_client, "runtime-to-gateway", name)["spec"]["egress"] == [
         {
             "to": [
@@ -338,7 +348,7 @@ def test_a_new_gateway_key_restarts_the_runtime(
     resources.ensure(project)
     before = gateway_hash(api_client, name)
     rotated = GATEWAY.model_copy(update={"api_key": SecretStr(uuid4().hex)})
-    KubernetesResources(api_client, rotated).ensure(project)
+    KubernetesResources(api_client, rotated, SANDBOXES).ensure(project)
     assert gateway_hash(api_client, name) != before
 
 
@@ -386,7 +396,7 @@ def test_ensure_publishes_the_projects_agents_to_its_runtime(
 
 
 def test_the_runtime_is_reached_at_its_service_in_the_project_namespace() -> None:
-    resources = KubernetesResources(client.ApiClient(), GATEWAY)
+    resources = KubernetesResources(client.ApiClient(), GATEWAY, SANDBOXES)
     assert resources.url("demo") == "http://runtime.asf-demo.svc:8000"
 
 
@@ -457,3 +467,27 @@ def test_the_runtime_is_running_once_its_current_version_is_available(
 def test_a_runtime_that_stops_progressing_does_not_start() -> None:
     with pytest.raises(ResourcesNotStartingError):
         runtime_running(deployment(conditions=STALLED, replicas=1, updatedReplicas=1))
+
+
+def test_ensure_gives_the_runtime_the_sandbox_service_and_its_project(
+    resources: KubernetesResources, api_client: client.ApiClient
+) -> None:
+    project = new_project()
+    name = f"asf-{project.slug}"
+    resources.ensure(project)
+    secret = client.CoreV1Api(api_client).read_namespaced_secret("sandbox-service", name)
+    data = {k: base64.b64decode(v).decode() for k, v in as_dict(api_client, secret)["data"].items()}
+    assert data == {
+        "ASF_SANDBOX_API_URL": "http://opensandbox-server.opensandbox-system.svc/",
+        "ASF_SANDBOX_API_KEY": SANDBOX_KEY,
+    }
+    container = read_runtime(api_client, "deployment", name)["spec"]["template"]["spec"]
+    container = container["containers"][0]
+    assert {"secretRef": {"name": "sandbox-service"}} in container["envFrom"]
+    assert {"name": "ASF_PROJECT_ID", "value": str(project.id)} in container["env"]
+    policy = client.NetworkingV1Api(api_client).read_namespaced_network_policy(
+        "runtime-to-sandbox-service", name
+    )
+    assert as_dict(api_client, policy)["spec"]["egress"][0]["ports"] == [
+        {"port": 80, "protocol": "TCP"}
+    ]
