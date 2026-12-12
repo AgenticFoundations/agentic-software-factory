@@ -82,24 +82,26 @@ git tag -a <component>/vX.Y.Z main -m "<component> vX.Y.Z"
 git push origin <component>/vX.Y.Z
 ```
 
-For a harness release, pushing the tag makes CI publish `ghcr.io/agenticfoundations/asf-runtime:X.Y.Z`. Before step B:
-1. Its `release-runtime` job must succeed (the whole run passing is not enough: the job is skipped for other tags):
+For a harness release, pushing the tag makes CI publish `ghcr.io/agenticfoundations/asf-runtime:X.Y.Z` and `ghcr.io/agenticfoundations/asf-sandbox:X.Y.Z`. Before step B:
+1. Both of its `release-harness` jobs must succeed (the whole run passing is not enough: the job is skipped for other tags):
    ```bash
    until run=$(gh run list --workflow ci --branch harness/vX.Y.Z --limit 1 --json databaseId --jq '.[0].databaseId // empty') && [[ -n $run ]]; do sleep 5; done
    gh run watch "$run" --exit-status
-   gh run view "$run" --json jobs --jq '.jobs[] | select(.name == "release-runtime") | .conclusion'   # must print: success
+   gh run view "$run" --json jobs --jq '.jobs[] | select(.name | startswith("release-harness")) | .conclusion'   # must print: success, twice
    ```
    If it fails, stop and report. Rerunning it is safe: a version already published from this commit is not pushed again.
-2. First release only: the package starts private. Ask the user to set it to Public (GitHub → organisation → Packages → `asf-runtime` → Package settings → Change visibility); clusters pull it without a credential.
-3. The exact image must be pullable anonymously:
+2. The first release of each image only (`asf-sandbox` was first published after `asf-runtime`): its package starts private. Ask the user to set it to Public (GitHub → organisation → Packages → the package → Package settings → Change visibility); clusters pull it without a credential.
+3. Both exact images must be pullable anonymously:
    ```bash
-   token=$(curl -sf "https://ghcr.io/token?scope=repository:agenticfoundations/asf-runtime:pull" | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])') \
-     && curl -sf -o /dev/null -I -H "Authorization: Bearer $token" \
-       -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
-       https://ghcr.io/v2/agenticfoundations/asf-runtime/manifests/X.Y.Z \
-     && echo "pullable" || echo "not pullable"
+   for image in asf-runtime asf-sandbox; do
+     token=$(curl -sf "https://ghcr.io/token?scope=repository:agenticfoundations/$image:pull" | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])') \
+       && curl -sf -o /dev/null -I -H "Authorization: Bearer $token" \
+         -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+         https://ghcr.io/v2/agenticfoundations/$image/manifests/X.Y.Z \
+       && echo "$image pullable" || echo "$image not pullable"
+   done
    ```
-   If it prints `not pullable`, stop: projects on this version could not start their runtime.
+   If either prints `not pullable`, stop: projects on this version could not start their runtime or sandboxes.
 
 ### B. GitHub release (ask first)
 ```bash

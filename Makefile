@@ -47,8 +47,9 @@ build: ## Build the artifacts without publishing them: Python packages (wheels),
 	pnpm --dir $(WEB_DIR) build
 	docker build -f infrastructure/docker/control-plane.Dockerfile -t asf-control-plane .
 	docker build -f infrastructure/docker/runtime.Dockerfile -t asf-runtime .
+	docker build -f infrastructure/docker/sandbox.Dockerfile -t asf-sandbox .
 
-dev: dc-up ## Start dependencies, migrate, run the API, the project runtime and the web UI with hot reload (UI http://127.0.0.1:5173, API docs :8000/docs, runtime :8001)
+dev: dc-up ## Start dependencies, migrate, run the API, the project runtime and the web UI with hot reload (UI http://127.0.0.1:5173, API docs :8000/docs, runtime :8001, sandbox :8002)
 	$(ALEMBIC) upgrade head
 	set -a; . ./.env; set +a; \
 	ASF_LOG_FORMAT=console uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000 & \
@@ -56,8 +57,8 @@ dev: dc-up ## Start dependencies, migrate, run the API, the project runtime and 
 	pnpm --dir $(WEB_DIR) dev --host 127.0.0.1 --port 5173 --strictPort & \
 	trap 'kill 0' INT TERM; wait
 
-dc-up: ## Start dev dependencies (Postgres, local Kubernetes cluster)
-	$(COMPOSE) up -d --wait
+dc-up: ## Start dev dependencies (Postgres, the shared sandbox, local Kubernetes cluster)
+	$(COMPOSE) up -d --wait --build
 	if k3d cluster list $(DEV_CLUSTER) >/dev/null 2>&1; then k3d cluster start $(DEV_CLUSTER); else k3d cluster create --config infrastructure/k3d/dev-cluster.yaml; fi
 
 dc-down: ## Stop dev dependencies, keeping their data
