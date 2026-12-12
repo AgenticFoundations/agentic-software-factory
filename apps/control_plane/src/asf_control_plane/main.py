@@ -17,6 +17,9 @@ from asf_control_plane.dependencies import (
     get_resources,
     get_role_model_factory,
     get_runtime_gateway,
+    get_runtime_sandbox_service,
+    get_sandbox_provider,
+    get_sandbox_service,
 )
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.health.router import router as health_router
@@ -61,8 +64,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     get_role_model_factory()
     RuntimeSettings()
     get_runtime_gateway()
+    get_sandbox_service()
+    get_runtime_sandbox_service()
     engine = get_engine()
-    reconciler = Reconciler(engine, get_resources)
+    reconciler = Reconciler(engine, get_resources, get_sandbox_provider)
     reconciler.start()
     try:
         yield

@@ -1,13 +1,13 @@
 # control_plane
 
-The single control plane: provisions projects (namespace, runtime, sandbox pool) and forwards users to runtimes; admin. Owns project config and resources, never project content. Never execs into sandboxes.
+The single control plane: provisions projects (namespace and runtime, plus their sandboxes in the sandbox service) and forwards users to runtimes; admin. Owns project config and resources, never project content. Never runs commands in sandboxes.
 
 ## API rules
 - All endpoints under `/api/v1` (except `/healthz` and `/readyz`). Unmatched paths outside `/api` serve the built web UI (`apps/web/dist`).
 - Follow HTTP and OpenAPI conventions. `tests/test_openapi_docs.py` enforces ours on the generated spec; it can't see which statuses a handler raises, so test those directly.
 - Operation ids are the handler function names, so name handlers for clients (`list_projects`). After any API change, regenerate the web client (`pnpm --dir apps/web generate:api`) and commit it; `make check` fails while it is stale.
 - API descriptions and error messages describe what clients observe, never the implementation (no Kubernetes, namespaces, cluster); `tests/test_openapi_docs.py` enforces it.
-- Features reach project resources only through the `Resources` interface; only its Kubernetes implementation imports `kubernetes`.
+- Features reach project resources only through the `Resources` and `SandboxProvider` interfaces, and requests read sandboxes only through `SandboxStatusReader`; only their implementations import `kubernetes` and the OpenSandbox SDK.
 - Requests only record what users want (a project's `state`); the reconciler alone brings resources in line. Never provision inside a request.
 - Errors: features raise a `ControlPlaneError` subclass (`status`, `detail`); it becomes RFC 9457 problem details. Never include upstream bodies or internals.
 - A feature's router only parses and returns; logic lives in its `service.py`, errors in `errors.py`, tables in `entities.py`.

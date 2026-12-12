@@ -29,7 +29,7 @@ log = structlog.stdlib.get_logger(__name__)
 
 MANAGED_BY_LABEL = "app.kubernetes.io/managed-by"
 PROJECT_ID_LABEL = "asf.dev/project-id"
-GATEWAY_HASH_ANNOTATION = "asf.dev/llm-gateway-hash"
+CONFIG_HASH_ANNOTATION = "asf.dev/config-hash"
 # Seconds per Kubernetes call; without it, a silent API server can hold a request thread
 # indefinitely.
 REQUEST_TIMEOUT = 10
@@ -60,6 +60,17 @@ class RuntimeGatewaySettings(BaseSettings):
     api_key: SecretStr = Field(validation_alias="ASF_LLM_API_KEY")
 
 
+class RuntimeSandboxSettings(BaseSettings):
+    """The sandbox service as project runtimes reach it, which can differ from the control plane."""
+
+    # No input in errors: a missing field would otherwise print the key next to it.
+    model_config = SettingsConfigDict(env_prefix="ASF_RUNTIME_SANDBOX_", hide_input_in_errors=True)
+
+    api_url: HttpUrl
+    # The control plane's own key: every runtime shares it until projects get keys of their own.
+    api_key: SecretStr = Field(validation_alias="ASF_SANDBOX_API_KEY")
+
+
 def create_api_client() -> client.ApiClient:
     # A kubeconfig context outside the cluster; unset inside it, where the pod's service account
     # is used.
@@ -82,12 +93,18 @@ def b64(value: str) -> str:
     return base64.b64encode(value.encode()).decode()
 
 
-def render_manifests(project: ProjectRef, gateway: RuntimeGatewaySettings) -> list[dict[str, Any]]:
+def render_manifests(
+    project: ProjectRef, gateway: RuntimeGatewaySettings, sandboxes: RuntimeSandboxSettings
+) -> list[dict[str, Any]]:
     manifests = copy.deepcopy(MANIFEST_TEMPLATE)
     labels = {MANAGED_BY_LABEL: "asf", PROJECT_ID_LABEL: str(project.id)}
     gateway_data = {
         "ASF_LLM_BASE_URL": b64(str(gateway.base_url)),
         "ASF_LLM_API_KEY": b64(gateway.api_key.get_secret_value()),
+    }
+    sandbox_data = {
+        "ASF_SANDBOX_API_URL": b64(str(sandboxes.api_url)),
+        "ASF_SANDBOX_API_KEY": b64(sandboxes.api_key.get_secret_value()),
     }
     for manifest in manifests:
         manifest["metadata"].setdefault("labels", {}).update(labels)
@@ -96,15 +113,20 @@ def render_manifests(project: ProjectRef, gateway: RuntimeGatewaySettings) -> li
             template["spec"]["containers"][0]["image"] = (
                 f"{RUNTIME_IMAGE}:{project.harness_version}"
             )
-            # The Secret is read only when the runtime starts; a new hash restarts it on a change.
-            digest = hashlib.sha256(repr(sorted(gateway_data.items())).encode()).hexdigest()[:16]
-            template["metadata"].setdefault("annotations", {})[GATEWAY_HASH_ANNOTATION] = digest
+            # The Secrets are read only when the runtime starts; a new hash restarts it on a change.
+            secrets = sorted({**gateway_data, **sandbox_data}.items())
+            digest = hashlib.sha256(repr(secrets).encode()).hexdigest()[:16]
+            template["metadata"].setdefault("annotations", {})[CONFIG_HASH_ANNOTATION] = digest
+            env = template["spec"]["containers"][0]["env"]
+            next(e for e in env if e["name"] == "ASF_PROJECT_ID")["value"] = str(project.id)
         if manifest["kind"] == "ConfigMap":
             manifest["data"] = {AGENTS_FILE: dump_agents(project.agents)}
-        if manifest["kind"] == "Secret":
-            # `data`, not `stringData`: `stringData` is write-only, so server-side apply can't
-            # track or restore the keys it sets.
+        # `data`, not `stringData`: `stringData` is write-only, so server-side apply can't track
+        # or restore the keys it sets.
+        if manifest["metadata"].get("name") == "llm-gateway":
             manifest["data"] = gateway_data
+        if manifest["metadata"].get("name") == "sandbox-service":
+            manifest["data"] = sandbox_data
         if manifest["metadata"].get("name") == "runtime-to-gateway":
             to_gateway = manifest["spec"]["egress"][1]
             to_gateway["to"][0]["ipBlock"]["cidr"] = str(gateway.cidr)
@@ -155,9 +177,15 @@ class KubernetesResources:
     Never execs into pods or reads their files.
     """
 
-    def __init__(self, api_client: client.ApiClient, gateway: RuntimeGatewaySettings) -> None:
+    def __init__(
+        self,
+        api_client: client.ApiClient,
+        gateway: RuntimeGatewaySettings,
+        sandboxes: RuntimeSandboxSettings,
+    ) -> None:
         self._api_client = api_client
         self._gateway = gateway
+        self._sandboxes = sandboxes
         self._core = client.CoreV1Api(api_client)
         self._networking = client.NetworkingV1Api(api_client)
         self._apps = client.AppsV1Api(api_client)
@@ -202,7 +230,9 @@ class KubernetesResources:
 
     def ensure(self, project: ProjectRef) -> bool:
         name = namespace_name(project.slug)
-        namespace_manifest, *namespaced_manifests = render_manifests(project, self._gateway)
+        namespace_manifest, *namespaced_manifests = render_manifests(
+            project, self._gateway, self._sandboxes
+        )
         with translate_errors():
             try:
                 uid = self._create_object(namespace_manifest, name)

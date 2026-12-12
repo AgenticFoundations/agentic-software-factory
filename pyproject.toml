@@ -155,6 +155,7 @@ source_modules = [
   "asf_control_plane.resources",
   "asf_control_plane.responses",
   "asf_control_plane.runtime_access",
+  "asf_control_plane.sandbox_status",
   "asf_control_plane.web",
 ]
 forbidden_modules = [
@@ -196,11 +197,17 @@ forbidden_modules = ["kubernetes"]
 ignore_imports = ["asf_control_plane.resources.kubernetes -> kubernetes"]
 
 [[tool.importlinter.contracts]]
-name = "Only the composition root chooses the Resources implementation"
+name = "Only the composition root chooses the Resources and sandbox service implementations"
 type = "forbidden"
 source_modules = ["asf_control_plane.*"]
-forbidden_modules = ["asf_control_plane.resources.kubernetes"]
-ignore_imports = ["asf_control_plane.dependencies -> asf_control_plane.resources.kubernetes"]
+forbidden_modules = [
+  "asf_control_plane.resources.kubernetes",
+  "asf_control_plane.resources.opensandbox",
+]
+ignore_imports = [
+  "asf_control_plane.dependencies -> asf_control_plane.resources.kubernetes",
+  "asf_control_plane.dependencies -> asf_control_plane.resources.opensandbox",
+]
 # Features use it only indirectly, through the injected dependency.
 allow_indirect_imports = true
 
@@ -211,6 +218,22 @@ source_modules = ["asf_control_plane.*.router", "asf_control_plane.*.service"]
 forbidden_modules = ["asf_control_plane.resources"]
 # Routers reach the database session through dependencies, which also wires the reconciler.
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Only one module per app uses the OpenSandbox SDK, so the sandbox service can be replaced there alone"
+type = "forbidden"
+source_modules = [
+  "asf_control_plane",
+  "asf_project_runtime",
+  "asf_sandbox_runtime",
+  "asf_contracts",
+  "asf_model_client",
+]
+forbidden_modules = ["opensandbox"]
+ignore_imports = [
+  "asf_control_plane.resources.opensandbox -> opensandbox",
+  "asf_project_runtime.sandboxes -> opensandbox",
+]
 
 [[tool.importlinter.contracts]]
 name = "Apps never import each other"

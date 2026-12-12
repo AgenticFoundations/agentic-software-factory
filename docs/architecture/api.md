@@ -62,6 +62,7 @@ Paths as the runtime serves them; through the proxy, drop `/public` (`/api/v1/pr
 | `GET` | `/public/healthz` | Health check: the runtime is serving requests |
 | `POST` | `/public/ask-model` | Send one prompt to the project's default model, straight to the LLM gateway, optionally with one agent's system prompt (temporary, for testing) |
 | `GET` | `/public/agents` | The project's agents with their definitions, as the control plane published them |
+| `POST` | `/public/run` | Run one bash command in one of the project's sandboxes, with a timeout: exit code, stdout, stderr (temporary, for testing) |
 | `POST` | `/public/agents/{agent_id}/chat` | Send a message; the reply streams back as server-sent events, with the agent's tool steps |
 | `GET` | `/public/agents/{agent_id}/sessions/{session_id}` | A chat session's history |
 

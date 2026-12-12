@@ -61,8 +61,6 @@ def created_response(description: str) -> dict[str, Any]:
     }
 
 
-NOT_IMPLEMENTED_RESPONSES = error_responses({501: NOT_IMPLEMENTED_DETAIL})
-
 VALIDATION_ERROR_RESPONSE = error_response(
     422,
     "Invalid input. `errors` lists each invalid field.",

@@ -14,6 +14,8 @@ class ProjectRef:
     harness_version: str
     # The agents its runtime serves, ordered by name.
     agents: tuple[PublishedAgent, ...] = ()
+    # How many sandboxes it should have: its `max_sandboxes` while active, none otherwise.
+    sandbox_count: int = 0
 
 
 class Resources(Protocol):
@@ -26,6 +28,15 @@ class Resources(Protocol):
 
     def remove(self, project: ProjectRef) -> bool:
         """True once nothing of the project is left; resources another project owns are kept."""
+        ...
+
+
+class SandboxProvider(Protocol):
+    def ensure_sandboxes(self, project: ProjectRef) -> None:
+        """Exactly the project's `sandbox_count` sandboxes, creating or removing the difference.
+
+        Idempotent; a sandbox removed by other means is recreated.
+        """
         ...
 
 
