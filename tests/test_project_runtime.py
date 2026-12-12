@@ -67,7 +67,7 @@ def test_health_is_public() -> None:
 def test_documents_its_own_api() -> None:
     spec = create_app().openapi()
     assert spec["info"]["title"] == "ASF Project Runtime"
-    assert set(spec["paths"]) == {"/public/healthz", ASK, "/public/agents"}
+    assert set(spec["paths"]) == {"/public/healthz", ASK, "/public/agents", "/public/run"}
     assert spec["paths"][ASK]["post"]["operationId"] == "ask_model"
 
 

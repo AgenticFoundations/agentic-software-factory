@@ -92,7 +92,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"kubernetes.stream".msg = "Exec into pods only from the project runtime's sandbox access; the control plane never execs into sandboxes."
+"kubernetes.stream".msg = "Nothing execs into pods: the runtime reaches sandboxes through their SWE-ReX helper, and the control plane never touches what runs in them."
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -211,6 +211,13 @@ source_modules = ["asf_control_plane.*.router", "asf_control_plane.*.service"]
 forbidden_modules = ["asf_control_plane.resources"]
 # Routers reach the database session through dependencies, which also wires the reconciler.
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Only the runtime's sandboxes module uses SWE-ReX, so the harness never depends on it"
+type = "forbidden"
+source_modules = ["asf_project_runtime"]
+forbidden_modules = ["swerex"]
+ignore_imports = ["asf_project_runtime.sandboxes -> swerex"]
 
 [[tool.importlinter.contracts]]
 name = "Apps never import each other"

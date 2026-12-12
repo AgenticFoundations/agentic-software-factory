@@ -1,4 +1,5 @@
-# Disposable development database.
+# Development dependencies: a disposable database, and the one sandbox every project's commands go
+# to while the runtime runs on the host.
 name: asf
 services:
   postgres:
@@ -15,5 +16,21 @@ services:
       test: ["CMD-SHELL", "pg_isready -U asf"]
       interval: 5s
       retries: 10
+  # Locked down like a sandbox pod, except that it can reach the network.
+  sandbox:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/sandbox.Dockerfile
+    environment:
+      ASF_SANDBOX_TOKEN: ${ASF_SANDBOX_TOKEN:?set ASF_SANDBOX_TOKEN in .env}
+    ports:
+      - "127.0.0.1:8002:8000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    volumes:
+      - asf_workspace:/workspace
 volumes:
   asf_pgdata:
+  asf_workspace:

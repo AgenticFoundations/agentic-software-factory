@@ -12,7 +12,7 @@ Feature folders inside the app, each added when it is built:
 - `memory`: agent memory, shared project memory, supervisor memory; proposal and approval of lessons.
 - `context`: chooses what goes into each prompt from memory and the code index; context budgeting and task decomposition support.
 - `tools`: the tools agents can call (read, edit, run, test) and their schemas.
-- `sandboxes`: runs tools in the project's own sandboxes (Kubernetes exec, limited to its namespace); the only code that may exec.
+- `sandboxes`: runs tools in the project's own sandboxes through their SWE-ReX helper; never through Kubernetes.
 - `tasks`: the task board: tickets, status, owners, acceptance criteria, history.
 - `events`: a record of every model call, action and decision, for replay and audit (likely OpenTelemetry traces and LangGraph checkpoints).
 - `code_index`: file, module and function summaries with search, for selective retrieval. The code lives on the workspace volume only sandboxes mount, so building the index likely runs in the sandbox.

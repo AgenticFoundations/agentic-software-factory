@@ -31,8 +31,8 @@ flowchart LR
     cp -->|"creates, stops, deletes"| ns
     cp -->|"forwards /runtime/*"| rt
     rt -->|"model calls"| gateway
-    rt -->|"exec tools"| sb1
-    rt -->|"exec tools"| sb2
+    rt -->|"run commands (SWE-ReX)"| sb1
+    rt -->|"run commands (SWE-ReX)"| sb2
     rt --- store
     sb1 --- vol
     sb2 --- vol
@@ -44,7 +44,7 @@ flowchart LR
 |---|---|---|
 | **Control plane** | Single backend and front door. Provisions projects on Kubernetes, forwards users to runtimes. | Project config, resources and their status, the model gateway key |
 | **Runtime** | One per project. Runs the agent harness: agents, their tools and memory. Serves the project's own API (chat). Learns its agents from the `agents` ConfigMap the control plane writes, mounted as a directory so changes reach it without a restart. Calls the LLM gateway itself, with the gateway key from its namespace's `llm-gateway` Secret (for now one key shared by every project). | The project's content: conversations, history, working data |
-| **Sandbox** | Where agents' commands run (tests, builds, file edits). Created on demand, up to `max_sandboxes` per project. | Nothing; it works on the project's workspace volume |
+| **Sandbox** | Where agents' commands run (tests, builds, file edits). Up to `max_sandboxes` per project. Each runs a small helper, [SWE-ReX](https://github.com/SWE-agent/SWE-ReX)'s server, that the runtime calls with SWE-ReX's client and a token it shares with its sandboxes. The image `ghcr.io/agenticfoundations/asf-sandbox:<harness_version>` is released with the runtime image, both from the same `swe-rex` version, so client and server always match. | Nothing; it works on the project's workspace volume |
 | **Git sync job** | Short-lived job that pushes the workspace to GitHub (before delete) or clones it back (on restore). | The project's GitHub credential |
 | **Postgres** | Control plane database. In development a disposable container; deployed, a persistent Postgres (in the cluster, or managed, such as Aurora). | Project config only |
 | **LLM gateway** | OpenAI-compatible model endpoint (external). | |
@@ -56,7 +56,7 @@ flowchart LR
 
 - **The control plane never stores project content.** It owns config and resources; conversations and working data stay in the project.
 - **The control plane never execs into sandboxes or reads project files.** It creates and deletes resources only.
-- **The runtime reaches only its own project's sandboxes.** Its Kubernetes identity may exec only into its own sandbox pods.
+- **The runtime reaches only its own project's sandboxes,** through their helper, never through Kubernetes: it holds no Kubernetes rights at all.
 - **Sandboxes have no network and no secrets,** not even a Kubernetes service-account token. Only the runtime talks to them.
 - **The git sync job treats the workspace as untrusted.** Sandboxes write to it, so the job runs git with hooks disabled and repository config ignored. It alone holds the GitHub credential and may reach only GitHub.
 - **Users reach runtimes only through the control plane.** Runtimes are never exposed directly.
@@ -68,7 +68,7 @@ flowchart TB
     subgraph ns["Namespace asf-&lt;slug&gt;"]
         direction TB
         policy["Pod Security: restricted<br/>Network: deny all by default<br/>Quota: max_sandboxes"]
-        rt["Runtime pod<br/>service account: exec into sandboxes only"]
+        rt["Runtime pod<br/>no Kubernetes rights"]
         subgraph pool["Sandbox pool"]
             sb1["Sandbox"]
             sb2["Sandbox"]
@@ -76,16 +76,18 @@ flowchart TB
         vol[("Workspace volume")]
         sync["Git sync job<br/>GitHub credential"]
     end
-    rt -->|"exec"| pool
+    rt -->|"SWE-ReX"| pool
     pool --- vol
     sync --- vol
 ```
 
 - **Pod Security `restricted`:** no root, no privileges, read-only root filesystem for sandboxes. Sandbox pods get no service-account token.
-- **Network:** everything is denied unless allowed. Only the control plane may reach the runtime. The runtime may reach only DNS and the LLM gateway (its address range and port, set per installation, since network policies match addresses rather than names), and later the Kubernetes API for its sandboxes. Two accepted risks: DNS lookups leave the cluster, so a compromised runtime could leak data through them, and the gateway's range may hold other hosts on the same port; the git sync job only GitHub; sandboxes nothing.
+- **Network:** everything is denied unless allowed. Only the control plane may reach the runtime. The runtime may reach only DNS and the LLM gateway (its address range and port, set per installation, since network policies match addresses rather than names), and later its sandboxes' helpers. Two accepted risks: DNS lookups leave the cluster, so a compromised runtime could leak data through them, and the gateway's range may hold other hosts on the same port; the git sync job only GitHub; sandboxes nothing.
 - **Runtime:** a Deployment with one replica and a Service, `runtime`, in the project namespace. It runs the image `ghcr.io/agenticfoundations/asf-runtime:<harness_version>`, the version recorded on the project at creation. It keeps running while the project is stopped and goes with the namespace on delete. Like the rest of the namespace, the reconciler applies it on every check, so projects created before it existed get it too, and the fields it sets are put back if changed by hand. A project becomes `active` only once its runtime is running; a runtime that can't start (missing image, crash loop) shows as the project's `state_reason` after three minutes.
 - **Quota:** caps sandboxes at the project's `max_sandboxes`.
 - **Workspace volume:** outlives pods, so recreating a sandbox loses no work.
+
+Locally, the runtime on the host sends every project's commands to one sandbox that `make dev` runs in Docker, so a change to the sandbox never needs the cluster; unlike the cluster's, it can reach the network.
 
 The cluster is [k3d](https://k3d.io/) (k3s in Docker). Local development (`make dev`) uses its own disposable cluster, `asf-dev`, rather than the deployed one, because local code runs there with admin rights.
 
