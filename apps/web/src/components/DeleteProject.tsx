@@ -11,7 +11,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useId, useState, type JSX, type SubmitEvent } from "react";
 
 import { type Project, useDeleteProject } from "@/api/generated/controlPlane";
-import { useLifecycleMutation } from "@/components/useCacheProject";
+import { useProjectLifecycleCallbacks } from "@/components/useCacheProject";
 
 function DeleteDialog({
   project,
@@ -23,10 +23,10 @@ function DeleteDialog({
   const titleId = useId();
   const [confirmation, setConfirmation] = useState("");
   const navigate = useNavigate();
-  const lifecycle = useLifecycleMutation();
+  const lifecycle = useProjectLifecycleCallbacks(project.id);
   const remove = useDeleteProject({
     mutation: {
-      onError: lifecycle.onError,
+      ...lifecycle,
       onSuccess: async (deleted) => {
         await lifecycle.onSuccess(deleted);
         await navigate({ to: "/projects" });
@@ -54,7 +54,8 @@ function DeleteDialog({
             className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
           >
             <DialogContentText>
-              The project leaves the project list. Its configuration is kept.
+              Deleting permanently removes project data. Settings are kept and
+              the slug stays reserved.
             </DialogContentText>
             <TextField
               autoComplete="off"

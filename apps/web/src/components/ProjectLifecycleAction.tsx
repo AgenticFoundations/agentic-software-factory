@@ -14,7 +14,7 @@ import {
   useStartProject,
   useStopProject,
 } from "@/api/generated/controlPlane";
-import { useLifecycleMutation } from "@/components/useCacheProject";
+import { useProjectLifecycleCallbacks } from "@/components/useCacheProject";
 
 export function StopProject({
   project,
@@ -22,7 +22,9 @@ export function StopProject({
   readonly project: Project;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
-  const stop = useStopProject({ mutation: useLifecycleMutation() });
+  const stop = useStopProject({
+    mutation: useProjectLifecycleCallbacks(project.id),
+  });
   function close(): void {
     setOpen(false);
     stop.reset();
@@ -77,7 +79,9 @@ export function StartProject({
 }: {
   readonly project: Project;
 }): JSX.Element {
-  const start = useStartProject({ mutation: useLifecycleMutation() });
+  const start = useStartProject({
+    mutation: useProjectLifecycleCallbacks(project.id),
+  });
   return (
     <>
       <Button

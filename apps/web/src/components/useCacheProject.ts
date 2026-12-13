@@ -1,11 +1,10 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 
 import {
   getGetProjectQueryKey,
   getListProjectsQueryKey,
   type Project,
 } from "@/api/generated/controlPlane";
-import type { ApiError } from "@/api/request";
 
 export function useCacheProject(): (saved: Project) => Promise<void> {
   const client = useQueryClient();
@@ -18,21 +17,32 @@ export function useCacheProject(): (saved: Project) => Promise<void> {
   };
 }
 
-export function useLifecycleMutation(): {
+export function useProjectLifecycleCallbacks(projectId: string): {
+  scope: { id: string };
+  networkMode: "always";
+  onMutate: () => void;
   onSuccess: (saved: Project) => Promise<void>;
-  onError: (error: ApiError, variables: { projectId: string }) => void;
+  onError: () => void;
 } {
   const client = useQueryClient();
   const onSuccess = useCacheProject();
   return {
-    onSuccess,
-    onError: (error, { projectId }) => {
-      // Another client may already have changed which actions are valid.
-      if (error.status === 409) {
-        void client.invalidateQueries({
-          queryKey: getGetProjectQueryKey(projectId),
-        });
+    // Each write returns a full snapshot. Apply them in submission order per project.
+    scope: { id: projectId },
+    // Never queue a destructive action for replay on reconnect.
+    networkMode: "always",
+    onMutate: () => {
+      if (!onlineManager.isOnline()) {
+        throw new Error("You’re offline. Reconnect and try again.");
       }
+    },
+    onSuccess,
+    onError: () => {
+      // A lost response can hide a successful write.
+      void client.invalidateQueries({
+        queryKey: getGetProjectQueryKey(projectId),
+      });
+      void client.invalidateQueries({ queryKey: getListProjectsQueryKey() });
     },
   };
 }

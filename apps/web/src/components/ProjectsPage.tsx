@@ -20,9 +20,9 @@ import {
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
 import { PageHeading } from "@/components/PageHeading";
 import { PageSurface } from "@/components/PageSurface";
+import { projectRefetchInterval } from "@/components/projectRefetchInterval";
 import { ProjectRow } from "@/components/ProjectRow";
 import { RetryAlert } from "@/components/RetryAlert";
-import { refetchWhileSettling } from "@/components/settlingProject";
 
 const projectsOptions = infiniteQueryOptions({
   // Its own key: infinite and plain list queries cache different data shapes and must not share an entry.
@@ -32,7 +32,7 @@ const projectsOptions = infiniteQueryOptions({
   initialPageParam: null as string | null,
   getNextPageParam: (page) => page.next_cursor,
   refetchInterval: ({ state }) =>
-    refetchWhileSettling(state.data?.pages.flatMap((page) => page.items)),
+    projectRefetchInterval(state.data?.pages.flatMap((page) => page.items)),
 });
 
 function ProjectList(): JSX.Element {

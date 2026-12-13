@@ -299,6 +299,9 @@ describe("project navigation", () => {
     const dialog = within(
       screen.getByRole("dialog", { name: `Delete ${project.name}?` }),
     );
+    expect(
+      dialog.getByText(/permanently removes project data/),
+    ).toBeInTheDocument();
     const confirm = dialog.getByRole("button", { name: "Delete project" });
     expect(confirm).toBeDisabled();
     const slug = dialog.getByRole("textbox", { name: /to confirm/ });

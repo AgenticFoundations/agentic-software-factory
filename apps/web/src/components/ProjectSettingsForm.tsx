@@ -9,7 +9,7 @@ import type { z } from "zod";
 
 import { type Project, useUpdateProject } from "@/api/generated/controlPlane";
 import { projectFieldError, projectSchema } from "@/components/projectSchema";
-import { useCacheProject } from "@/components/useCacheProject";
+import { useProjectLifecycleCallbacks } from "@/components/useCacheProject";
 
 type EditableField = "name" | "description" | "max_sandboxes";
 
@@ -71,11 +71,12 @@ export function ProjectSettingsForm({
     // A refetch updates untouched fields but keeps what the user is typing.
     resetOptions: { keepDirtyValues: true },
   });
-  const cacheProject = useCacheProject();
+  const lifecycle = useProjectLifecycleCallbacks(project.id);
   const update = useUpdateProject({
     mutation: {
+      ...lifecycle,
       onSuccess: async (saved) => {
-        await cacheProject(saved);
+        await lifecycle.onSuccess(saved);
         // Explicit resets inherit resetOptions, so turn draft-keeping off for these.
         form.reset(editableValues(saved, fields), { keepDirtyValues: false });
       },

@@ -105,7 +105,7 @@ const lifecycleDescriptions = {
   deleted: "Project data has been removed. The slug stays reserved.",
 } satisfies Record<Project["state"], string>;
 
-function ProjectAction({
+function SettingsActionRow({
   title,
   description,
   children,
@@ -165,7 +165,7 @@ export function ProjectSettings(): JSX.Element {
         title="Project lifecycle"
         description="Manage when the project’s sandboxes are running."
       >
-        <ProjectAction
+        <SettingsActionRow
           title={
             <div role="status">
               <ProjectStateChip state={project.state} />
@@ -175,7 +175,7 @@ export function ProjectSettings(): JSX.Element {
         >
           {project.state === "active" && <StopProject project={project} />}
           {project.state === "stopped" && <StartProject project={project} />}
-        </ProjectAction>
+        </SettingsActionRow>
       </SettingsSection>
       <SettingsSection
         title="Details"
@@ -189,14 +189,14 @@ export function ProjectSettings(): JSX.Element {
           title="Danger zone"
           description="You’ll need the project slug to confirm deletion."
         >
-          <ProjectAction
+          <SettingsActionRow
             title={
               <Typography variant="subtitle2">Delete this project</Typography>
             }
             description="Permanently removes project data. The slug stays reserved."
           >
             <DeleteProject project={project} />
-          </ProjectAction>
+          </SettingsActionRow>
         </SettingsSection>
       )}
     </div>
