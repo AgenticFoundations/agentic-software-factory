@@ -10,6 +10,17 @@ describe("refetchWhileSettling", () => {
     ).toBe(2000);
   });
 
+  it("keeps polling a settled project until its problem clears", () => {
+    const failing = {
+      ...project,
+      state_reason: "Sandbox service unavailable.",
+    };
+    expect(refetchWhileSettling([otherProject, failing])).toBe(2000);
+    expect(refetchWhileSettling([{ ...failing, state_reason: null }])).toBe(
+      false,
+    );
+  });
+
   it("stops once every project is settled or nothing is loaded", () => {
     expect(refetchWhileSettling([project, otherProject])).toBe(false);
     expect(refetchWhileSettling(undefined)).toBe(false);

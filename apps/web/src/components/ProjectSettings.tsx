@@ -9,7 +9,9 @@ import {
   ProjectNameInput,
   SandboxLimitInput,
 } from "@/components/ProjectFieldInputs";
+import { StartProject, StopProject } from "@/components/ProjectLifecycleAction";
 import { ProjectSettingsForm } from "@/components/ProjectSettingsForm";
+import { ProjectStateChip } from "@/components/ProjectStateChip";
 import { SettingsSection } from "@/components/SettingsSection";
 import { useCurrentProject } from "@/components/useCurrentProject";
 
@@ -92,34 +94,88 @@ function ProjectDetails({
   );
 }
 
+const lifecycleDescriptions = {
+  active:
+    "Stopping removes all sandboxes and their files. Your settings are kept.",
+  stopped: "Starting creates fresh sandboxes using your current settings.",
+  creating: "Setting up the project runtime and sandboxes.",
+  starting: "Preparing fresh sandboxes for the project.",
+  stopping: "Removing the project’s sandboxes and their files.",
+  deleting: "Removing project data and resources.",
+  deleted: "Project data has been removed. The slug stays reserved.",
+} satisfies Record<Project["state"], string>;
+
+function ProjectAction({
+  title,
+  description,
+  children,
+}: {
+  readonly title: ReactNode;
+  readonly description: string;
+  readonly children: ReactNode;
+}): JSX.Element {
+  return (
+    <div className="grid grid-cols-1 items-center gap-x-3 gap-y-1.5 p-3 @md:grid-cols-actions">
+      <div className="flex max-w-prose min-w-0 flex-col items-start gap-1 wrap-anywhere">
+        {title}
+        <Typography variant="body2" color="textSecondary">
+          {description}
+        </Typography>
+      </div>
+      {children}
+    </div>
+  );
+}
+
 export function ProjectSettings(): JSX.Element {
   const project = useCurrentProject();
+  const canEdit = project.state !== "deleting" && project.state !== "deleted";
   return (
     <div className="flex max-w-5xl flex-col gap-6">
+      {canEdit && (
+        <>
+          <SettingsSection
+            title="General"
+            description="Shown in the project list and at the top of every project page."
+          >
+            <ProjectSettingsForm
+              project={project}
+              fields={["name", "description"]}
+              label="General settings"
+            >
+              <ProjectNameInput />
+              <ProjectDescriptionInput minRows={3} />
+            </ProjectSettingsForm>
+          </SettingsSection>
+          <SettingsSection
+            title="Resources"
+            description="Agents run project commands in isolated sandboxes. More sandboxes let more agents work in parallel."
+          >
+            <ProjectSettingsForm
+              project={project}
+              fields={["max_sandboxes"]}
+              label="Resource settings"
+            >
+              <SandboxLimitInput />
+            </ProjectSettingsForm>
+          </SettingsSection>
+        </>
+      )}
       <SettingsSection
-        title="General"
-        description="Shown in the project list and at the top of every project page."
+        title="Project lifecycle"
+        description="Manage when the project’s sandboxes are running."
       >
-        <ProjectSettingsForm
-          project={project}
-          fields={["name", "description"]}
-          label="General settings"
+        <ProjectAction
+          title={
+            <div role="status">
+              <ProjectStateChip state={project.state} />
+            </div>
+          }
+          description={lifecycleDescriptions[project.state]}
         >
-          <ProjectNameInput />
-          <ProjectDescriptionInput minRows={3} />
-        </ProjectSettingsForm>
-      </SettingsSection>
-      <SettingsSection
-        title="Resources"
-        description="Each sandbox is an isolated pod with no network access or secrets, where agents run project commands. More sandboxes let more agents work in parallel."
-      >
-        <ProjectSettingsForm
-          project={project}
-          fields={["max_sandboxes"]}
-          label="Resource settings"
-        >
-          <SandboxLimitInput />
-        </ProjectSettingsForm>
+          {project.state === "active" && <StopProject project={project} />}
+          {project.state === "stopped" && <StartProject project={project} />}
+        </ProjectAction>
       </SettingsSection>
       <SettingsSection
         title="Details"
@@ -127,13 +183,20 @@ export function ProjectSettings(): JSX.Element {
       >
         <ProjectDetails project={project} />
       </SettingsSection>
-      {project.state !== "deleting" && project.state !== "deleted" && (
+      {canEdit && (
         <SettingsSection
           danger
           title="Danger zone"
-          description="Actions that change whether the project exists. They ask for confirmation first."
+          description="You’ll need the project slug to confirm deletion."
         >
-          <DeleteProject project={project} />
+          <ProjectAction
+            title={
+              <Typography variant="subtitle2">Delete this project</Typography>
+            }
+            description="Permanently removes project data. The slug stays reserved."
+          >
+            <DeleteProject project={project} />
+          </ProjectAction>
         </SettingsSection>
       )}
     </div>

@@ -29,7 +29,7 @@ export function SettingsSection({
       </div>
       <Paper
         variant="outlined"
-        className={`min-w-0 overflow-hidden lg:col-span-2 ${danger ? "border-error" : ""}`}
+        className={`@container min-w-0 overflow-hidden lg:col-span-2 ${danger ? "border-error" : ""}`}
       >
         {children}
       </Paper>

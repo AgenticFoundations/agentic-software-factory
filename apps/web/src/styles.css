@@ -9,6 +9,8 @@
  * and colors and spacing from the theme variables below.
  */
 @theme {
+  --grid-template-columns-actions: minmax(0, 1fr)
+    minmax(--spacing(20), max-content);
   --color-*: initial;
   --text-*: initial;
   --font-*: initial;

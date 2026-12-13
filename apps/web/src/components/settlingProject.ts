@@ -1,6 +1,5 @@
 import type { Project } from "@/api/generated/controlPlane";
 
-// A project in an -ing state settles in the background within seconds; polling shows when it does.
 const SETTLING_REFETCH_MS = 2000;
 const SETTLED_STATES: ReadonlySet<Project["state"]> = new Set([
   "active",
@@ -11,8 +10,10 @@ const SETTLED_STATES: ReadonlySet<Project["state"]> = new Set([
 export function refetchWhileSettling(
   projects: readonly Project[] | undefined,
 ): number | false {
-  return projects?.some((project) => !SETTLED_STATES.has(project.state)) ===
-    true
-    ? SETTLING_REFETCH_MS
-    : false;
+  // The reconciler can repair a settled project without changing its state.
+  const pending = projects?.some(
+    (project) =>
+      project.state_reason !== null || !SETTLED_STATES.has(project.state),
+  );
+  return pending === true ? SETTLING_REFETCH_MS : false;
 }
