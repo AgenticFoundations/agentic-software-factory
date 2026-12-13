@@ -1,3 +1,4 @@
+import WarningAmberOutlined from "@mui/icons-material/WarningAmberOutlined";
 import Avatar from "@mui/material/Avatar";
 import MuiLink from "@mui/material/Link";
 import TableCell from "@mui/material/TableCell";
@@ -43,6 +44,16 @@ export function ProjectRow({
             >
               {project.description === "" ? project.slug : project.description}
             </Typography>
+            {project.state_reason !== null && (
+              <Typography
+                variant="body2"
+                color="warning.main"
+                className="flex items-start gap-0.5 wrap-anywhere"
+              >
+                <WarningAmberOutlined fontSize="small" />
+                {project.state_reason}
+              </Typography>
+            )}
           </div>
         </div>
       </TableCell>

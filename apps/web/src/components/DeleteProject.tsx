@@ -7,12 +7,11 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
 import TextField from "@mui/material/TextField";
-import Typography from "@mui/material/Typography";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState, type JSX, type SubmitEvent } from "react";
 
 import { type Project, useDeleteProject } from "@/api/generated/controlPlane";
-import { useCacheProject } from "@/components/useCacheProject";
+import { useProjectLifecycleCallbacks } from "@/components/useCacheProject";
 
 function DeleteDialog({
   project,
@@ -24,11 +23,12 @@ function DeleteDialog({
   const titleId = useId();
   const [confirmation, setConfirmation] = useState("");
   const navigate = useNavigate();
-  const cacheProject = useCacheProject();
+  const lifecycle = useProjectLifecycleCallbacks(project.id);
   const remove = useDeleteProject({
     mutation: {
+      ...lifecycle,
       onSuccess: async (deleted) => {
-        await cacheProject(deleted);
+        await lifecycle.onSuccess(deleted);
         await navigate({ to: "/projects" });
       },
     },
@@ -54,7 +54,8 @@ function DeleteDialog({
             className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
           >
             <DialogContentText>
-              The project leaves the project list. Its configuration is kept.
+              Deleting permanently removes project data. Settings are kept and
+              the slug stays reserved.
             </DialogContentText>
             <TextField
               autoComplete="off"
@@ -95,14 +96,7 @@ export function DeleteProject({
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 p-3">
-      <div className="flex max-w-prose min-w-0 flex-col gap-0.5">
-        <Typography variant="subtitle2">Delete this project</Typography>
-        <Typography variant="body2" color="textSecondary">
-          Removes it from the project list. You will be asked to type its slug
-          to confirm.
-        </Typography>
-      </div>
+    <>
       <Button
         variant="outlined"
         color="error"
@@ -121,6 +115,6 @@ export function DeleteProject({
           }}
         />
       )}
-    </div>
+    </>
   );
 }

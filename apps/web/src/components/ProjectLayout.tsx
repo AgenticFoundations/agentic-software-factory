@@ -1,4 +1,5 @@
 import ChatBubbleOutlined from "@mui/icons-material/ChatBubbleOutlined";
+import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Drawer from "@mui/material/Drawer";
 import LinearProgress from "@mui/material/LinearProgress";
@@ -130,6 +131,11 @@ export function ProjectLayout(): JSX.Element {
             </Typography>
           )}
         </div>
+        {project.state_reason !== null && (
+          <Alert severity="warning" className="wrap-anywhere">
+            {project.state_reason} ASF retries automatically.
+          </Alert>
+        )}
         <SectionTabs projectId={project.id} action={chatAction} />
         <Outlet />
       </PageSurface>
