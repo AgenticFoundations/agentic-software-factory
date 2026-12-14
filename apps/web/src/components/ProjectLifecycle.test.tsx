@@ -6,7 +6,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Project, ProjectState } from "@/api/generated/controlPlane";
-import { project, projectsUrl } from "@/test/fixtures";
+import { project, projectsUrl, spyOnAgents } from "@/test/fixtures";
 import { openPath } from "@/test/openPath";
 import { server } from "@/test/server";
 
@@ -16,6 +16,7 @@ const reason = "The sandbox service is unavailable.";
 
 function serve(current: Project): void {
   server.use(http.get(url, () => HttpResponse.json(current)));
+  spyOnAgents();
 }
 
 async function submissionButton(

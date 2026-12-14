@@ -4,6 +4,7 @@ import type { JSX, ReactNode } from "react";
 import type { Project } from "@/api/generated/controlPlane";
 import { CopyButton } from "@/components/CopyButton";
 import { DeleteProject } from "@/components/DeleteProject";
+import { isProjectEditable } from "@/components/projectEditable";
 import {
   ProjectDescriptionInput,
   ProjectNameInput,
@@ -129,7 +130,7 @@ function SettingsActionRow({
 
 export function ProjectSettings(): JSX.Element {
   const project = useCurrentProject();
-  const canEdit = project.state !== "deleting" && project.state !== "deleted";
+  const canEdit = isProjectEditable(project);
   return (
     <div className="flex max-w-5xl flex-col gap-6">
       {canEdit && (

@@ -1,10 +1,48 @@
 import { http, HttpResponse } from "msw";
 import { type Mock, vi } from "vitest";
 
-import type { Project } from "@/api/generated/controlPlane";
+import type {
+  AgentDefinition,
+  Project,
+  ProjectAgent,
+} from "@/api/generated/controlPlane";
 import { server } from "@/test/server";
 
 export const projectsUrl = "/api/v1/projects";
+export const agentsUrl = "/api/v1/agents";
+
+export const agentDefinition: AgentDefinition = {
+  key: "greeting",
+  name: "Greeting agent",
+  description: "Greets you and answers briefly.",
+  system_prompt: "You are the greeting agent of a software project.",
+  tools: [],
+  capabilities: ["chat"],
+};
+
+export function projectAgent(
+  overrides: Partial<ProjectAgent> = {},
+): ProjectAgent {
+  return {
+    id: crypto.randomUUID(),
+    project_id: project.id,
+    agent_key: agentDefinition.key,
+    name: "greeting-1",
+    created_at: "2026-12-02T09:30:00Z",
+    ...overrides,
+  };
+}
+
+// Both endpoints back pages that render on every project overview, so tests
+// that open one stub them unless they exercise the agents data itself.
+export function spyOnAgents(items: ProjectAgent[] = []): void {
+  server.use(
+    http.get(agentsUrl, () => HttpResponse.json({ items: [agentDefinition] })),
+    http.get(`${projectsUrl}/:projectId/agents`, () =>
+      HttpResponse.json({ items, next_cursor: null }),
+    ),
+  );
+}
 
 export const project: Project = {
   id: "5e694fc1-ecb5-4682-90ad-0efa94a94752",

@@ -4,7 +4,12 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Project } from "@/api/generated/controlPlane";
-import { project, projectsUrl, spyOnProjectPatch } from "@/test/fixtures";
+import {
+  project,
+  projectsUrl,
+  spyOnAgents,
+  spyOnProjectPatch,
+} from "@/test/fixtures";
 import { openPath } from "@/test/openPath";
 import { server } from "@/test/server";
 import { openGeneralSettings } from "@/test/settings";
@@ -73,6 +78,7 @@ describe("project navigation", () => {
         HttpResponse.json(project),
       ),
     );
+    spyOnAgents();
     const router = openPath("/projects");
     expect(await screen.findByText("No projects yet")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "New project" }));
