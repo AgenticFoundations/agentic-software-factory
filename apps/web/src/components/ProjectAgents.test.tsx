@@ -25,8 +25,6 @@ const path = `/projects/${project.id}`;
 
 type Handler = (info: { request: Request }) => Response | Promise<Response>;
 
-// One place wires every endpoint the overview touches, so each test only
-// states what differs from the happy path.
 function serve({
   current = project,
   list = (): Response => HttpResponse.json({ items: [], next_cursor: null }),
@@ -55,8 +53,20 @@ async function openOverview(): Promise<void> {
   await screen.findByRole("heading", { name: "Agents" });
 }
 
-// Opens the add dialog and picks the catalog's first agent, the shared
-// prelude of every add flow.
+async function confirmRemoval(
+  user: ReturnType<typeof userEvent.setup>,
+  agentName = "greeting-1",
+): Promise<void> {
+  const section = within(await screen.findByRole("region", { name: "Agents" }));
+  await user.click(
+    await section.findByRole("button", { name: `Remove ${agentName}` }),
+  );
+  const dialog = within(
+    await screen.findByRole("dialog", { name: `Remove ${agentName}?` }),
+  );
+  await user.click(dialog.getByRole("button", { name: "Remove agent" }));
+}
+
 async function openAddDialogWithFirstAgent(
   user: ReturnType<typeof userEvent.setup>,
 ): Promise<BoundFunctions<typeof queries>> {
@@ -129,10 +139,12 @@ describe("project agents", () => {
 
   it("adds an agent from the catalog and refreshes the list", async () => {
     const items: ProjectAgent[] = [];
+    const bodies: ProjectAgentCreate[] = [];
     serve({
       list: () => HttpResponse.json({ items, next_cursor: null }),
       add: async ({ request }) => {
         const body = (await request.json()) as ProjectAgentCreate;
+        bodies.push(body);
         const added = projectAgent({
           name: body.name ?? `${body.agent_key}-${String(items.length + 1)}`,
         });
@@ -148,6 +160,30 @@ describe("project agents", () => {
     await user.click(dialog.getByRole("button", { name: "Add agent" }));
     expect(await screen.findByText("Scout")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    // The text matcher would pass even untrimmed, so check the request itself.
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.name).toBe("Scout");
+  });
+
+  it("sends no name when the name field is left blank", async () => {
+    const bodies: ProjectAgentCreate[] = [];
+    serve({
+      list: () => HttpResponse.json({ items: [], next_cursor: null }),
+      add: async ({ request }) => {
+        const body = (await request.json()) as ProjectAgentCreate;
+        bodies.push(body);
+        return HttpResponse.json(projectAgent(), { status: 201 });
+      },
+    });
+    const user = userEvent.setup();
+    openPath(path);
+    const dialog = await openAddDialogWithFirstAgent(user);
+    await user.click(dialog.getByRole("button", { name: "Add agent" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.name).toBeNull();
   });
 
   it("explains a rejected add with the server's reason", async () => {
@@ -187,7 +223,9 @@ describe("project agents", () => {
       await screen.findByRole("region", { name: "Agents" }),
     );
     expect(await section.findByText("greeting-1")).toBeInTheDocument();
-    await user.click(section.getByRole("button", { name: "Remove" }));
+    await user.click(
+      section.getByRole("button", { name: "Remove greeting-1" }),
+    );
     const dialog = within(
       await screen.findByRole("dialog", { name: "Remove greeting-1?" }),
     );
@@ -197,6 +235,51 @@ describe("project agents", () => {
       expect(screen.queryByText("greeting-1")).not.toBeInTheDocument();
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("treats a removal whose agent is already gone as done", async () => {
+    let isGone = false;
+    serve({
+      list: () =>
+        HttpResponse.json({
+          items: isGone ? [] : [projectAgent()],
+          next_cursor: null,
+        }),
+      remove: () => {
+        isGone = true;
+        return HttpResponse.json(
+          { detail: "The project has no agent with this id." },
+          { status: 404 },
+        );
+      },
+    });
+    const user = userEvent.setup();
+    openPath(path);
+    await confirmRemoval(user);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await screen.findByText("No agents yet");
+  });
+
+  it("explains a rejected removal with the server's reason", async () => {
+    const agent = projectAgent();
+    serve({
+      list: () => HttpResponse.json({ items: [agent], next_cursor: null }),
+      remove: () =>
+        HttpResponse.json(
+          { detail: "The project is deleted or being deleted." },
+          { status: 409 },
+        ),
+    });
+    const user = userEvent.setup();
+    openPath(path);
+    await confirmRemoval(user, agent.name);
+    expect(await screen.findByRole("alert", { name: "" })).toHaveTextContent(
+      "deleted or being deleted",
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("rejects an offline add without sending it", async ({
@@ -239,7 +322,7 @@ describe("project agents", () => {
         screen.queryByRole("button", { name: "Add agent" }),
       ).not.toBeInTheDocument();
       expect(
-        screen.queryByRole("button", { name: "Remove" }),
+        screen.queryByRole("button", { name: /Remove/ }),
       ).not.toBeInTheDocument();
     },
   );

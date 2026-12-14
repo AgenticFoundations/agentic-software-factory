@@ -33,8 +33,9 @@ export function projectAgent(
   };
 }
 
-// Both endpoints back pages that render on every project overview, so tests
-// that open one stub them unless they exercise the agents data itself.
+// Opening a project overview fetches the project's agents, and its add
+// dialog fetches the catalog; tests that open one stub both endpoints
+// unless they exercise the agents data itself.
 export function spyOnAgents(items: ProjectAgent[] = []): void {
   server.use(
     http.get(agentsUrl, () => HttpResponse.json({ items: [agentDefinition] })),

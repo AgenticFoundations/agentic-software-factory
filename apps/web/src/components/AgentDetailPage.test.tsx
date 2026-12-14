@@ -71,9 +71,9 @@ describe("agent detail page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "No agent definition has this key.",
     );
-    await user.click(screen.getByRole("link", { name: "All agents" }));
+    await user.click(screen.getByRole("link", { name: "Agents" }));
     expect(
-      await screen.findByRole("table", { name: "Agent definitions" }),
+      await screen.findByRole("heading", { name: "No agents yet" }),
     ).toBeInTheDocument();
   });
 });

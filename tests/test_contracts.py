@@ -16,8 +16,6 @@ def test_published_agents_round_trip_through_yaml() -> None:
 
 
 def test_non_ascii_agents_survive_the_kubernetes_apply_serialization() -> None:
-    # The apply body is JSON-serialized before the API server parses it as YAML; characters
-    # outside ASCII would arrive as surrogate escapes and be rejected.
     agent = PublishedAgent(
         id=uuid4(),
         agent_key="greeting",

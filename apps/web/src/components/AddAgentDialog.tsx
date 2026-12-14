@@ -62,7 +62,6 @@ export function AddAgentDialog({
     mutation: {
       ...callbacks,
       onSuccess: () => {
-        callbacks.onSuccess();
         onClose();
       },
     },

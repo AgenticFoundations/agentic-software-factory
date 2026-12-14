@@ -18,9 +18,9 @@ import {
 import { useState, type JSX, type ReactNode } from "react";
 
 import { AgentPanel } from "@/components/AgentPanel";
+import { AppBreadcrumb } from "@/components/AppBreadcrumb";
 import { PageHeading } from "@/components/PageHeading";
 import { PageSurface } from "@/components/PageSurface";
-import { ProjectBreadcrumb } from "@/components/ProjectBreadcrumb";
 import { ProjectStateChip } from "@/components/ProjectStateChip";
 import { ProjectSwitcher } from "@/components/ProjectSwitcher";
 import { RetryAlert } from "@/components/RetryAlert";
@@ -114,9 +114,9 @@ export function ProjectLayout(): JSX.Element {
     <>
       <PageSurface>
         <div className="flex flex-col gap-1">
-          <ProjectBreadcrumb>
+          <AppBreadcrumb root={{ label: "Projects", to: "/projects" }}>
             <ProjectSwitcher />
-          </ProjectBreadcrumb>
+          </AppBreadcrumb>
           <PageHeading
             title={project.name}
             badge={<ProjectStateChip state={project.state} />}
@@ -170,7 +170,7 @@ export function ProjectError({
   return (
     <PageSurface>
       <div className="flex flex-col gap-1">
-        <ProjectBreadcrumb />
+        <AppBreadcrumb root={{ label: "Projects", to: "/projects" }} />
         <PageHeading title="Couldn't load project" />
       </div>
       <RetryAlert

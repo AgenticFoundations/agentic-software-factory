@@ -1,14 +1,8 @@
-import ArrowBack from "@mui/icons-material/ArrowBack";
-import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
-import Avatar from "@mui/material/Avatar";
-import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import LinearProgress from "@mui/material/LinearProgress";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import {
-  createLink,
   useParams,
   useRouter,
   type ErrorComponentProps,
@@ -16,24 +10,36 @@ import {
 import type { JSX } from "react";
 
 import { useGetAgentDefinitionSuspense } from "@/api/generated/controlPlane";
+import { AppBreadcrumb } from "@/components/AppBreadcrumb";
+import { Detail } from "@/components/Detail";
+import { PageHeading } from "@/components/PageHeading";
 import { PageSurface } from "@/components/PageSurface";
 import { RetryAlert } from "@/components/RetryAlert";
 
-const BackLink = createLink(Button);
-
-function Detail({
-  label,
-  children,
+function ChipList({
+  items,
+  color,
 }: {
-  readonly label: string;
-  readonly children: JSX.Element;
+  readonly items: readonly string[];
+  readonly color?: "secondary";
 }): JSX.Element {
-  return (
-    <div className="flex flex-col gap-1 p-3 sm:px-4">
-      <Typography variant="overline" color="textSecondary">
-        {label}
+  if (items.length === 0)
+    return (
+      <Typography variant="body2" color="textSecondary">
+        None
       </Typography>
-      {children}
+    );
+  return (
+    <div className="flex flex-wrap gap-1">
+      {items.map((item) => (
+        <Chip
+          key={item}
+          size="small"
+          variant="outlined"
+          color={color}
+          label={item}
+        />
+      ))}
     </div>
   );
 }
@@ -43,68 +49,44 @@ export function AgentDetailPage(): JSX.Element {
   const definition = useGetAgentDefinitionSuspense(agentKey).data;
   return (
     <PageSurface>
-      <Box className="flex flex-col gap-1">
-        <BackLink
-          to="/agents"
-          size="small"
-          startIcon={<ArrowBack />}
-          className="self-start"
-        >
-          All agents
-        </BackLink>
-        <div className="flex flex-wrap items-center gap-2">
-          <Avatar aria-hidden="true" variant="circular" sx={{ size: 40 }}>
-            <SmartToyOutlined />
-          </Avatar>
-          <Typography component="h1" variant="h4" className="wrap-anywhere">
-            {definition.name}
-          </Typography>
-          <Typography component="code" variant="body2" color="textSecondary">
-            {definition.key}
-          </Typography>
-        </div>
-      </Box>
-      <Paper variant="outlined" className="divide-y divide-divider">
-        <Detail label="What it does">
-          <Typography variant="body2" className="max-w-prose wrap-anywhere">
-            {definition.description}
-          </Typography>
-        </Detail>
-        <Detail label="System prompt">
-          <Typography
-            variant="body2"
-            component="pre"
-            className="m-0 max-w-prose wrap-anywhere whitespace-pre-wrap"
-          >
-            {definition.system_prompt}
-          </Typography>
-        </Detail>
-        <Detail label="Tools">
-          {definition.tools.length === 0 ? (
-            <Typography variant="body2" color="textSecondary">
-              None
+      <div className="flex flex-col gap-1">
+        <AppBreadcrumb root={{ label: "Agents", to: "/agents" }}>
+          <Typography variant="body1">{definition.name}</Typography>
+        </AppBreadcrumb>
+        <PageHeading
+          title={definition.name}
+          badge={
+            <Typography component="code" variant="body2" color="textSecondary">
+              {definition.key}
             </Typography>
-          ) : (
-            <div className="flex flex-wrap gap-1">
-              {definition.tools.map((tool) => (
-                <Chip key={tool} size="small" variant="outlined" label={tool} />
-              ))}
-            </div>
-          )}
-        </Detail>
-        <Detail label="Capabilities">
-          <div className="flex flex-wrap gap-1">
-            {definition.capabilities.map((capability) => (
-              <Chip
-                key={capability}
-                size="small"
-                variant="outlined"
-                color="secondary"
-                label={capability}
-              />
-            ))}
-          </div>
-        </Detail>
+          }
+        />
+        <Typography
+          variant="body1"
+          color="textSecondary"
+          className="max-w-prose wrap-anywhere"
+        >
+          {definition.description}
+        </Typography>
+      </div>
+      <Paper variant="outlined">
+        <dl className="m-0 py-1.5">
+          <Detail label="System prompt">
+            <Typography
+              variant="body2"
+              component="pre"
+              className="m-0 w-full wrap-anywhere whitespace-pre-wrap"
+            >
+              {definition.system_prompt}
+            </Typography>
+          </Detail>
+          <Detail label="Tools">
+            <ChipList items={definition.tools} />
+          </Detail>
+          <Detail label="Capabilities">
+            <ChipList items={definition.capabilities} color="secondary" />
+          </Detail>
+        </dl>
       </Paper>
     </PageSurface>
   );
@@ -128,12 +110,8 @@ export function AgentError({
   return (
     <PageSurface>
       <div className="flex flex-col gap-1">
-        <BackLink to="/agents" size="small" startIcon={<ArrowBack />}>
-          All agents
-        </BackLink>
-        <Typography component="h1" variant="h4">
-          Couldn&apos;t load agent
-        </Typography>
+        <AppBreadcrumb root={{ label: "Agents", to: "/agents" }} />
+        <PageHeading title="Couldn't load agent" />
       </div>
       <RetryAlert
         message={error instanceof Error ? error.message : String(error)}

@@ -1,130 +1,107 @@
 import Add from "@mui/icons-material/Add";
-import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
-import Avatar from "@mui/material/Avatar";
 import Button from "@mui/material/Button";
 import LinearProgress from "@mui/material/LinearProgress";
-import Link from "@mui/material/Link";
 import Paper from "@mui/material/Paper";
+import Table from "@mui/material/Table";
+import TableBody from "@mui/material/TableBody";
+import TableCell from "@mui/material/TableCell";
+import TableHead from "@mui/material/TableHead";
+import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 import { type UseQueryResult } from "@tanstack/react-query";
-import { createLink } from "@tanstack/react-router";
 import { useState, type JSX } from "react";
 
 import {
   type ListProjectAgentsQueryError,
+  type Project,
   type ProjectAgent,
   type ProjectAgentList,
   useListProjectAgents,
 } from "@/api/generated/controlPlane";
 import { AddAgentDialog } from "@/components/AddAgentDialog";
+import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentRow } from "@/components/AgentRow";
+import { EmptyState } from "@/components/EmptyState";
 import { isProjectEditable } from "@/components/projectEditable";
-import { RemoveAgentButton, RemoveAgentDialog } from "@/components/RemoveAgent";
+import { RemoveAgent } from "@/components/RemoveAgent";
 import { RetryAlert } from "@/components/RetryAlert";
 import { useCurrentProject } from "@/components/useCurrentProject";
 
-const AgentDefinitionLink = createLink(Link);
-
-function NoAgentsYet(): JSX.Element {
-  return (
-    <Paper
-      variant="outlined"
-      className="flex flex-col items-start gap-2 p-3 sm:flex-row sm:items-center"
-    >
-      <Avatar aria-hidden="true" variant="circular">
-        <SmartToyOutlined />
-      </Avatar>
-      <div className="flex max-w-prose flex-col gap-0.5">
-        <Typography variant="subtitle1">No agents yet</Typography>
-        <Typography variant="body2" color="textSecondary">
-          Add an agent from the catalog to start putting it to work on this
-          project.
-        </Typography>
-      </div>
-    </Paper>
-  );
-}
-
-function AgentRow({
-  agent,
-  canEdit,
-  onRemove,
-}: {
-  readonly agent: ProjectAgent;
-  readonly canEdit: boolean;
-  readonly onRemove: (agent: ProjectAgent) => void;
-}): JSX.Element {
-  return (
-    <div className="relative flex items-center gap-2 p-3 sm:gap-3 sm:px-4">
-      <Avatar aria-hidden="true" variant="circular">
-        <SmartToyOutlined />
-      </Avatar>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <AgentDefinitionLink
-          to="/agents/$agentKey"
-          params={{ agentKey: agent.agent_key }}
-          variant="subtitle1"
-          color="inherit"
-          underline="hover"
-          className="truncate after:absolute after:inset-0"
-          title="See what this agent does"
-        >
-          {agent.name}
-        </AgentDefinitionLink>
-        <Typography variant="body2" color="textSecondary" className="truncate">
-          {agent.agent_key}
-        </Typography>
-      </div>
-      {canEdit && <RemoveAgentButton agent={agent} onRemove={onRemove} />}
-    </div>
-  );
-}
+// The server caps projects at 20 agents, so the largest page shows them all.
+const allAgentsParameters = { limit: 100 };
 
 function AgentList({
   agents,
+  project,
   canEdit,
-  onRemove,
+  onRemoved,
 }: {
   readonly agents: UseQueryResult<
     ProjectAgentList,
     ListProjectAgentsQueryError
   >;
+  readonly project: Project;
   readonly canEdit: boolean;
-  readonly onRemove: (agent: ProjectAgent) => void;
+  readonly onRemoved: () => void;
 }): JSX.Element {
-  const items = agents.data?.items ?? [];
+  if (agents.isPending) return <LinearProgress aria-label="Loading agents" />;
+  if (agents.isError)
+    return (
+      <RetryAlert
+        message={agents.error.message}
+        onRetry={() => void agents.refetch()}
+      />
+    );
+  const items = agents.data.items;
+  if (items.length === 0)
+    return (
+      <Paper variant="outlined" className="overflow-hidden">
+        <EmptyState avatar={<AgentAvatar />} title="No agents yet">
+          {canEdit
+            ? "Add an agent from the catalog to start putting it to work on this project."
+            : "This project can no longer take agents."}
+        </EmptyState>
+      </Paper>
+    );
   return (
-    <>
-      {agents.isPending && <LinearProgress aria-label="Loading agents" />}
-      {agents.isError && (
-        <RetryAlert
-          message={agents.error.message}
-          onRetry={() => void agents.refetch()}
-        />
-      )}
-      {agents.data && items.length === 0 && <NoAgentsYet />}
-      {items.length > 0 && (
-        <Paper variant="outlined" className="divide-y divide-divider">
-          {items.map((agent) => (
-            <AgentRow
-              key={agent.id}
-              agent={agent}
-              canEdit={canEdit}
-              onRemove={onRemove}
-            />
+    <Paper variant="outlined" className="overflow-hidden">
+      <Table aria-label="Project agents" className="table-fixed">
+        <TableHead>
+          <TableRow>
+            <TableCell>Agent</TableCell>
+            {canEdit && (
+              <TableCell className="w-15 sm:w-20">
+                <span className="sr-only">Actions</span>
+              </TableCell>
+            )}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {items.map((agent: ProjectAgent) => (
+            <TableRow key={agent.id} hover className="relative">
+              <AgentRow name={agent.name} agentKey={agent.agent_key} />
+              {canEdit && (
+                <TableCell>
+                  <RemoveAgent
+                    project={project}
+                    agent={agent}
+                    onRemoved={onRemoved}
+                  />
+                </TableCell>
+              )}
+            </TableRow>
           ))}
-        </Paper>
-      )}
-    </>
+        </TableBody>
+      </Table>
+    </Paper>
   );
 }
 
 export function ProjectAgents(): JSX.Element {
   const project = useCurrentProject();
   const canEdit = isProjectEditable(project);
-  // The cap of 20 agents per project fits in one page of the default limit.
-  const agents = useListProjectAgents(project.id);
+  const agents = useListProjectAgents(project.id, allAgentsParameters);
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<ProjectAgent | null>(null);
   return (
     <section aria-labelledby="agents-heading" className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
@@ -143,21 +120,26 @@ export function ProjectAgents(): JSX.Element {
           </Button>
         )}
       </div>
-      <AgentList agents={agents} canEdit={canEdit} onRemove={setRemoving} />
+      <AgentList
+        agents={agents}
+        project={project}
+        canEdit={canEdit}
+        // The removed row's button is gone with it, so focus moves to a stable spot.
+        onRemoved={() => {
+          const heading = document.querySelector("#agents-heading");
+          if (!(heading instanceof HTMLElement)) {
+            return;
+          }
+
+          heading.tabIndex = -1;
+          heading.focus();
+        }}
+      />
       {adding && (
         <AddAgentDialog
           project={project}
           onClose={() => {
             setAdding(false);
-          }}
-        />
-      )}
-      {removing && (
-        <RemoveAgentDialog
-          project={project}
-          agent={removing}
-          onClose={() => {
-            setRemoving(null);
           }}
         />
       )}

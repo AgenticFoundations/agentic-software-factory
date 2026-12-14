@@ -71,8 +71,8 @@ describe("agents page", () => {
     server.use(http.get(agentsUrl, () => HttpResponse.json({ items: [] })));
     openPath("/agents");
     expect(
-      await screen.findByRole("table", { name: "Agent definitions" }),
+      await screen.findByRole("heading", { name: "No agents yet" }),
     ).toBeInTheDocument();
-    expect(screen.queryAllByRole("row")).toHaveLength(1);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 });

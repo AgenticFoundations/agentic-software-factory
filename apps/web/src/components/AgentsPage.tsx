@@ -1,7 +1,5 @@
 import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
-import Avatar from "@mui/material/Avatar";
 import LinearProgress from "@mui/material/LinearProgress";
-import MuiLink from "@mui/material/Link";
 import Paper from "@mui/material/Paper";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -9,30 +7,27 @@ import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
-import { createLink } from "@tanstack/react-router";
+import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import type { JSX } from "react";
 
-import { useListAgentDefinitions } from "@/api/generated/controlPlane";
+import { useListAgentDefinitionsSuspense } from "@/api/generated/controlPlane";
+import { AgentRow } from "@/components/AgentRow";
+import { EmptyState } from "@/components/EmptyState";
 import { PageHeading } from "@/components/PageHeading";
 import { PageSurface } from "@/components/PageSurface";
 import { RetryAlert } from "@/components/RetryAlert";
 
-const AgentLink = createLink(MuiLink);
-
 export function AgentsPage(): JSX.Element {
-  const catalog = useListAgentDefinitions();
+  const { data } = useListAgentDefinitionsSuspense();
   return (
     <PageSurface>
       <PageHeading title="Agents" />
-      {catalog.isPending && <LinearProgress aria-label="Loading agents" />}
-      {catalog.isError && (
-        <RetryAlert
-          message={catalog.error.message}
-          onRetry={() => void catalog.refetch()}
-        />
-      )}
-      {catalog.data && (
-        <Paper variant="outlined" className="overflow-hidden">
+      <Paper variant="outlined" className="overflow-hidden">
+        {data.items.length === 0 ? (
+          <EmptyState avatar={<SmartToyOutlined />} title="No agents yet">
+            Agent definitions appear here once the control plane publishes one.
+          </EmptyState>
+        ) : (
           <Table aria-label="Agent definitions" className="table-fixed">
             <TableHead>
               <TableRow>
@@ -41,35 +36,9 @@ export function AgentsPage(): JSX.Element {
               </TableRow>
             </TableHead>
             <TableBody>
-              {catalog.data.items.map((definition) => (
+              {data.items.map((definition) => (
                 <TableRow key={definition.key} hover className="relative">
-                  <TableCell component="th" scope="row">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <Avatar aria-hidden="true" variant="circular">
-                        <SmartToyOutlined />
-                      </Avatar>
-                      <div className="min-w-0">
-                        <AgentLink
-                          to="/agents/$agentKey"
-                          params={{ agentKey: definition.key }}
-                          variant="subtitle1"
-                          color="inherit"
-                          underline="hover"
-                          className="block truncate after:absolute after:inset-0"
-                          title={definition.name}
-                        >
-                          {definition.name}
-                        </AgentLink>
-                        <Typography
-                          variant="body2"
-                          color="textSecondary"
-                          className="block truncate"
-                        >
-                          {definition.key}
-                        </Typography>
-                      </div>
-                    </div>
-                  </TableCell>
+                  <AgentRow name={definition.name} agentKey={definition.key} />
                   <TableCell>
                     <Typography
                       variant="body2"
@@ -82,8 +51,32 @@ export function AgentsPage(): JSX.Element {
               ))}
             </TableBody>
           </Table>
-        </Paper>
-      )}
+        )}
+      </Paper>
+    </PageSurface>
+  );
+}
+
+export function AgentsPending(): JSX.Element {
+  return (
+    <PageSurface>
+      <PageHeading title="Agents" />
+      <LinearProgress aria-label="Loading agents" />
+    </PageSurface>
+  );
+}
+
+export function AgentsError({
+  error,
+}: Readonly<ErrorComponentProps>): JSX.Element {
+  const router = useRouter();
+  return (
+    <PageSurface>
+      <PageHeading title="Agents" />
+      <RetryAlert
+        message={error instanceof Error ? error.message : String(error)}
+        onRetry={() => void router.invalidate()}
+      />
     </PageSurface>
   );
 }

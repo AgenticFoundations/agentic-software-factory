@@ -6,91 +6,99 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
-import { useId, type JSX } from "react";
+import { useState, useId, type JSX } from "react";
 
 import {
   type Project,
   type ProjectAgent,
   useRemoveProjectAgent,
 } from "@/api/generated/controlPlane";
+import { ApiError } from "@/api/request";
 import { useProjectAgentCallbacks } from "@/components/useProjectAgents";
 
-export function RemoveAgentDialog({
+export function RemoveAgent({
   project,
   agent,
-  onClose,
+  onRemoved,
 }: {
   readonly project: Project;
   readonly agent: ProjectAgent;
-  readonly onClose: () => void;
+  readonly onRemoved?: () => void;
 }): JSX.Element {
   const titleId = useId();
+  const [open, setOpen] = useState(false);
   const callbacks = useProjectAgentCallbacks(project.id);
   const remove = useRemoveProjectAgent({
     mutation: {
       ...callbacks,
       onSuccess: () => {
-        callbacks.onSuccess();
-        onClose();
+        setOpen(false);
+        onRemoved?.();
+      },
+      onError: (error) => {
+        // Already gone server-side; close quietly rather than showing a dead error.
+        if (!(error instanceof ApiError && error.status === 404)) {
+          return;
+        }
+
+        setOpen(false);
+        onRemoved?.();
       },
     },
   });
+  function close(): void {
+    setOpen(false);
+    if (remove.isError) remove.reset();
+  }
   return (
-    <Dialog
-      open
-      fullWidth
-      maxWidth="xs"
-      aria-labelledby={titleId}
-      onClose={remove.isPending ? undefined : onClose}
-    >
-      <DialogTitle id={titleId}>Remove {agent.name}?</DialogTitle>
-      <DialogContent dividers>
-        <DialogContentText>
-          Removing takes the agent out of the project for good. Its name frees
-          up for another agent.
-        </DialogContentText>
-        {remove.isError && (
-          <Alert severity="error" className="mt-2">
-            {remove.error.message}
-          </Alert>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose} disabled={remove.isPending}>
-          Cancel
-        </Button>
-        <Button
-          color="error"
-          variant="contained"
-          loading={remove.isPending}
-          onClick={() => {
-            remove.mutate({ projectId: project.id, agentId: agent.id });
-          }}
-        >
-          Remove agent
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-}
-
-export function RemoveAgentButton({
-  agent,
-  onRemove,
-}: {
-  readonly agent: ProjectAgent;
-  readonly onRemove: (agent: ProjectAgent) => void;
-}): JSX.Element {
-  return (
-    <Button
-      size="small"
-      color="error"
-      startIcon={<DeleteOutlined />}
-      onClick={() => {
-        onRemove(agent);
-      }}
-    >
-      Remove
-    </Button>
+    <>
+      <Button
+        size="small"
+        variant="outlined"
+        color="error"
+        startIcon={<DeleteOutlined />}
+        aria-label={`Remove ${agent.name}`}
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        Remove
+      </Button>
+      <Dialog
+        open={open}
+        onClose={remove.isPending ? undefined : close}
+        fullWidth
+        maxWidth="xs"
+        aria-labelledby={titleId}
+      >
+        <DialogTitle id={titleId}>Remove {agent.name}?</DialogTitle>
+        <DialogContent dividers>
+          <DialogContentText>
+            Removing takes the agent out of the project for good. Its name frees
+            up for another agent.
+          </DialogContentText>
+          {remove.isError && (
+            <Alert severity="error" className="mt-2">
+              {remove.error.message}
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={close} disabled={remove.isPending}>
+            Cancel
+          </Button>
+          <Button
+            color="error"
+            variant="contained"
+            loading={remove.isPending}
+            onClick={() => {
+              remove.mutate({ projectId: project.id, agentId: agent.id });
+            }}
+          >
+            Remove agent
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </>
   );
 }
