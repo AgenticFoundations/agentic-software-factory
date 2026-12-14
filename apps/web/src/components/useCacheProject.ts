@@ -1,10 +1,11 @@
-import { onlineManager, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 
 import {
   getGetProjectQueryKey,
   getListProjectsQueryKey,
   type Project,
 } from "@/api/generated/controlPlane";
+import { throwIfOffline } from "@/components/throwIfOffline";
 
 export function useCacheProject(): (saved: Project) => Promise<void> {
   const client = useQueryClient();
@@ -31,11 +32,7 @@ export function useProjectLifecycleCallbacks(projectId: string): {
     scope: { id: projectId },
     // Never queue a destructive action for replay on reconnect.
     networkMode: "always",
-    onMutate: () => {
-      if (!onlineManager.isOnline()) {
-        throw new Error("You’re offline. Reconnect and try again.");
-      }
-    },
+    onMutate: throwIfOffline,
     onSuccess,
     onError: () => {
       // A lost response can hide a successful write.

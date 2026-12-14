@@ -1,12 +1,12 @@
-import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
 import Close from "@mui/icons-material/Close";
 import Send from "@mui/icons-material/Send";
-import Avatar from "@mui/material/Avatar";
 import IconButton from "@mui/material/IconButton";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { JSX } from "react";
+
+import { AgentAvatar } from "@/components/AgentAvatar";
 
 export function AgentPanel({
   onClose,
@@ -19,9 +19,7 @@ export function AgentPanel({
       className="flex h-full w-45 max-w-screen flex-col bg-paper"
     >
       <header className="mt-1.5 flex h-6 shrink-0 items-center gap-1 px-2">
-        <Avatar aria-hidden="true" variant="circular" className="size-4">
-          <AutoAwesomeOutlined fontSize="small" />
-        </Avatar>
+        <AgentAvatar className="size-4" />
         <div className="flex min-w-0 flex-1 items-baseline gap-1">
           <Typography component="h2" variant="subtitle2" noWrap>
             Product manager

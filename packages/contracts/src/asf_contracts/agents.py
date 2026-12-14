@@ -22,9 +22,11 @@ PUBLISHED_AGENTS = TypeAdapter(list[PublishedAgent])
 
 
 def dump_agents(agents: Sequence[PublishedAgent]) -> str:
-    return yaml.safe_dump(
-        [agent.model_dump(mode="json") for agent in agents], sort_keys=False, allow_unicode=True
-    )
+    # Keep the YAML ASCII-only. The control plane places it in a ConfigMap that the
+    # Kubernetes client applies; a request body carrying non-ASCII characters would be
+    # JSON-encoded (with surrogate escapes for astral code points) and the API server's
+    # YAML parser rejects those. ASCII-only output round-trips through the same pipeline.
+    return yaml.safe_dump([agent.model_dump(mode="json") for agent in agents], sort_keys=False)
 
 
 def load_agents(text: str) -> list[PublishedAgent]:

@@ -1,12 +1,16 @@
 import ChevronRight from "@mui/icons-material/ChevronRight";
 import Breadcrumbs from "@mui/material/Breadcrumbs";
 import MuiLink from "@mui/material/Link";
-import { Link } from "@tanstack/react-router";
+import { createLink, type ToPathOption } from "@tanstack/react-router";
 import type { JSX, ReactNode } from "react";
 
-export function ProjectBreadcrumb({
+const Link = createLink(MuiLink);
+
+export function AppBreadcrumb({
+  root,
   children,
 }: {
+  readonly root: { label: string; to: ToPathOption };
   readonly children?: ReactNode;
 }): JSX.Element {
   return (
@@ -15,15 +19,14 @@ export function ProjectBreadcrumb({
       separator={<ChevronRight fontSize="small" color="disabled" />}
       className="-mt-0.5"
     >
-      <MuiLink
-        component={Link}
-        to="/projects"
+      <Link
+        to={root.to}
         variant="body1"
         underline="hover"
         color="textSecondary"
       >
-        Projects
-      </MuiLink>
+        {root.label}
+      </Link>
       {children}
     </Breadcrumbs>
   );

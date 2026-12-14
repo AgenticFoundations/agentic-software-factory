@@ -4,6 +4,7 @@ import FolderOutlined from "@mui/icons-material/FolderOutlined";
 import KeyboardDoubleArrowLeft from "@mui/icons-material/KeyboardDoubleArrowLeft";
 import KeyboardDoubleArrowRight from "@mui/icons-material/KeyboardDoubleArrowRight";
 import Menu from "@mui/icons-material/Menu";
+import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import Drawer from "@mui/material/Drawer";
 import IconButton from "@mui/material/IconButton";
 import ListItemButton from "@mui/material/ListItemButton";
@@ -22,6 +23,11 @@ const sections = [
         label: "Projects",
         to: "/projects",
         icon: <FolderOutlined fontSize="small" />,
+      },
+      {
+        label: "Agents",
+        to: "/agents",
+        icon: <SmartToyOutlined fontSize="small" />,
       },
     ],
   },

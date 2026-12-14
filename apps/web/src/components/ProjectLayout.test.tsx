@@ -8,6 +8,7 @@ import {
   otherProject,
   project,
   projectsUrl,
+  spyOnAgents,
   spyOnProjectPatch,
 } from "@/test/fixtures";
 import { openPath } from "@/test/openPath";
@@ -24,6 +25,7 @@ function serveProjects(...projects: Project[]): void {
       http.get(`${projectsUrl}/${item.id}`, () => HttpResponse.json(item)),
     ),
   );
+  spyOnAgents();
 }
 
 describe("project layout", () => {
@@ -98,6 +100,7 @@ describe("project layout", () => {
         HttpResponse.json({ items: [project], next_cursor: null }),
       ),
     );
+    spyOnAgents();
     const user = userEvent.setup();
     openPath(`/projects/${project.id}`);
     expect(

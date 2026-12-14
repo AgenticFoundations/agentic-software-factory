@@ -9,7 +9,6 @@ import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
-import Typography from "@mui/material/Typography";
 import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
 import { useState, type JSX } from "react";
 
@@ -18,6 +17,7 @@ import {
   listProjects,
 } from "@/api/generated/controlPlane";
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
+import { EmptyState } from "@/components/EmptyState";
 import { PageHeading } from "@/components/PageHeading";
 import { PageSurface } from "@/components/PageSurface";
 import { projectRefetchInterval } from "@/components/projectRefetchInterval";
@@ -54,19 +54,16 @@ function ProjectList(): JSX.Element {
       {projects && (
         <Paper variant="outlined" className="overflow-hidden">
           {projects.length === 0 ? (
-            <div className="flex items-center gap-2 px-3 py-4 sm:gap-3 sm:px-4">
-              <Avatar variant="rounded">
-                <FolderOpenOutlined />
-              </Avatar>
-              <div>
-                <Typography variant="subtitle1" component="h2">
-                  No projects yet
-                </Typography>
-                <Typography variant="body2" color="textSecondary">
-                  Create one to brief a team of agents.
-                </Typography>
-              </div>
-            </div>
+            <EmptyState
+              avatar={
+                <Avatar variant="rounded">
+                  <FolderOpenOutlined />
+                </Avatar>
+              }
+              title="No projects yet"
+            >
+              Create one to brief a team of agents.
+            </EmptyState>
           ) : (
             <Table aria-label="Projects, newest first" className="table-fixed">
               <TableHead>

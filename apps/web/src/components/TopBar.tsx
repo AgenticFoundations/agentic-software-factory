@@ -14,12 +14,14 @@ import { MobileSidebar } from "@/components/Sidebar";
 import { theme } from "@/theme";
 
 export function TopBar(): JSX.Element {
-  const inApp = useMatch({ from: "/projects", shouldThrow: false });
+  const inProjects = useMatch({ from: "/projects", shouldThrow: false });
+  const inAgents = useMatch({ from: "/agents", shouldThrow: false });
+  const hasAppChrome = inProjects !== undefined || inAgents !== undefined;
   const isDesktop = useMediaQuery(theme.breakpoints.up("md"));
   return (
     <AppBar color="transparent" elevation={0} position="static">
       <Toolbar disableGutters className="h-7 min-h-7 gap-1 px-2">
-        {inApp && !isDesktop && <MobileSidebar />}
+        {hasAppChrome && !isDesktop && <MobileSidebar />}
         <MuiLink
           component={Link}
           to="/"

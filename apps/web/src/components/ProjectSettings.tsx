@@ -4,6 +4,8 @@ import type { JSX, ReactNode } from "react";
 import type { Project } from "@/api/generated/controlPlane";
 import { CopyButton } from "@/components/CopyButton";
 import { DeleteProject } from "@/components/DeleteProject";
+import { Detail } from "@/components/Detail";
+import { isProjectEditable } from "@/components/projectEditable";
 import {
   ProjectDescriptionInput,
   ProjectNameInput,
@@ -23,36 +25,6 @@ const timestampFormat = new Intl.DateTimeFormat(undefined, {
 function Timestamp({ value }: { readonly value: string }): JSX.Element {
   return (
     <time dateTime={value}>{timestampFormat.format(new Date(value))}</time>
-  );
-}
-
-function Detail({
-  label,
-  hint,
-  children,
-}: {
-  readonly label: string;
-  readonly hint?: string;
-  readonly children: ReactNode;
-}): JSX.Element {
-  return (
-    <div className="grid gap-0.5 px-3 py-1.5 sm:grid-cols-3 sm:gap-2">
-      <dt>
-        <Typography variant="body2" color="textSecondary">
-          {label}
-        </Typography>
-      </dt>
-      <dd className="m-0 flex min-w-0 flex-col sm:col-span-2">
-        <div className="flex min-h-4 min-w-0 items-center gap-0.5 wrap-anywhere">
-          {children}
-        </div>
-        {hint !== undefined && (
-          <Typography variant="caption" color="textSecondary">
-            {hint}
-          </Typography>
-        )}
-      </dd>
-    </div>
   );
 }
 
@@ -129,7 +101,7 @@ function SettingsActionRow({
 
 export function ProjectSettings(): JSX.Element {
   const project = useCurrentProject();
-  const canEdit = project.state !== "deleting" && project.state !== "deleted";
+  const canEdit = isProjectEditable(project);
   return (
     <div className="flex max-w-5xl flex-col gap-6">
       {canEdit && (
