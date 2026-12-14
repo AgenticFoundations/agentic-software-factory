@@ -186,6 +186,41 @@ describe("project agents", () => {
     expect(bodies[0]?.name).toBeNull();
   });
 
+  it("rejects an add with no agent picked", async () => {
+    serve();
+    const user = userEvent.setup();
+    openPath(path);
+    await user.click(await screen.findByRole("button", { name: "Add agent" }));
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Add an agent" }),
+    );
+    await user.click(dialog.getByRole("button", { name: "Add agent" }));
+    expect(
+      await dialog.findByText("Pick an agent to add."),
+    ).toBeInTheDocument();
+    await user.click(await dialog.findByRole("combobox", { name: "Agent" }));
+    await user.click(
+      await screen.findByRole("option", { name: agentDefinition.name }),
+    );
+    expect(dialog.queryByText("Pick an agent to add.")).not.toBeInTheDocument();
+  });
+
+  it("rejects a control character in the agent name", async () => {
+    serve();
+    const user = userEvent.setup();
+    openPath(path);
+    const dialog = await openAddDialogWithFirstAgent(user);
+    await user.type(
+      dialog.getByRole("textbox", { name: "Name" }),
+      "Sc\u{200B}out",
+    );
+    await user.click(dialog.getByRole("button", { name: "Add agent" }));
+    expect(
+      dialog.getByText("Remove control characters from the name."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
   it("explains a rejected add with the server's reason", async () => {
     serve({
       add: () =>
@@ -276,10 +311,11 @@ describe("project agents", () => {
     const user = userEvent.setup();
     openPath(path);
     await confirmRemoval(user, agent.name);
-    expect(await screen.findByRole("alert", { name: "" })).toHaveTextContent(
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "deleted or being deleted",
     );
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(dialog).toBeInTheDocument();
   });
 
   it("rejects an offline add without sending it", async ({

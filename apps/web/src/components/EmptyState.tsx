@@ -4,10 +4,12 @@ import type { JSX, ReactNode } from "react";
 export function EmptyState({
   avatar,
   title,
+  headingLevel = "h2",
   children,
 }: {
   readonly avatar: ReactNode;
   readonly title: string;
+  readonly headingLevel?: "h2" | "h3" | "h4";
   readonly children: ReactNode;
 }): JSX.Element {
   return (
@@ -16,7 +18,7 @@ export function EmptyState({
       <div className="flex max-w-prose min-w-0 flex-col gap-0.5">
         <Typography
           variant="subtitle1"
-          component="h2"
+          component={headingLevel}
           className="wrap-anywhere"
         >
           {title}

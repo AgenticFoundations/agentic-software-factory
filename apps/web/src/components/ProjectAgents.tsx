@@ -9,12 +9,11 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 import { type UseQueryResult } from "@tanstack/react-query";
-import { useState, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 
 import {
   type ListProjectAgentsQueryError,
   type Project,
-  type ProjectAgent,
   type ProjectAgentList,
   useListProjectAgents,
 } from "@/api/generated/controlPlane";
@@ -56,7 +55,11 @@ function AgentList({
   if (items.length === 0)
     return (
       <Paper variant="outlined" className="overflow-hidden">
-        <EmptyState avatar={<AgentAvatar />} title="No agents yet">
+        <EmptyState
+          avatar={<AgentAvatar />}
+          title="No agents yet"
+          headingLevel="h3"
+        >
           {canEdit
             ? "Add an agent from the catalog to start putting it to work on this project."
             : "This project can no longer take agents."}
@@ -77,9 +80,12 @@ function AgentList({
           </TableRow>
         </TableHead>
         <TableBody>
-          {items.map((agent: ProjectAgent) => (
-            <TableRow key={agent.id} hover className="relative">
-              <AgentRow name={agent.name} agentKey={agent.agent_key} />
+          {items.map((agent) => (
+            <AgentRow
+              key={agent.id}
+              name={agent.name}
+              agentKey={agent.agent_key}
+            >
               {canEdit && (
                 <TableCell>
                   <RemoveAgent
@@ -89,7 +95,7 @@ function AgentList({
                   />
                 </TableCell>
               )}
-            </TableRow>
+            </AgentRow>
           ))}
         </TableBody>
       </Table>
@@ -102,10 +108,17 @@ export function ProjectAgents(): JSX.Element {
   const canEdit = isProjectEditable(project);
   const agents = useListProjectAgents(project.id, allAgentsParameters);
   const [adding, setAdding] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   return (
     <section aria-labelledby="agents-heading" className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
-        <Typography id="agents-heading" component="h2" variant="subtitle1">
+        <Typography
+          id="agents-heading"
+          ref={headingRef}
+          component="h2"
+          variant="subtitle1"
+          tabIndex={-1}
+        >
           Agents
         </Typography>
         {canEdit && (
@@ -126,13 +139,7 @@ export function ProjectAgents(): JSX.Element {
         canEdit={canEdit}
         // The removed row's button is gone with it, so focus moves to a stable spot.
         onRemoved={() => {
-          const heading = document.querySelector("#agents-heading");
-          if (!(heading instanceof HTMLElement)) {
-            return;
-          }
-
-          heading.tabIndex = -1;
-          heading.focus();
+          headingRef.current?.focus();
         }}
       />
       {adding && (

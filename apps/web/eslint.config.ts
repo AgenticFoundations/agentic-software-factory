@@ -198,6 +198,8 @@ export default defineConfig(
       // React and the API use null for "no value"; abbreviations such as props are React idiom.
       "unicorn/no-null": "off",
       "unicorn/prevent-abbreviations": "off",
+      // React's ref convention requires the "Ref" suffix, which expanding would violate.
+      "unicorn/name-replacements": ["error", { ignore: [/Ref$/u] }],
 
       "@eslint-community/eslint-comments/require-description": "error",
       "@eslint-community/eslint-comments/no-unlimited-disable": "error",

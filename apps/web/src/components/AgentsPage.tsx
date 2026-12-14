@@ -1,4 +1,3 @@
-import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import LinearProgress from "@mui/material/LinearProgress";
 import Paper from "@mui/material/Paper";
 import Table from "@mui/material/Table";
@@ -11,6 +10,7 @@ import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import type { JSX } from "react";
 
 import { useListAgentDefinitionsSuspense } from "@/api/generated/controlPlane";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { AgentRow } from "@/components/AgentRow";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeading } from "@/components/PageHeading";
@@ -24,7 +24,7 @@ export function AgentsPage(): JSX.Element {
       <PageHeading title="Agents" />
       <Paper variant="outlined" className="overflow-hidden">
         {data.items.length === 0 ? (
-          <EmptyState avatar={<SmartToyOutlined />} title="No agents yet">
+          <EmptyState avatar={<AgentAvatar />} title="No agents yet">
             Agent definitions appear here once the control plane publishes one.
           </EmptyState>
         ) : (
@@ -37,8 +37,11 @@ export function AgentsPage(): JSX.Element {
             </TableHead>
             <TableBody>
               {data.items.map((definition) => (
-                <TableRow key={definition.key} hover className="relative">
-                  <AgentRow name={definition.name} agentKey={definition.key} />
+                <AgentRow
+                  key={definition.key}
+                  name={definition.name}
+                  agentKey={definition.key}
+                >
                   <TableCell>
                     <Typography
                       variant="body2"
@@ -47,7 +50,7 @@ export function AgentsPage(): JSX.Element {
                       {definition.description}
                     </Typography>
                   </TableCell>
-                </TableRow>
+                </AgentRow>
               ))}
             </TableBody>
           </Table>
@@ -60,7 +63,9 @@ export function AgentsPage(): JSX.Element {
 export function AgentsPending(): JSX.Element {
   return (
     <PageSurface>
-      <PageHeading title="Agents" />
+      <Typography component="h1" className="sr-only">
+        Loading agents
+      </Typography>
       <LinearProgress aria-label="Loading agents" />
     </PageSurface>
   );
@@ -72,7 +77,7 @@ export function AgentsError({
   const router = useRouter();
   return (
     <PageSurface>
-      <PageHeading title="Agents" />
+      <PageHeading title="Couldn't load agents" />
       <RetryAlert
         message={error instanceof Error ? error.message : String(error)}
         onRetry={() => void router.invalidate()}

@@ -15,7 +15,7 @@ def test_published_agents_round_trip_through_yaml() -> None:
     assert load_agents(dump_agents([agent])) == [agent]
 
 
-def test_non_ascii_agents_survive_the_kubernetes_apply_serialization() -> None:
+def test_non_ascii_agents_round_trip() -> None:
     agent = PublishedAgent(
         id=uuid4(),
         agent_key="greeting",
