@@ -22,9 +22,10 @@ PUBLISHED_AGENTS = TypeAdapter(list[PublishedAgent])
 
 
 def dump_agents(agents: Sequence[PublishedAgent]) -> str:
-    return yaml.safe_dump(
-        [agent.model_dump(mode="json") for agent in agents], sort_keys=False, allow_unicode=True
-    )
+    # ASCII-only on purpose: the control plane stores this in a ConfigMap through a Kubernetes
+    # apply, whose request body is JSON-serialized first; non-ASCII characters come back as
+    # surrogate escapes the API server's YAML parser rejects. Escaped sequences round-trip.
+    return yaml.safe_dump([agent.model_dump(mode="json") for agent in agents], sort_keys=False)
 
 
 def load_agents(text: str) -> list[PublishedAgent]:
