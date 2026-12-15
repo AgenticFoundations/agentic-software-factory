@@ -5,13 +5,11 @@ from uuid import uuid4
 import httpx
 import httpx2
 import pytest
-from asf_project_runtime import sandboxes
+from asf_project_runtime.api.sandboxes import get_workspaces
 from asf_project_runtime.main import create_app
-from asf_project_runtime.sandboxes import (
-    SandboxServiceSettings,
-    get_sandbox_settings,
-    get_sandbox_transport,
-)
+from asf_project_runtime.sandboxes import opensandbox
+from asf_project_runtime.sandboxes.opensandbox import OpenSandboxWorkspaces
+from asf_project_runtime.settings import MAX_OUTPUT, SandboxServiceSettings
 from fastapi.testclient import TestClient
 from opensandbox_fake import DONE, FakeOpenSandbox
 
@@ -32,8 +30,7 @@ def runtime_for(
     transport: httpx.AsyncBaseTransport, settings: SandboxServiceSettings = SETTINGS
 ) -> TestClient:
     app = create_app()
-    app.dependency_overrides[get_sandbox_settings] = lambda: settings
-    app.dependency_overrides[get_sandbox_transport] = lambda: transport
+    app.dependency_overrides[get_workspaces] = lambda: OpenSandboxWorkspaces(settings, transport)
     return TestClient(app)
 
 
@@ -133,7 +130,7 @@ def test_a_timed_out_command_keeps_what_it_printed(
 
 def test_long_output_is_cut(runtime: TestClient, api: FakeOpenSandbox) -> None:
     api.command_events = [stdout("a" * 50_000), stdout("b" * 50_000), DONE]
-    assert len(run(runtime).json()["stdout"]) == sandboxes.MAX_OUTPUT
+    assert len(run(runtime).json()["stdout"]) == MAX_OUTPUT
 
 
 def test_a_command_that_never_ran_is_502(runtime: TestClient, api: FakeOpenSandbox) -> None:
@@ -171,6 +168,23 @@ def test_a_sandbox_that_stops_before_it_is_reached_is_409(
     )
 
 
+def test_a_sandbox_that_never_answers_ping_is_409(
+    api: FakeOpenSandbox, owned: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert owned
+    # The readiness budget is the connect timeout; shorten it so the test does not wait it out.
+    monkeypatch.setattr(opensandbox, "GRACE_SECONDS", 1)
+    real = api.handle
+
+    def unhealthy(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/ping"):
+            raise httpx.ReadTimeout("refused", request=request)
+        return real(request)
+
+    response = runtime_for(httpx.MockTransport(unhealthy)).post(RUN, json={"command": "ls"})
+    assert (response.status_code, response.json()["detail"]) == NOT_READY
+
+
 def test_a_sandbox_service_that_times_out_is_504(owned: list[str], api: FakeOpenSandbox) -> None:
     assert owned
     real = api.handle
@@ -191,7 +205,7 @@ def test_an_unreachable_sandbox_service_is_503() -> None:
 
 
 def test_a_silent_sandbox_service_is_504(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sandboxes, "GRACE_SECONDS", 0)
+    monkeypatch.setattr(opensandbox, "GRACE_SECONDS", 0)
 
     async def hang(_request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(5)

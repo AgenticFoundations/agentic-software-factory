@@ -15,9 +15,34 @@ COPY packages/model_client/src packages/model_client/src
 COPY apps/project_runtime/src apps/project_runtime/src
 RUN uv sync --frozen --no-dev --no-editable --package asf-project-runtime
 
+# The Beads CLI the agents keep their issue graph in; pinned, with the release's own checksums.
+FROM python:3.14.10-slim AS bd
+ARG BD_VERSION=1.4.0
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl; \
+    rm -rf /var/lib/apt/lists/*; \
+    arch=$(uname -m); \
+    case "$arch" in \
+        x86_64) arch=amd64 ;; \
+        aarch64|arm64) arch=arm64 ;; \
+        *) exit 1 ;; \
+    esac; \
+    asset="beads_${BD_VERSION}_linux_${arch}.tar.gz"; \
+    base="https://github.com/gastownhall/beads/releases/download/v${BD_VERSION}"; \
+    curl -fsSL -o "/tmp/${asset}" "${base}/${asset}"; \
+    curl -fsSL -o /tmp/checksums.txt "${base}/checksums.txt"; \
+    line=$(grep "  ${asset}$" /tmp/checksums.txt); \
+    cd /tmp; \
+    printf '%s\n' "$line" | sha256sum -c -; \
+    mkdir /tmp/bd-extract; \
+    tar -xzf "/tmp/${asset}" -C /tmp/bd-extract; \
+    install -m 0755 /tmp/bd-extract/bd /usr/local/bin/bd
+
 FROM python:3.14.10-slim
 WORKDIR /app
 COPY --from=python /app/.venv .venv
+COPY --from=bd /usr/local/bin/bd /usr/local/bin/bd
 COPY config/asf.yaml config/asf.yaml
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
 # Numeric, so Kubernetes can verify runAsNonRoot without resolving a user name.

@@ -47,6 +47,7 @@ build: ## Build the artifacts without publishing them: Python packages (wheels),
 	pnpm --dir $(WEB_DIR) build
 	docker build -f infrastructure/docker/control-plane.Dockerfile -t asf-control-plane .
 	docker build -f infrastructure/docker/runtime.Dockerfile -t asf-runtime .
+	docker build -f infrastructure/docker/sandbox.Dockerfile -t asf-sandbox .
 
 dev: dc-up ## Start dependencies, migrate, run the API, the project runtime and the web UI with hot reload (UI http://127.0.0.1:5173, API docs :8000/docs, runtime :8001)
 	$(ALEMBIC) upgrade head

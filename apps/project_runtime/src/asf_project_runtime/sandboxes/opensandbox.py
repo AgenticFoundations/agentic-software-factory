@@ -1,0 +1,154 @@
+import asyncio
+import logging
+from datetime import timedelta
+from uuid import UUID
+
+import httpx
+import structlog
+from asf_contracts.sandboxes import PROJECT_KEY
+from opensandbox.config import ConnectionConfig
+from opensandbox.exceptions import (
+    SandboxApiException,
+    SandboxConnectionException,
+    SandboxException,
+    SandboxReadyTimeoutException,
+    SandboxTimeoutException,
+)
+from opensandbox.manager import SandboxManager
+from opensandbox.models import SandboxState
+from opensandbox.models.execd import Execution, RunCommandOpts
+from opensandbox.models.sandboxes import SandboxFilter
+from opensandbox.sandbox import Sandbox
+
+from asf_project_runtime.sandboxes.base import (
+    NoSandboxesReadyError,
+    NoSandboxReadyError,
+    RunResult,
+    SandboxCommandFailedError,
+    SandboxesNotSetUpError,
+    SandboxServiceRejectedError,
+    SandboxServiceUnreachableError,
+    SandboxStoppedAnsweringError,
+    UnknownSandboxError,
+    Workspaces,
+)
+from asf_project_runtime.settings import MAX_OUTPUT, SandboxServiceSettings
+
+log = structlog.stdlib.get_logger(__name__)
+# The SDK logs upstream error bodies at warning level; failures are logged here by kind instead.
+logging.getLogger("opensandbox").setLevel(logging.ERROR)
+
+# Seconds allowed on top of the command's timeout for each of the two stages: finding and
+# connecting to the sandbox, then streaming the command's result.
+GRACE_SECONDS = 10
+
+
+class OpenSandboxWorkspaces(Workspaces):
+    def __init__(
+        self,
+        settings: SandboxServiceSettings,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._settings = settings
+        self._transport = transport
+
+    async def run(self, sandbox_id: str | None, command: str, timeout_seconds: int) -> RunResult:
+        config, project_id = self._connection(timeout_seconds)
+        try:
+            async with asyncio.timeout(timeout_seconds + 2 * GRACE_SECONDS):
+                sandbox_id = await self._project_sandbox(config, project_id, sandbox_id)
+                sandbox = await Sandbox.connect(
+                    sandbox_id,
+                    connection_config=config,
+                    connect_timeout=timedelta(seconds=GRACE_SECONDS),
+                )
+                try:
+                    execution = await sandbox.commands.run(
+                        command, opts=RunCommandOpts(timeout=timedelta(seconds=timeout_seconds))
+                    )
+                finally:
+                    await sandbox.close()
+        except SandboxReadyTimeoutException as exc:
+            # The sandbox was listed but its execd never answered within the connect budget.
+            raise NoSandboxReadyError from exc
+        except (TimeoutError, SandboxTimeoutException) as exc:
+            raise SandboxStoppedAnsweringError from exc
+        except SandboxConnectionException as exc:
+            log.warning(
+                "sandbox_service_unreachable", log_id="9f2b73", error_type=type(exc).__name__
+            )
+            raise SandboxServiceUnreachableError from exc
+        except SandboxApiException as exc:
+            # The sandbox stopped between being listed and being reached.
+            if exc.status_code == httpx.codes.NOT_FOUND:
+                raise NoSandboxReadyError from exc
+            raise self._rejected(exc) from exc
+        except SandboxException as exc:
+            raise self._rejected(exc) from exc
+        return self._to_result(sandbox_id, execution)
+
+    def _connection(self, timeout_seconds: int) -> tuple[ConnectionConfig, UUID]:
+        settings = self._settings
+        if not (settings.api_url and settings.api_key and settings.project_id):
+            raise SandboxesNotSetUpError
+        return ConnectionConfig(
+            domain=str(settings.api_url),
+            api_key=settings.api_key.get_secret_value(),
+            headers={"Host": settings.api_host} if settings.api_host else {},
+            # Commands go through the service's API, the only address the runtime may reach. The
+            # service now prefers its gateway for this; that needs a gateway address runtimes reach.
+            use_server_proxy=True,
+            request_timeout=timedelta(seconds=timeout_seconds + GRACE_SECONDS),
+            transport=self._transport,
+        ), settings.project_id
+
+    async def _project_sandbox(
+        self, config: ConnectionConfig, project_id: UUID, wanted: str | None
+    ) -> str:
+        async with await SandboxManager.create(connection_config=config) as manager:
+            paged = await manager.list_sandbox_infos(
+                SandboxFilter(metadata={PROJECT_KEY: str(project_id)})
+            )
+        # Every runtime shares one sandbox-service key, so this tag is the only thing keeping
+        # projects apart; a server that ignores the filter would return every project's
+        # sandboxes. Remove once projects have their own keys.
+        owned = [
+            info
+            for info in sorted(paged.sandbox_infos, key=lambda info: info.created_at)
+            if (info.metadata or {}).get(PROJECT_KEY) == str(project_id)
+        ]
+        ready = [info.id for info in owned if info.status.state == SandboxState.RUNNING]
+        if wanted is None:
+            if not ready:
+                raise NoSandboxesReadyError
+            return ready[0]
+        if wanted not in {info.id for info in owned}:
+            raise UnknownSandboxError
+        if wanted not in ready:
+            raise NoSandboxReadyError
+        return wanted
+
+    def _rejected(self, exc: SandboxException) -> SandboxServiceRejectedError:
+        # Type and status only: messages can echo the command.
+        log.warning(
+            "sandbox_service_rejected",
+            log_id="b71e04",
+            error_type=type(exc).__name__,
+            status_code=getattr(exc, "status_code", None),
+        )
+        return SandboxServiceRejectedError()
+
+    def _to_result(self, sandbox_id: str, execution: Execution) -> RunResult:
+        timed_out = execution.error is not None and execution.error.name == "CommandTimeout"
+        exit_code = execution.exit_code
+        if not timed_out and exit_code is None:
+            # The command never ran: there is no exit status to report.
+            log.warning("sandbox_command_failed", log_id="e29c6a")
+            raise SandboxCommandFailedError
+        return RunResult(
+            sandbox_id=sandbox_id,
+            timed_out=timed_out,
+            exit_code=None if timed_out else exit_code,
+            stdout="".join(m.text for m in execution.logs.stdout)[:MAX_OUTPUT],
+            stderr="".join(m.text for m in execution.logs.stderr)[:MAX_OUTPUT],
+        )

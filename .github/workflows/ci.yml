@@ -36,6 +36,18 @@ jobs:
           node-version: 24 # oldest supported Node, so newer runtime APIs fail here first
       - run: uv sync --locked
       - run: pnpm --dir apps/web install # frozen lockfile by default in CI
+      - name: Install Beads CLI (bd)
+        run: |
+          set -eu
+          asset="beads_1.4.0_linux_amd64.tar.gz"
+          base="https://github.com/gastownhall/beads/releases/download/v1.4.0"
+          curl -fsSL -o "$asset" "$base/$asset"
+          curl -fsSL -o checksums.txt "$base/checksums.txt"
+          grep "  $asset$" checksums.txt | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bd-bin"
+          tar -xzf "$asset" -C "$RUNNER_TEMP/bd-bin"
+          echo "$RUNNER_TEMP/bd-bin" >> "$GITHUB_PATH"
+          bd version
       - run: make check
       - run: make build
 

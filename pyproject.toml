@@ -27,6 +27,7 @@ dev = [
     "pre-commit",
     "pip-audit",
     "detect-secrets",
+    "pydantic-evals==2.81.0",
     "testcontainers[postgres,k3s]",
 ]
 
@@ -232,8 +233,37 @@ source_modules = [
 forbidden_modules = ["opensandbox"]
 ignore_imports = [
   "asf_control_plane.resources.opensandbox -> opensandbox",
-  "asf_project_runtime.sandboxes -> opensandbox",
+  "asf_project_runtime.sandboxes.opensandbox -> opensandbox",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Project runtime is layered: api, then chats or the work loop, then agents, then tools, then workgraph or sandboxes"
+type = "layers"
+containers = ["asf_project_runtime"]
+layers = [
+  "(api)",
+  "(chats) | (loop)",
+  "(agents)",
+  "(tools)",
+  "(workgraph) | (sandboxes)",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only the composition root picks an implementation; the edge and the layers above the adapters import no product"
+type = "forbidden"
+source_modules = [
+  "asf_project_runtime.api",
+  "asf_project_runtime.loop",
+  "asf_project_runtime.tools",
+]
+forbidden_modules = [
+  "asf_project_runtime.sandboxes.opensandbox",
+  "opensandbox",
+  "pydantic_ai",
+]
+# The layering contract already keeps the edge out of the adapters' internals; this forbids the
+# edge from naming a product or an implementation module directly.
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Apps never import each other"
