@@ -39,7 +39,14 @@ jobs:
       - name: Install Beads CLI (bd)
         run: |
           set -eu
-          asset="beads_1.4.0_linux_amd64.tar.gz"
+          # The check job runs on the cluster's architecture, so the CLI must match it.
+          arch=$(uname -m)
+          case "$arch" in
+              x86_64) arch=amd64 ;;
+              aarch64|arm64) arch=arm64 ;;
+              *) exit 1 ;;
+          esac
+          asset="beads_1.4.0_linux_${arch}.tar.gz"
           base="https://github.com/gastownhall/beads/releases/download/v1.4.0"
           curl -fsSL -o "$asset" "$base/$asset"
           curl -fsSL -o checksums.txt "$base/checksums.txt"
