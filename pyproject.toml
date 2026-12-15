@@ -27,6 +27,7 @@ dev = [
     "pre-commit",
     "pip-audit",
     "detect-secrets",
+    "pydantic-evals==2.81.0",
     "testcontainers[postgres,k3s]",
 ]
 
@@ -98,7 +99,7 @@ ignore = [
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]  # pytest uses assert
+"tests/**" = ["S101", "S603", "S607"]  # pytest uses assert; tests run bd, the project's own prerequisite
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
@@ -232,8 +233,34 @@ source_modules = [
 forbidden_modules = ["opensandbox"]
 ignore_imports = [
   "asf_control_plane.resources.opensandbox -> opensandbox",
-  "asf_project_runtime.sandboxes -> opensandbox",
+  "asf_project_runtime.sandboxes.opensandbox -> opensandbox",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Project runtime is layered: api, then chats or the work loop, then agents, then tools, then workgraph or sandboxes"
+type = "layers"
+containers = ["asf_project_runtime"]
+layers = [
+  "(api)",
+  "(chats) | (loop)",
+  "(agents)",
+  "(tools)",
+  "(workgraph) | (sandboxes)",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only the composition root imports an implementation"
+type = "forbidden"
+source_modules = ["asf_project_runtime.*"]
+forbidden_modules = ["asf_project_runtime.sandboxes.opensandbox"]
+ignore_imports = ["asf_project_runtime.main -> asf_project_runtime.sandboxes.opensandbox"]
+
+[[tool.importlinter.contracts]]
+name = "The HTTP edge imports no product"
+type = "forbidden"
+source_modules = ["asf_project_runtime.api"]
+forbidden_modules = ["opensandbox", "pydantic_ai"]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Apps never import each other"

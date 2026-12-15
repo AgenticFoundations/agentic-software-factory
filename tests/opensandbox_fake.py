@@ -84,6 +84,9 @@ class FakeOpenSandbox:
                 content=lines.encode(),
                 headers={"content-type": "text/event-stream"},
             )
+        if parts[2:] == ["proxy", "44772", "ping"]:
+            # execd answers the readiness ping; the SDK polls it until the sandbox is ready.
+            return httpx.Response(200, json={"status": "ok"})
         if len(parts) == 4 and parts[2] == "endpoints":
             if parts[1] not in self.live():
                 return httpx.Response(404, json={"code": "NOT_FOUND", "message": "gone"})

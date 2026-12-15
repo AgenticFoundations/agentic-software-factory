@@ -5,14 +5,19 @@ One per project, released as the harness (`harness/vX.Y.Z`): runs the project's 
 ## Rules
 - Users reach the runtime only through the control plane's forward, which reaches routes under `/public` and nothing else. Put a route there only if any user of the project may call it; everything else stays outside `/public`.
 - The forward passes no credentials or cookies, and only content headers come back: don't rely on cookies, `Set-Cookie`, redirects or custom response headers.
+- Each role folder has a `base.py`: a `Protocol` interface, the result types it returns, and the role's own errors. It imports no product and nothing from FastAPI.
+- One module per product implements that interface and is the only one that imports the product's package; implementations raise the role's errors, never HTTP errors.
+- `main.py` is the only place that chooses an implementation; `api/`, and later `loop/` and `tools/`, depend only on the interface.
 
-## Planned features
-Feature folders inside the app, each added when it is built:
-- `harness`: the agent step loop: roles, prompts, tool-call handling, pause checks between steps.
-- `memory`: agent memory, shared project memory, supervisor memory; proposal and approval of lessons.
-- `context`: chooses what goes into each prompt from memory and the code index; context budgeting and task decomposition support.
-- `tools`: the tools agents can call (read, edit, run, test) and their schemas.
-- `sandboxes` (started as a module): runs commands in the project's own sandboxes through the sandbox service's SDK; the only code that may.
-- `tasks`: the task board: tickets, status, owners, acceptance criteria, history.
-- `events`: a record of every model call, action and decision, for replay and audit (likely OpenTelemetry traces and LangGraph checkpoints).
-- `code_index`: file, module and function summaries with search, for selective retrieval. The code lives on the workspace volume only sandboxes mount, so building the index likely runs in the sandbox.
+## Layout
+One process, one event loop. Layers, highest first — a layer never imports one above it (the
+import-linter contract in the root pyproject.toml enforces it): api, then chats or loop, then
+agents, then tools, then workgraph or sandboxes.
+- `api/`: the thin HTTP edge — routes per resource, request and response models in `schemas.py`; no business logic.
+- `chats/` (planned): user chats with the project's agents: starting background runs, streaming their events.
+- `loop/` (planned): the work loop: picks, claims and applies work items; never runs git itself.
+- `agents/`: the agents and the definitions they are loaded from; its `base.py` (the Runner) comes with the run backbone, so `service.py` holds its errors for now.
+- `tools/` (planned): the tools agents can call.
+- `workgraph/` (planned): the work graph the agents talk through; Beads today, in workgraph/beads.py (bd in server mode against the Dolt server beside the runtime).
+- `sandboxes/`: the SandboxRunner interface (base.py) and its OpenSandbox implementation (opensandbox.py).
+- `settings.py`: the runtime's configuration.
