@@ -47,7 +47,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bd-bin"
           tar -xzf "$asset" -C "$RUNNER_TEMP/bd-bin"
           echo "$RUNNER_TEMP/bd-bin" >> "$GITHUB_PATH"
-          bd version
+      - name: Verify bd is on PATH
+        run: bd version
       - run: make check
       - run: make build
 
