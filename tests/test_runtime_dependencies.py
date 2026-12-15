@@ -1,25 +1,15 @@
-import asyncio
-import importlib
-import shutil
+import re
+import subprocess
 
-import pytest
-
-LIBRARIES = ["pydantic_ai_harness", "logfire", "pydantic_evals"]
+from conftest import BD_BIN
 
 
-@pytest.mark.parametrize("name", LIBRARIES)
-def test_library_imports(name: str) -> None:
-    importlib.import_module(name)
-
-
-async def test_bd_reports_its_pinned_version() -> None:
-    bd = shutil.which("bd")
-    assert bd, "bd 1.4.0 is missing: see README prerequisites"
-    proc = await asyncio.create_subprocess_exec(
-        bd,
-        "version",
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    stdout, _ = await proc.communicate()
-    assert "1.4.0" in stdout.decode()
+def test_bd_is_installed() -> None:
+    result = subprocess.run([BD_BIN, "version"], capture_output=True, timeout=60)
+    assert result.returncode == 0
+    # Developers install with brew, which takes the latest; the exact pin is enforced
+    # in CI and the image.
+    version = re.search(r"bd version (\d+\.\d+\.\d+)", result.stdout.decode())
+    assert version is not None, result.stdout.decode() + result.stderr.decode()
+    major, minor = (int(part) for part in version.group(1).split(".")[:2])
+    assert (major, minor) >= (1, 4)

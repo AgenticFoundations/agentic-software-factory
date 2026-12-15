@@ -1,7 +1,5 @@
-import asyncio
 import os
-import shutil
-import socket
+import subprocess
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,39 +14,22 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.container import DockerContainer
-from testcontainers.core.wait_strategies import WaitStrategy, WaitStrategyTarget
+from testcontainers.core.wait_strategies import ExecWaitStrategy
 
 ALEMBIC_INI = "apps/control_plane/alembic.ini"
 DOLT_IMAGE = "dolthub/dolt-sql-server:2.8.4"
 DOLT_ROOT_PASSWORD = os.environ.get("DOLT_ROOT_PASSWORD", "test-password")
-BD_BIN = shutil.which("bd") or "bd"
+# CI puts the pinned bd on PATH; developers install it with brew.
+BD_BIN = os.environ.get("BD_BIN", "bd")
 
 
-class PortOpenWaitStrategy(WaitStrategy):
-    """Wait until a TCP port on the container accepts connections."""
-
-    def __init__(self, port: int) -> None:
-        super().__init__()
-        self._port = port
-
-    def wait_until_ready(self, container: WaitStrategyTarget) -> None:
-        def check() -> bool:
-            sock: socket.socket | None = None
-            try:
-                sock = socket.create_connection(
-                    (container.get_container_host_ip(), container.get_exposed_port(self._port)),
-                    timeout=1,
-                )
-            except OSError:
-                return False
-            finally:
-                if sock is not None:
-                    sock.close()
-            return True
-
-        if not self._poll(check):
-            msg = f"Port {self._port} did not open in time"
-            raise TimeoutError(msg)
+def bd_env(password: str) -> dict[str, str]:
+    # Only what bd itself needs: a developer's real work-graph variables are never inherited.
+    return {
+        "HOME": os.environ["HOME"],
+        "PATH": os.environ["PATH"],
+        "BEADS_DOLT_PASSWORD": password,
+    }
 
 
 @pytest.fixture(scope="session")
@@ -83,15 +64,17 @@ def client(engine: Engine) -> TestClient:
 
 @pytest.fixture(scope="session")
 def dolt_server() -> Iterator[tuple[str, int, str]]:
-    with DockerContainer(DOLT_IMAGE) as dolt:
-        dolt.with_exposed_ports(3306)
-        dolt.with_env("DOLT_ROOT_PASSWORD", DOLT_ROOT_PASSWORD)
-        dolt.with_env("DOLT_ROOT_HOST", "%")
-        dolt.waiting_for(PortOpenWaitStrategy(3306))
-        dolt.start()
+    with (
+        DockerContainer(DOLT_IMAGE)
+        .with_exposed_ports(3306)
+        .with_env("DOLT_ROOT_PASSWORD", DOLT_ROOT_PASSWORD)
+        .with_env("DOLT_ROOT_HOST", "%")
+        # An open port alone races the server's startup; a query proves it answers.
+        .waiting_for(ExecWaitStrategy(["dolt", "sql", "-q", "select 1"])) as dolt
+    ):
         yield (
             dolt.get_container_host_ip(),
-            dolt.get_exposed_port(3306),
+            int(dolt.get_exposed_port(3306)),
             DOLT_ROOT_PASSWORD,
         )
 
@@ -102,9 +85,8 @@ def beads_workspace(dolt_server: tuple[str, int, str], tmp_path: Path) -> Iterat
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     db_name = f"test_{time.monotonic_ns()}"
-
-    async def init() -> None:
-        proc = await asyncio.create_subprocess_exec(
+    result = subprocess.run(
+        [
             BD_BIN,
             "init",
             "--server",
@@ -120,15 +102,13 @@ def beads_workspace(dolt_server: tuple[str, int, str], tmp_path: Path) -> Iterat
             "--prefix",
             "t",
             "--non-interactive",
-            cwd=str(workspace),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env={**os.environ, "BEADS_DOLT_PASSWORD": password},
-        )
-        _, stderr = await proc.communicate()
-        if proc.returncode != 0:
-            msg = f"bd init failed: {stderr.decode()}"
-            raise RuntimeError(msg)
-
-    asyncio.run(init())
+        ],
+        cwd=workspace,
+        capture_output=True,
+        timeout=60,
+        env=bd_env(password),
+    )
+    if result.returncode != 0:
+        msg = f"bd init failed: {result.stderr.decode()}"
+        raise RuntimeError(msg)
     yield workspace

@@ -32,7 +32,6 @@ asf-model-client = { workspace = true }
 [tool.deptry.per_rule_ignores]
 DEP002 = [
     "uvicorn",  # used from the command line, not imported
-    # The runtime's next pieces import these; until then the test suite proves they import.
-    "pydantic-ai-harness",
-    "logfire",
+    "pydantic-ai-harness",  # TODO(ASF-38): remove once the runtime imports pydantic-ai-harness
+    "logfire",  # TODO(ASF-48): remove once the runtime imports logfire
 ]

@@ -14,10 +14,10 @@ One process, one event loop. Layers, highest first — a layer never imports one
 import-linter contract in the root pyproject.toml enforces it): api, then chats or loop, then
 agents, then tools, then workgraph or sandboxes.
 - `api/`: the thin HTTP edge — routes per resource, request and response models in `schemas.py`; no business logic.
-- `chats/`: user chats with the project's agents: starting background runs, streaming their events.
-- `loop/`: the work loop: picks, claims and applies work items; never runs git itself.
-- `agents/`: the agents and the definitions they are loaded from.
-- `tools/`: the tools agents can call.
-- `workgraph/`: the work graph the agents talk through; Beads today, in workgraph/beads.py (bd in server mode against the Dolt server beside the runtime).
-- `sandboxes/`: the Workspaces interface (base.py) and its OpenSandbox implementation (opensandbox.py).
+- `chats/` (planned): user chats with the project's agents: starting background runs, streaming their events.
+- `loop/` (planned): the work loop: picks, claims and applies work items; never runs git itself.
+- `agents/`: the agents and the definitions they are loaded from; its `base.py` (the Runner) comes with the run backbone, so `service.py` holds its errors for now.
+- `tools/` (planned): the tools agents can call.
+- `workgraph/` (planned): the work graph the agents talk through; Beads today, in workgraph/beads.py (bd in server mode against the Dolt server beside the runtime).
+- `sandboxes/`: the SandboxRunner interface (base.py) and its OpenSandbox implementation (opensandbox.py).
 - `settings.py`: the runtime's configuration.

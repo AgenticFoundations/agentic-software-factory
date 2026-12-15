@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 import yaml
 from asf_project_runtime.agents.service import get_model
+from asf_project_runtime.api.models import get_request_model
 from asf_project_runtime.main import create_app
 from fastapi.testclient import TestClient
 from pydantic_ai.exceptions import ModelHTTPError, ModelServerError
@@ -31,12 +32,6 @@ AGENT = {
 }
 
 
-def client_with_model(model: Model) -> TestClient:
-    app = create_app()
-    app.dependency_overrides[get_model] = lambda: model
-    return TestClient(app)
-
-
 def answering(response: ModelResponse) -> FunctionModel:
     return FunctionModel(lambda _messages, _info: response, model_name="local-coder")
 
@@ -52,11 +47,15 @@ def raising(status: int, *, temporary: bool) -> FunctionModel:
 
 
 @pytest.fixture
-def clean_model_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+def bare_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     monkeypatch.chdir(tmp_path)
-    get_model.cache_clear()
     yield tmp_path
-    get_model.cache_clear()
+
+
+def client_with_model(model: Model) -> TestClient:
+    app = create_app()
+    app.dependency_overrides[get_request_model] = lambda: model
+    return TestClient(app)
 
 
 def test_health_is_public() -> None:
@@ -72,7 +71,7 @@ def test_documents_its_own_api() -> None:
     assert spec["paths"][ASK]["post"]["operationId"] == "ask_model"
 
 
-def test_ask_returns_the_answer_and_passes_max_tokens() -> None:
+def test_ask_returns_the_answer_and_forwards_max_tokens() -> None:
     seen: dict[str, object] = {}
 
     def fn(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -86,25 +85,40 @@ def test_ask_returns_the_answer_and_passes_max_tokens() -> None:
 
 
 @pytest.mark.parametrize(
-    ("model", "expected"),
+    ("model", "expected", "detail"),
     [
-        pytest.param(raising(503, temporary=True), 503, id="temporary-is-503"),
-        pytest.param(raising(401, temporary=False), 502, id="refused-is-502"),
+        pytest.param(
+            raising(503, temporary=True),
+            503,
+            "Model unavailable. Try again later.",
+            id="temporary-is-503",
+        ),
+        pytest.param(
+            raising(401, temporary=False),
+            502,
+            "The gateway rejected the request.",
+            id="refused-is-502",
+        ),
         pytest.param(
             answering(ModelResponse(parts=[ThinkingPart("hmm")], finish_reason="length")),
             502,
+            "The model used all max_tokens before answering.",
             id="max-tokens-used-up",
         ),
         pytest.param(
             answering(ModelResponse(parts=[ThinkingPart("hmm")], finish_reason="stop")),
             502,
+            "The model returned no usable answer.",
             id="no-usable-answer",
         ),
     ],
 )
-def test_failures_are_problem_details_without_the_gateway_body(model: Model, expected: int) -> None:
+def test_failures_are_problem_details_without_the_gateway_body(
+    model: Model, expected: int, detail: str
+) -> None:
     response = client_with_model(model).post(ASK, json={"prompt": "ping"})
     assert response.status_code == expected
+    assert response.json()["detail"] == detail
     assert response.headers["content-type"] == "application/problem+json"
     assert UPSTREAM_BODY not in response.text
 
@@ -118,9 +132,9 @@ def test_invalid_input_is_a_problem() -> None:
 
 
 def test_the_model_comes_from_the_environment(
-    clean_model_cache: Path, monkeypatch: pytest.MonkeyPatch
+    bare_config: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = clean_model_cache / "asf.yaml"
+    config = bare_config / "asf.yaml"
     config.write_text("role_models: {default: model-a}\n")
     monkeypatch.setenv("ASF_CONFIG_PATH", str(config))
     monkeypatch.setenv("ASF_LLM_BASE_URL", "http://gateway.invalid/v1")
@@ -132,9 +146,9 @@ def test_the_model_comes_from_the_environment(
 
 
 def test_missing_gateway_settings_fail_startup_without_echoing_the_key(
-    clean_model_cache: Path, monkeypatch: pytest.MonkeyPatch
+    bare_config: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = clean_model_cache / "asf.yaml"
+    config = bare_config / "asf.yaml"
     config.write_text("role_models: {default: model-a}\n")
     monkeypatch.setenv("ASF_CONFIG_PATH", str(config))
     monkeypatch.delenv("ASF_LLM_BASE_URL", raising=False)
@@ -157,7 +171,9 @@ def test_agents_are_read_from_the_file_on_every_request(
     assert client.get("/public/agents").json() == {"items": [AGENT]}
 
 
-def test_without_an_agents_file_there_are_no_agents(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_without_an_agents_file_there_are_no_agents(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.delenv("ASF_AGENTS_PATH", raising=False)
     assert TestClient(create_app()).get("/public/agents").json() == {"items": []}
 
@@ -188,6 +204,7 @@ def test_ask_uses_the_agents_system_prompt(tmp_path: Path, monkeypatch: pytest.M
     assert seen == []
     unknown = client.post(ASK, json={"prompt": "hi", "agent_id": str(uuid4())})
     assert unknown.status_code == 404
+    assert unknown.json()["detail"] == "The project has no agent with this id."
     assert unknown.headers["content-type"] == "application/problem+json"
 
 

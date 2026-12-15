@@ -39,23 +39,26 @@ jobs:
       - name: Install Beads CLI (bd)
         run: |
           set -eu
-          # The check job runs on the cluster's architecture, so the CLI must match it.
-          arch=$(uname -m)
-          case "$arch" in
-              x86_64) arch=amd64 ;;
-              aarch64|arm64) arch=arm64 ;;
+          # The check job runs on the cluster's architecture, so the CLI must match it; its
+          # checksum lives here, not in the release, which ships with the binary.
+          case "$(uname -m)" in
+              x86_64)
+                  arch=amd64
+                  sha=aa15ed0645ad56ccccfb152d636c88877a3b8715c5c0c4a517da72dab0b81c5d
+                  ;;
+              aarch64|arm64)
+                  arch=arm64
+                  sha=aeeb3adf3bec5d6d85a682d6e45db42f674d0f874e4dd17b8cc75047dd233ad0
+                  ;;
               *) exit 1 ;;
           esac
           asset="beads_1.4.0_linux_${arch}.tar.gz"
           base="https://github.com/gastownhall/beads/releases/download/v1.4.0"
-          curl -fsSL -o "$asset" "$base/$asset"
-          curl -fsSL -o checksums.txt "$base/checksums.txt"
-          grep "  $asset$" checksums.txt | sha256sum -c -
+          curl -fsSL -o "$RUNNER_TEMP/$asset" "$base/$asset"
+          echo "$sha  $RUNNER_TEMP/$asset" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/bd-bin"
-          tar -xzf "$asset" -C "$RUNNER_TEMP/bd-bin"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/bd-bin"
           echo "$RUNNER_TEMP/bd-bin" >> "$GITHUB_PATH"
-      - name: Verify bd is on PATH
-        run: bd version
       - run: make check
       - run: make build
 

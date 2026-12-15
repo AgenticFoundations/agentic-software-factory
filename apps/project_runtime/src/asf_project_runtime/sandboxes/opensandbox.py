@@ -21,18 +21,19 @@ from opensandbox.models.sandboxes import SandboxFilter
 from opensandbox.sandbox import Sandbox
 
 from asf_project_runtime.sandboxes.base import (
-    NoSandboxesReadyError,
-    NoSandboxReadyError,
+    MAX_OUTPUT,
+    ProjectHasNoReadySandboxError,
     RunResult,
     SandboxCommandFailedError,
     SandboxesNotSetUpError,
+    SandboxNotReadyError,
+    SandboxRunner,
     SandboxServiceRejectedError,
     SandboxServiceUnreachableError,
     SandboxStoppedAnsweringError,
     UnknownSandboxError,
-    Workspaces,
 )
-from asf_project_runtime.settings import MAX_OUTPUT, SandboxServiceSettings
+from asf_project_runtime.settings import SandboxServiceSettings
 
 log = structlog.stdlib.get_logger(__name__)
 # The SDK logs upstream error bodies at warning level; failures are logged here by kind instead.
@@ -43,7 +44,7 @@ logging.getLogger("opensandbox").setLevel(logging.ERROR)
 GRACE_SECONDS = 10
 
 
-class OpenSandboxWorkspaces(Workspaces):
+class OpenSandboxRunner(SandboxRunner):
     def __init__(
         self,
         settings: SandboxServiceSettings,
@@ -69,8 +70,9 @@ class OpenSandboxWorkspaces(Workspaces):
                 finally:
                     await sandbox.close()
         except SandboxReadyTimeoutException as exc:
-            # The sandbox was listed but its execd never answered within the connect budget.
-            raise NoSandboxReadyError from exc
+            # The budget covers reaching the sandbox's endpoint as well as execd answering,
+            # so running out of it means the sandbox is still starting.
+            raise SandboxNotReadyError from exc
         except (TimeoutError, SandboxTimeoutException) as exc:
             raise SandboxStoppedAnsweringError from exc
         except SandboxConnectionException as exc:
@@ -81,7 +83,7 @@ class OpenSandboxWorkspaces(Workspaces):
         except SandboxApiException as exc:
             # The sandbox stopped between being listed and being reached.
             if exc.status_code == httpx.codes.NOT_FOUND:
-                raise NoSandboxReadyError from exc
+                raise SandboxNotReadyError from exc
             raise self._rejected(exc) from exc
         except SandboxException as exc:
             raise self._rejected(exc) from exc
@@ -120,12 +122,12 @@ class OpenSandboxWorkspaces(Workspaces):
         ready = [info.id for info in owned if info.status.state == SandboxState.RUNNING]
         if wanted is None:
             if not ready:
-                raise NoSandboxesReadyError
+                raise ProjectHasNoReadySandboxError
             return ready[0]
         if wanted not in {info.id for info in owned}:
             raise UnknownSandboxError
         if wanted not in ready:
-            raise NoSandboxReadyError
+            raise SandboxNotReadyError
         return wanted
 
     def _rejected(self, exc: SandboxException) -> SandboxServiceRejectedError:

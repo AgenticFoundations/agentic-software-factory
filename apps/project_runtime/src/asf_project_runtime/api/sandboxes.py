@@ -3,16 +3,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 
 from asf_project_runtime.api import schemas
-from asf_project_runtime.sandboxes.base import SandboxesNotSetUpError, Workspaces
+from asf_project_runtime.sandboxes.base import SandboxRunner
 
 router = APIRouter()
 
 
-def get_workspaces(request: Request) -> Workspaces | None:
-    # The composition root stores the implementation on the app. A runtime that never started one
-    # (no sandbox service configured) keeps starting bare; the route reports that once the request
-    # body is known to be valid, so a malformed body is still answered as such.
-    return getattr(request.app.state, "workspaces", None)
+def get_sandbox_runner(request: Request) -> SandboxRunner:
+    return request.app.state.sandbox_runner
 
 
 @router.post(
@@ -39,16 +36,9 @@ def get_workspaces(request: Request) -> Workspaces | None:
     },
 )
 async def run_command(
-    body: schemas.RunRequest,
-    workspaces: Annotated[Workspaces | None, Depends(get_workspaces)],
+    body: schemas.RunRequest, runner: Annotated[SandboxRunner, Depends(get_sandbox_runner)]
 ) -> schemas.RunResponse:
-    if workspaces is None:
-        raise SandboxesNotSetUpError
-    result = await workspaces.run(body.sandbox_id, body.command, body.timeout_seconds)
-    return schemas.RunResponse(
-        sandbox_id=result.sandbox_id,
-        timed_out=result.timed_out,
-        exit_code=result.exit_code,
-        stdout=result.stdout,
-        stderr=result.stderr,
+    result = await runner.run(
+        sandbox_id=body.sandbox_id, command=body.command, timeout_seconds=body.timeout_seconds
     )
+    return schemas.RunResponse.model_validate(result, from_attributes=True)

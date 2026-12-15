@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from asf_project_runtime.settings import MAX_OUTPUT
+from asf_project_runtime.sandboxes.base import MAX_OUTPUT
 
 EXAMPLE_AGENT = {
     "id": "5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f",

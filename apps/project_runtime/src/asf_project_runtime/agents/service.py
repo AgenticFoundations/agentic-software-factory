@@ -1,6 +1,7 @@
 from collections.abc import Sequence
-from functools import lru_cache
+from dataclasses import dataclass
 from pathlib import Path
+from uuid import UUID
 
 import structlog
 from asf_contracts.agents import PublishedAgent, load_agents
@@ -24,49 +25,49 @@ def read_agents() -> list[PublishedAgent]:
     return load_agents(Path(path).read_text())
 
 
-@lru_cache
 def get_model() -> Model:
     return build_model(load_config(Settings().config_path))
 
 
 class ModelError(Exception):
-    """Base for the ways a model request can fail."""
+    message = "The model request failed."
+
+    def __init__(self) -> None:
+        super().__init__(self.message)
 
 
 class ModelGatewayRejectedError(ModelError):
-    """The gateway rejected the request."""
-
-    def __init__(self) -> None:
-        super().__init__("The gateway rejected the request.")
+    message = "The gateway rejected the request."
 
 
 class ModelMaxTokensUsedUpError(ModelError):
-    """The model used all max_tokens before answering."""
-
-    def __init__(self) -> None:
-        super().__init__("The model used all max_tokens before answering.")
+    message = "The model used all max_tokens before answering."
 
 
 class ModelNoAnswerError(ModelError):
-    """The model returned no usable answer."""
-
-    def __init__(self) -> None:
-        super().__init__("The model returned no usable answer.")
+    message = "The model returned no usable answer."
 
 
 class ModelUnreachableError(ModelError):
-    """The model is unreachable, overloaded or rate-limited."""
+    message = "Model unavailable. Try again later."
 
-    def __init__(self) -> None:
-        super().__init__("Model unavailable. Try again later.")
+
+class AgentNotFoundError(ModelError):
+    message = "The project has no agent with this id."
+
+
+@dataclass(frozen=True)
+class AskResult:
+    output: str
+    model_alias: str
 
 
 async def run_prompt(
     model: Model,
     prompt: str,
     *,
-    system_prompt: Sequence[str] = (),
-    max_tokens: int | None = None,
+    system_prompt: Sequence[str],
+    max_tokens: int | None,
 ) -> str:
     model_settings: ModelSettings = {}
     if max_tokens is not None:
@@ -86,3 +87,16 @@ async def run_prompt(
             raise ModelUnreachableError from exc
         raise ModelGatewayRejectedError from exc
     return result.output
+
+
+async def ask(
+    model: Model, prompt: str, *, agent_id: UUID | None = None, max_tokens: int
+) -> AskResult:
+    system_prompt: Sequence[str] = []
+    if agent_id is not None:
+        agent = next((a for a in read_agents() if a.id == agent_id), None)
+        if agent is None:
+            raise AgentNotFoundError
+        system_prompt = [agent.system_prompt]
+    output = await run_prompt(model, prompt, system_prompt=system_prompt, max_tokens=max_tokens)
+    return AskResult(output=output, model_alias=model.model_name)

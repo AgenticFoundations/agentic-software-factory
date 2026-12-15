@@ -1,12 +1,16 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Request
 
 from asf_project_runtime.agents import service
-from asf_project_runtime.agents.service import Model, get_model
+from asf_project_runtime.agents.service import Model
 from asf_project_runtime.api import schemas
 
 router = APIRouter()
+
+
+def get_request_model(request: Request) -> Model:
+    return request.app.state.model
 
 
 @router.post(
@@ -25,25 +29,9 @@ router = APIRouter()
     },
 )
 async def ask_model(
-    body: schemas.AskRequest, model: Annotated[Model, Depends(get_model)]
+    body: schemas.AskRequest, model: Annotated[Model, Depends(get_request_model)]
 ) -> schemas.AskResponse:
-    system_prompt: list[str] = []
-    if body.agent_id is not None:
-        agent = next((a for a in service.read_agents() if a.id == body.agent_id), None)
-        if agent is None:
-            raise HTTPException(404, "The project has no agent with this id.")
-        system_prompt.append(agent.system_prompt)
-    try:
-        output = await service.run_prompt(
-            model,
-            body.prompt,
-            system_prompt=system_prompt,
-            max_tokens=body.max_tokens,
-        )
-    except (service.ModelMaxTokensUsedUpError, service.ModelNoAnswerError) as exc:
-        raise HTTPException(502, str(exc)) from exc
-    except service.ModelGatewayRejectedError as exc:
-        raise HTTPException(502, str(exc)) from exc
-    except service.ModelUnreachableError as exc:
-        raise HTTPException(503, str(exc)) from exc
-    return schemas.AskResponse(output=output, model_alias=model.model_name)
+    result = await service.ask(
+        model, body.prompt, agent_id=body.agent_id, max_tokens=body.max_tokens
+    )
+    return schemas.AskResponse(output=result.output, model_alias=result.model_alias)

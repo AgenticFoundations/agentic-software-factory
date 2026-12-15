@@ -99,7 +99,7 @@ ignore = [
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]  # pytest uses assert
+"tests/**" = ["S101", "S603", "S607"]  # pytest uses assert; tests run bd, the project's own prerequisite
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
@@ -249,20 +249,17 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Only the composition root picks an implementation; the edge and the layers above the adapters import no product"
+name = "Only the composition root imports an implementation"
 type = "forbidden"
-source_modules = [
-  "asf_project_runtime.api",
-  "asf_project_runtime.loop",
-  "asf_project_runtime.tools",
-]
-forbidden_modules = [
-  "asf_project_runtime.sandboxes.opensandbox",
-  "opensandbox",
-  "pydantic_ai",
-]
-# The layering contract already keeps the edge out of the adapters' internals; this forbids the
-# edge from naming a product or an implementation module directly.
+source_modules = ["asf_project_runtime.*"]
+forbidden_modules = ["asf_project_runtime.sandboxes.opensandbox"]
+ignore_imports = ["asf_project_runtime.main -> asf_project_runtime.sandboxes.opensandbox"]
+
+[[tool.importlinter.contracts]]
+name = "The HTTP edge imports no product"
+type = "forbidden"
+source_modules = ["asf_project_runtime.api"]
+forbidden_modules = ["opensandbox", "pydantic_ai"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
