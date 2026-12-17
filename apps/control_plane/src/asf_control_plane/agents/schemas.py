@@ -1,7 +1,8 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from asf_contracts.policies import POLICIES, PolicyName
+from pydantic import BaseModel, ConfigDict, Field
 
 from asf_control_plane.common import (
     EXAMPLE_AGENT_ID,
@@ -26,7 +27,8 @@ EXAMPLE_DEFINITION = {
     "name": "Coder",
     "description": "Writes and fixes code, and runs the tests.",
     "system_prompt": "You are a careful software engineer…",
-    "tools": ["run_command", "read_file", "write_file", "list_files"],
+    "permission_policy": POLICIES[0].name,
+    "tools": [],
     "capabilities": ["chat"],
 }
 
@@ -43,10 +45,19 @@ class AgentDefinition(BaseModel):
     name: str = Field(description="Human-readable name.")
     description: str = Field(description="What the agent is for.")
     system_prompt: str = Field(description="Instructions the agent starts every task with.")
+    permission_policy: PolicyName
     tools: list[str] = Field(description="Names of the tools the agent may call.")
     capabilities: list[str] = Field(
         description="How users interact with it. `chat`: direct messages."
     )
+
+
+class DefinitionFile(AgentDefinition):
+    # A typo in a file must fail at startup instead of silently dropping the field.
+    model_config = ConfigDict(extra="forbid")
+
+    # No tool exists yet; a definition that names one is refused at startup.
+    tools: list[str] = Field(max_length=0)
 
 
 class AgentDefinitionList(BaseModel):

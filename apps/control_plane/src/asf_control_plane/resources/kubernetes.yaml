@@ -105,8 +105,8 @@ metadata:
   name: sandbox-service
 type: Opaque
 ---
-# The project's agents, filled in when rendered. Mounted as a directory rather than a single file,
-# so changes reach the running runtime without a restart.
+# The project's agents and permission policies, filled in when rendered. Mounted as a directory
+# rather than a single file, so changes reach the running runtime without a restart.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -160,6 +160,8 @@ spec:
           env:
             - name: ASF_AGENTS_PATH
               value: /etc/asf/agents/agents.yaml
+            - name: ASF_POLICIES_PATH
+              value: /etc/asf/agents/policies.yaml
             # Filled in when rendered; the runtime's sandboxes are tagged with it.
             - name: ASF_PROJECT_ID
           volumeMounts:

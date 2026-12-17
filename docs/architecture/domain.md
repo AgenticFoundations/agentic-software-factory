@@ -24,6 +24,7 @@ classDiagram
         str name
         str description
         str system_prompt
+        str permission_policy
         list~str~ tools
         list~str~ capabilities
     }
@@ -56,7 +57,8 @@ classDiagram
 | Entity | Stored in | Description |
 |---|---|---|
 | **Project** | Control plane (Postgres) | A unit of work with its own namespace. `slug` names the namespace (`asf-<slug>`). |
-| **AgentDefinition** | YAML files (control plane) | A kind of agent: system prompt, tools and capabilities (such as `chat`). One file per definition; the file name is its key. Published to the runtime with each agent of that kind. |
+| **AgentDefinition** | YAML files (control plane) | A kind of agent: its system prompt, the permission policy it runs under, the tools it may call, and its capabilities (such as `chat`). One file per definition; the file name is its key. Published to the runtime with each agent of that kind. |
+| **PermissionPolicy** | YAML file (control plane) | What an agent may do in the repository. The file lists each policy by name with a one-line description; the rules each policy enforces come in a later ticket. Published alongside the agents, so a runtime learns them without the control plane's API. |
 | **ProjectAgent** | Control plane (Postgres) | An agent added to a project. Projects and agent definitions are many-to-many; each pairing is an instance with its own name, at most 20 per project. The control plane publishes a project's agents to its runtime. Deleted projects keep their agents, read-only. |
 | **Runtime** | Kubernetes | The project's runtime pod, running the project's pinned harness version. |
 | **Sandbox** | Sandbox service (OpenSandbox) | One of the project's sandboxes, tagged with its id. |

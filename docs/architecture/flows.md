@@ -19,7 +19,7 @@ sequenceDiagram
     R->>DB: read projects due for an attempt
     R->>K8s: apply namespace asf-<slug> (security labels, deny-all network)
     R->>K8s: apply llm-gateway and sandbox-service Secrets, network policies (control plane in; gateway and sandbox service out)
-    R->>K8s: apply ConfigMap agents (the project's agents)
+    R->>K8s: apply ConfigMap agents (the project's agents and permission policies)
     R->>K8s: apply runtime (Deployment + Service), image asf-runtime:<harness_version>
     R->>SBX: create max_sandboxes sandboxes, tagged with the project
     R->>DB: state = active, or a state_reason (retried later)

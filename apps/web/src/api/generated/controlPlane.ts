@@ -31,6 +31,22 @@ import type {
 import { request } from '../request';
 import type { ErrorType } from '../request';
 /**
+ * What the agent may do in the repository.
+ *
+ * - `read_only`: Reads files and fetches branches; edits nothing.
+ * - `docs_only`: Also edits docs (StrictDoc, markdown) and pushes its branch.
+ * - `code`: Also edits code, runs commands and pushes its branch.
+ */
+export type AgentDefinitionPermissionPolicy = typeof AgentDefinitionPermissionPolicy[keyof typeof AgentDefinitionPermissionPolicy];
+
+
+export const AgentDefinitionPermissionPolicy = {
+  read_only: 'read_only',
+  docs_only: 'docs_only',
+  code: 'code',
+} as const;
+
+/**
  * A kind of agent that projects can use.
  */
 export interface AgentDefinition {
@@ -45,6 +61,14 @@ export interface AgentDefinition {
   description: string;
   /** Instructions the agent starts every task with. */
   system_prompt: string;
+  /**
+     * What the agent may do in the repository.
+     *
+     * - `read_only`: Reads files and fetches branches; edits nothing.
+     * - `docs_only`: Also edits docs (StrictDoc, markdown) and pushes its branch.
+     * - `code`: Also edits code, runs commands and pushes its branch.
+     */
+  permission_policy: AgentDefinitionPermissionPolicy;
   /** Names of the tools the agent may call. */
   tools: string[];
   /** How users interact with it. `chat`: direct messages. */
@@ -4744,7 +4768,7 @@ export const getGetAgentDefinitionUrl = (agentKey: string,) => {
 }
 
 /**
- * One kind of agent: what it is for, its instructions, tools and capabilities.
+ * One kind of agent: what it is for, its instructions, its permission policy, tools and capabilities.
  * @summary Get an agent definition
  */
 export const getAgentDefinition = async (agentKey: string, options?: Parameters<typeof request>[1]): Promise<AgentDefinition> => {
@@ -4792,7 +4816,7 @@ export type GetAgentDefinitionQueryError = ErrorType<GetAgentDefinition404 | Get
 
 
 /**
- * One kind of agent: what it is for, its instructions, tools and capabilities.
+ * One kind of agent: what it is for, its instructions, its permission policy, tools and capabilities.
  * @summary Get an agent definition
  */
 export function useGetAgentDefinition<TData = Awaited<ReturnType<typeof getAgentDefinition>>, TError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinitionDefault>>(
@@ -4806,7 +4830,7 @@ export function useGetAgentDefinition<TData = Awaited<ReturnType<typeof getAgent
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One kind of agent: what it is for, its instructions, tools and capabilities.
+ * One kind of agent: what it is for, its instructions, its permission policy, tools and capabilities.
  * @summary Get an agent definition
  */
 export function useGetAgentDefinition<TData = Awaited<ReturnType<typeof getAgentDefinition>>, TError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinitionDefault>>(
@@ -4820,7 +4844,7 @@ export function useGetAgentDefinition<TData = Awaited<ReturnType<typeof getAgent
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One kind of agent: what it is for, its instructions, tools and capabilities.
+ * One kind of agent: what it is for, its instructions, its permission policy, tools and capabilities.
  * @summary Get an agent definition
  */
 export function useGetAgentDefinition<TData = Awaited<ReturnType<typeof getAgentDefinition>>, TError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinitionDefault>>(
@@ -4828,7 +4852,7 @@ export function useGetAgentDefinition<TData = Awaited<ReturnType<typeof getAgent
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One kind of agent: what it is for, its instructions, tools and capabilities.
+ * One kind of agent: what it is for, its instructions, its permission policy, tools and capabilities.
  * @summary Get an agent definition
  */
 export function useGetAgentDefinition<TData = Awaited<ReturnType<typeof getAgentDefinition>>, TError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinitionDefault>>(
@@ -4871,7 +4895,7 @@ export type GetAgentDefinitionSuspenseQueryError = ErrorType<GetAgentDefinition4
 
 
 /**
- * One kind of agent: what it is for, its instructions, tools and capabilities.
+ * One kind of agent: what it is for, its instructions, its permission policy, tools and capabilities.
  * @summary Get an agent definition
  */
 export function useGetAgentDefinitionSuspense<TData = Awaited<ReturnType<typeof getAgentDefinition>>, TError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinitionDefault>>(
@@ -4879,7 +4903,7 @@ export function useGetAgentDefinitionSuspense<TData = Awaited<ReturnType<typeof 
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One kind of agent: what it is for, its instructions, tools and capabilities.
+ * One kind of agent: what it is for, its instructions, its permission policy, tools and capabilities.
  * @summary Get an agent definition
  */
 export function useGetAgentDefinitionSuspense<TData = Awaited<ReturnType<typeof getAgentDefinition>>, TError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinitionDefault>>(
@@ -4887,7 +4911,7 @@ export function useGetAgentDefinitionSuspense<TData = Awaited<ReturnType<typeof 
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One kind of agent: what it is for, its instructions, tools and capabilities.
+ * One kind of agent: what it is for, its instructions, its permission policy, tools and capabilities.
  * @summary Get an agent definition
  */
 export function useGetAgentDefinitionSuspense<TData = Awaited<ReturnType<typeof getAgentDefinition>>, TError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinitionDefault>>(
@@ -4895,7 +4919,7 @@ export function useGetAgentDefinitionSuspense<TData = Awaited<ReturnType<typeof 
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * One kind of agent: what it is for, its instructions, tools and capabilities.
+ * One kind of agent: what it is for, its instructions, its permission policy, tools and capabilities.
  * @summary Get an agent definition
  */
 export function useGetAgentDefinitionSuspense<TData = Awaited<ReturnType<typeof getAgentDefinition>>, TError = ErrorType<GetAgentDefinition404 | GetAgentDefinition422 | GetAgentDefinitionDefault>>(

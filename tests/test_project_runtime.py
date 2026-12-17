@@ -167,7 +167,7 @@ def test_agents_are_read_from_the_file_on_every_request(
     client = TestClient(create_app())
     agents.write_text("[]")
     assert client.get("/public/agents").json() == {"items": []}
-    agents.write_text(yaml.safe_dump([AGENT]))
+    agents.write_text(yaml.safe_dump([AGENT | {"permission_policy": "read_only"}]))
     assert client.get("/public/agents").json() == {"items": [AGENT]}
 
 
@@ -193,7 +193,7 @@ def system_prompts_seen(seen: list[str]) -> FunctionModel:
 
 def test_ask_uses_the_agents_system_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     agents = tmp_path / "agents.yaml"
-    agents.write_text(yaml.safe_dump([AGENT]))
+    agents.write_text(yaml.safe_dump([AGENT | {"permission_policy": "read_only"}]))
     monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
     seen: list[str] = []
     client = client_with_model(system_prompts_seen(seen))

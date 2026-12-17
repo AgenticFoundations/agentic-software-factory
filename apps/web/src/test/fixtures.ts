@@ -16,6 +16,7 @@ export const agentDefinition: AgentDefinition = {
   name: "Greeting agent",
   description: "Greets you and answers briefly.",
   system_prompt: "You are the greeting agent of a software project.",
+  permission_policy: "read_only",
   tools: [],
   capabilities: ["chat"],
 };

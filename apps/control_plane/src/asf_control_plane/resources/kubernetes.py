@@ -10,6 +10,7 @@ from typing import Any, cast
 import structlog
 import yaml
 from asf_contracts.agents import dump_agents
+from asf_contracts.policies import dump_policies
 from kubernetes import client, utils
 from kubernetes import config as kube_config
 from kubernetes.client.exceptions import ApiException
@@ -39,8 +40,9 @@ APPLY_PATCH = "application/apply-patch+yaml"
 # Tagged with the project's harness version.
 RUNTIME_IMAGE = "ghcr.io/agenticfoundations/asf-runtime"
 RUNTIME_PORT = 8000
-# The runtime reads it at the path its Deployment sets.
+# The runtime reads each at the path its Deployment sets.
 AGENTS_FILE = "agents.yaml"
+POLICIES_FILE = "policies.yaml"
 
 MANIFEST_TEMPLATE = list(
     yaml.safe_load_all((Path(__file__).parent / "kubernetes.yaml").read_text())
@@ -120,7 +122,10 @@ def render_manifests(
             env = template["spec"]["containers"][0]["env"]
             next(e for e in env if e["name"] == "ASF_PROJECT_ID")["value"] = str(project.id)
         if manifest["kind"] == "ConfigMap":
-            manifest["data"] = {AGENTS_FILE: dump_agents(project.agents)}
+            manifest["data"] = {
+                AGENTS_FILE: dump_agents(project.agents),
+                POLICIES_FILE: dump_policies(project.policies),
+            }
         # `data`, not `stringData`: `stringData` is write-only, so server-side apply can't track
         # or restore the keys it sets.
         if manifest["metadata"].get("name") == "llm-gateway":

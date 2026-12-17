@@ -4,6 +4,8 @@ from uuid import UUID
 import yaml
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
+from asf_contracts.policies import PolicyName
+
 
 class PublishedAgent(BaseModel):
     """One of a project's agents, with the definition it was added from."""
@@ -16,6 +18,7 @@ class PublishedAgent(BaseModel):
     system_prompt: str
     tools: tuple[str, ...]
     capabilities: tuple[str, ...]
+    permission_policy: PolicyName
 
 
 PUBLISHED_AGENTS = TypeAdapter(list[PublishedAgent])
@@ -26,7 +29,8 @@ def dump_agents(agents: Sequence[PublishedAgent]) -> str:
     # Kubernetes client applies; a request body carrying non-ASCII characters would be
     # JSON-encoded (with surrogate escapes for astral code points) and the API server's
     # YAML parser rejects those. ASCII-only output round-trips through the same pipeline.
-    return yaml.safe_dump([agent.model_dump(mode="json") for agent in agents], sort_keys=False)
+    dumped = [agent.model_dump(mode="json") for agent in agents]
+    return yaml.safe_dump(dumped, sort_keys=False)
 
 
 def load_agents(text: str) -> list[PublishedAgent]:

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 import structlog
+from asf_contracts.policies import POLICIES
 from sqlalchemy import Connection, Engine, Row, select, text, update
 
 from asf_control_plane.agents.service import published_agents
@@ -166,6 +167,7 @@ class Reconciler:
                 slug=p.slug,
                 harness_version=p.harness_version,
                 agents=agents.get(p.id, ()),
+                policies=POLICIES,
                 sandbox_count=p.max_sandboxes if TARGET[p.state] == "active" else 0,
             )
             for p in projects
