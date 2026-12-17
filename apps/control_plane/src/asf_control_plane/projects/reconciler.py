@@ -167,7 +167,7 @@ class Reconciler:
                 slug=p.slug,
                 harness_version=p.harness_version,
                 agents=agents.get(p.id, ()),
-                policies=POLICIES,
+                permission_policies=POLICIES,
                 sandbox_count=p.max_sandboxes if TARGET[p.state] == "active" else 0,
             )
             for p in projects

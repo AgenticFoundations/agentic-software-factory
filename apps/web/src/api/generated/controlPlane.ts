@@ -34,8 +34,8 @@ import type { ErrorType } from '../request';
  * What the agent may do in the repository.
  *
  * - `read_only`: Reads files and fetches branches; edits nothing.
- * - `docs_only`: Also edits docs (StrictDoc, markdown) and pushes its branch.
- * - `code`: Also edits code, runs commands and pushes its branch.
+ * - `docs_only`: Reads files, edits docs (StrictDoc, markdown) and pushes its branch; edits no code.
+ * - `code`: Reads and edits docs and code, runs commands and pushes its branch.
  */
 export type AgentDefinitionPermissionPolicy = typeof AgentDefinitionPermissionPolicy[keyof typeof AgentDefinitionPermissionPolicy];
 
@@ -65,8 +65,8 @@ export interface AgentDefinition {
      * What the agent may do in the repository.
      *
      * - `read_only`: Reads files and fetches branches; edits nothing.
-     * - `docs_only`: Also edits docs (StrictDoc, markdown) and pushes its branch.
-     * - `code`: Also edits code, runs commands and pushes its branch.
+     * - `docs_only`: Reads files, edits docs (StrictDoc, markdown) and pushes its branch; edits no code.
+     * - `code`: Reads and edits docs and code, runs commands and pushes its branch.
      */
   permission_policy: AgentDefinitionPermissionPolicy;
   /** Names of the tools the agent may call. */

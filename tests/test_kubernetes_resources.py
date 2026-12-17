@@ -69,7 +69,7 @@ def new_project() -> ProjectRef:
         slug=f"p-{uuid4().hex[:8]}",
         harness_version="1.2.3",
         agents=(),
-        policies=POLICIES,
+        permission_policies=POLICIES,
         sandbox_count=0,
     )
 
@@ -80,7 +80,7 @@ def same_slug_other_project(project: ProjectRef) -> ProjectRef:
         slug=project.slug,
         harness_version=project.harness_version,
         agents=(),
-        policies=(),
+        permission_policies=(),
         sandbox_count=0,
     )
 
@@ -398,7 +398,7 @@ def test_ensure_publishes_the_projects_agents_to_its_runtime(
     container = pod_spec["containers"][0]
     assert {"name": "ASF_AGENTS_PATH", "value": "/etc/asf/agents/agents.yaml"} in container["env"]
     assert {
-        "name": "ASF_POLICIES_PATH",
+        "name": "ASF_PERMISSION_POLICIES_PATH",
         "value": "/etc/asf/agents/policies.yaml",
     } in container["env"]
     assert container["volumeMounts"] == [

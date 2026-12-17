@@ -35,7 +35,7 @@ def project(count: int) -> ProjectRef:
         slug="demo",
         harness_version="1.0.0",
         agents=(),
-        policies=(),
+        permission_policies=(),
         sandbox_count=count,
     )
 

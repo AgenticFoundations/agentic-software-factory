@@ -15,8 +15,8 @@ class ProjectRef:
     harness_version: str
     # The agents its runtime serves, ordered by name.
     agents: tuple[PublishedAgent, ...]
-    # The permission policies its runtime serves.
-    policies: tuple[PermissionPolicy, ...]
+    # Every permission policy; the same for every project.
+    permission_policies: tuple[PermissionPolicy, ...]
     # How many sandboxes it should have: its `max_sandboxes` while active, none otherwise.
     sandbox_count: int
 

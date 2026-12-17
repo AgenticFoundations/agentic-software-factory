@@ -1,6 +1,6 @@
 - name: read_only
   description: Reads files and fetches branches; edits nothing.
 - name: docs_only
-  description: Also edits docs (StrictDoc, markdown) and pushes its branch.
+  description: Reads files, edits docs (StrictDoc, markdown) and pushes its branch; edits no code.
 - name: code
-  description: Also edits code, runs commands and pushes its branch.
+  description: Reads and edits docs and code, runs commands and pushes its branch.

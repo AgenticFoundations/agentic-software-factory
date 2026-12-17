@@ -42,7 +42,7 @@ RUNTIME_IMAGE = "ghcr.io/agenticfoundations/asf-runtime"
 RUNTIME_PORT = 8000
 # The runtime reads each at the path its Deployment sets.
 AGENTS_FILE = "agents.yaml"
-POLICIES_FILE = "policies.yaml"
+PERMISSION_POLICIES_FILE = "policies.yaml"
 
 MANIFEST_TEMPLATE = list(
     yaml.safe_load_all((Path(__file__).parent / "kubernetes.yaml").read_text())
@@ -124,7 +124,7 @@ def render_manifests(
         if manifest["kind"] == "ConfigMap":
             manifest["data"] = {
                 AGENTS_FILE: dump_agents(project.agents),
-                POLICIES_FILE: dump_policies(project.policies),
+                PERMISSION_POLICIES_FILE: dump_policies(project.permission_policies),
             }
         # `data`, not `stringData`: `stringData` is write-only, so server-side apply can't track
         # or restore the keys it sets.

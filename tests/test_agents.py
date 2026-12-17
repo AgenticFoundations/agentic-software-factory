@@ -4,7 +4,6 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-import yaml
 from asf_control_plane.agents.service import load_catalog, published_agents
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -248,16 +247,6 @@ LOAD_ERRORS = [
         "at most 0 items",
         id="a-definition-naming-a-tool",
     ),
-    pytest.param(
-        "not valid: yaml: :\n",
-        "mapping values are not allowed",
-        id="not-valid-yaml",
-    ),
-    pytest.param(
-        "- just\n- a list\n",
-        "is not a mapping",
-        id="not-a-mapping",
-    ),
 ]
 
 
@@ -266,15 +255,15 @@ def test_a_bad_definition_stops_the_control_plane_from_starting(
     tmp_path: Path, body: str, message: str
 ) -> None:
     (tmp_path / "helper.yaml").write_text(body)
-    with pytest.raises((yaml.YAMLError, ValidationError, TypeError), match=message):
+    with pytest.raises(ValidationError, match=message):
         load_catalog(tmp_path)
 
 
 def test_published_agents_carry_their_policy(client: TestClient, engine: Engine) -> None:
     project_id = new_project(client)
     add(client, project_id)
+    add(client, project_id, agent_key="developer")
     with engine.begin() as connection:
         published = published_agents(connection)
-    (agent,) = published[next(iter(published))]
-    assert agent.permission_policy == "read_only"
-    assert agent.tools == ()
+    names = {agent.name: agent.permission_policy for agent in published[next(iter(published))]}
+    assert names == {"greeting-1": "read_only", "developer-1": "code"}

@@ -22,7 +22,15 @@ def read_agents() -> list[PublishedAgent]:
     path = Settings().agents_path
     if not path:
         return []
-    return load_agents(Path(path).read_text())
+    agents, refused = load_agents(Path(path).read_text())
+    for agent in refused:
+        log.warning(
+            "agent_refused",
+            log_id="d41f8a",
+            agent_id=agent.id,
+            permission_policy=agent.permission_policy,
+        )
+    return agents
 
 
 def get_model() -> Model:
