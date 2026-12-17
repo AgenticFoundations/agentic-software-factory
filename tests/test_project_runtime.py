@@ -167,8 +167,25 @@ def test_agents_are_read_from_the_file_on_every_request(
     client = TestClient(create_app())
     agents.write_text("[]")
     assert client.get("/public/agents").json() == {"items": []}
-    agents.write_text(yaml.safe_dump([AGENT]))
+    agents.write_text(yaml.safe_dump([AGENT | {"permission_policy": "read_only"}]))
     assert client.get("/public/agents").json() == {"items": [AGENT]}
+
+
+def test_an_agent_with_an_unknown_policy_is_not_served(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agents = tmp_path / "agents.yaml"
+    monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
+    client = client_with_model(raising(500, temporary=False))
+    refused = AGENT | {
+        "id": "6a2e9d4c-1b7f-4a3e-9c5d-8e0f2b6a4d1c",
+        "name": "reviewer-1",
+        "permission_policy": "reviewer",
+    }
+    agents.write_text(yaml.safe_dump([AGENT | {"permission_policy": "read_only"}, refused]))
+    assert client.get("/public/agents").json() == {"items": [AGENT]}
+    response = client.post(ASK, json={"prompt": "hi", "agent_id": refused["id"]})
+    assert response.status_code == 404
 
 
 def test_without_an_agents_file_there_are_no_agents(
@@ -193,7 +210,7 @@ def system_prompts_seen(seen: list[str]) -> FunctionModel:
 
 def test_ask_uses_the_agents_system_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     agents = tmp_path / "agents.yaml"
-    agents.write_text(yaml.safe_dump([AGENT]))
+    agents.write_text(yaml.safe_dump([AGENT | {"permission_policy": "read_only"}]))
     monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
     seen: list[str] = []
     client = client_with_model(system_prompts_seen(seen))

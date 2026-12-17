@@ -3,6 +3,7 @@ from typing import Protocol
 from uuid import UUID
 
 from asf_contracts.agents import PublishedAgent
+from asf_contracts.policies import PermissionPolicy
 
 from asf_control_plane.errors import ControlPlaneError
 
@@ -13,9 +14,11 @@ class ProjectRef:
     slug: str
     harness_version: str
     # The agents its runtime serves, ordered by name.
-    agents: tuple[PublishedAgent, ...] = ()
+    agents: tuple[PublishedAgent, ...]
+    # Every permission policy; the same for every project.
+    permission_policies: tuple[PermissionPolicy, ...]
     # How many sandboxes it should have: its `max_sandboxes` while active, none otherwise.
-    sandbox_count: int = 0
+    sandbox_count: int
 
 
 class Resources(Protocol):

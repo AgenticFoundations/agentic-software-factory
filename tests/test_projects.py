@@ -7,6 +7,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from asf_contracts.policies import POLICIES
 from asf_control_plane.dependencies import get_sandbox_status_reader
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.pagination import InvalidCursorError
@@ -49,6 +50,7 @@ class FakeResources:
         self.ensured: list[str] = []
         self.versions: dict[str, str] = {}
         self.agents: dict[str, list[str]] = {}
+        self.permission_policies: dict[str, list[str]] = {}
         self.sandbox_counts: dict[str, int] = {}
         self.sandbox_error: ControlPlaneError | None = None
         # Every call to either side, in order.
@@ -72,6 +74,7 @@ class FakeResources:
         self.slugs.add(project.slug)
         self.versions[project.slug] = project.harness_version
         self.agents[project.slug] = [a.name for a in project.agents]
+        self.permission_policies[project.slug] = [p.name for p in project.permission_policies]
         return self.running
 
     def remove(self, project: ProjectRef) -> bool:
@@ -624,6 +627,7 @@ def test_agent_changes_reach_the_runtime_on_the_next_pass_not_the_next_recheck(
 ) -> None:
     project = create(client)
     reconcile()
+    assert resources.permission_policies["demo"] == [policy.name for policy in POLICIES]
     agents = f"{PROJECTS}/{project['id']}/agents"
     added = client.post(agents, json={"agent_key": "greeting", "name": "b"}).json()
     client.post(agents, json={"agent_key": "greeting", "name": "a"})

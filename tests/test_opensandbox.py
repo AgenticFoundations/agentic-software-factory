@@ -30,7 +30,14 @@ def service(api: FakeOpenSandbox) -> OpenSandbox:
 
 
 def project(count: int) -> ProjectRef:
-    return ProjectRef(id=uuid4(), slug="demo", harness_version="1.0.0", sandbox_count=count)
+    return ProjectRef(
+        id=uuid4(),
+        slug="demo",
+        harness_version="1.0.0",
+        agents=(),
+        permission_policies=(),
+        sandbox_count=count,
+    )
 
 
 def test_ensure_creates_the_projects_sandboxes_tagged_and_never_expiring(

@@ -75,7 +75,8 @@ def list_agent_definitions() -> AgentDefinitionList:
 @router.get(
     "/agents/{agent_key}",
     summary="Get an agent definition",
-    description="One kind of agent: what it is for, its instructions, tools and capabilities.",
+    description="One kind of agent: what it is for, its instructions, its permission policy, "
+    "tools and capabilities.",
     responses={
         200: {"description": "The agent definition."},
         **error_responses(

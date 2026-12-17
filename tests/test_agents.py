@@ -4,7 +4,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from asf_control_plane.agents.service import load_catalog
+from asf_control_plane.agents.service import load_catalog, published_agents
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import Engine, text
@@ -27,8 +27,11 @@ def add(client: TestClient, project_id: str, **fields: object) -> dict[str, Any]
 
 def test_the_catalog_lists_and_gets_definitions(client: TestClient) -> None:
     items = client.get("/api/v1/agents").json()["items"]
-    assert [d["key"] for d in items] == ["greeting"]
-    assert client.get("/api/v1/agents/greeting").json() == items[0]
+    assert [d["key"] for d in items] == ["developer", "greeting"]
+    assert client.get("/api/v1/agents/greeting").json() == items[1]
+    greeting = client.get("/api/v1/agents/greeting").json()
+    assert greeting["permission_policy"] == "read_only"
+    assert greeting["tools"] == []
     missing = client.get("/api/v1/agents/nope")
     assert (missing.status_code, missing.json()["detail"]) == (
         404,
@@ -165,12 +168,13 @@ def test_a_deleted_projects_agents_can_be_read_but_not_changed(
 
 def test_catalog_files_are_keyed_by_name_and_reject_unknown_fields(tmp_path: Path) -> None:
     (tmp_path / "helper.yaml").write_text(
-        "name: Helper\ndescription: Helps.\nsystem_prompt: Be kind.\ntools: []\n"
-        "capabilities: [chat]\n"
+        "name: Helper\ndescription: Helps.\nsystem_prompt: Be kind.\n"
+        "permission_policy: read_only\ntools: []\ncapabilities: [chat]\n"
     )
     assert load_catalog(tmp_path)["helper"].key == "helper"
     (tmp_path / "typo.yaml").write_text(
-        "name: T\ndescription: T.\nsystem_promt: T\ntools: []\ncapabilities: []\n"
+        "name: T\ndescription: T.\nsystem_promt: T\n"
+        "permission_policy: read_only\ntools: []\ncapabilities: []\n"
     )
     with pytest.raises(ValidationError, match="system_promt"):
         load_catalog(tmp_path)
@@ -223,7 +227,43 @@ def test_removing_from_a_deleted_project_is_409_even_for_an_unknown_agent(
 
 def test_catalog_file_names_must_be_valid_keys(tmp_path: Path) -> None:
     (tmp_path / "Bad_Name.yaml").write_text(
-        "name: B\ndescription: B.\nsystem_prompt: B\ntools: []\ncapabilities: []\n"
+        "name: B\ndescription: B.\nsystem_prompt: B\n"
+        "permission_policy: read_only\ntools: []\ncapabilities: []\n"
     )
     with pytest.raises(ValidationError, match="key"):
         load_catalog(tmp_path)
+
+
+LOAD_ERRORS = [
+    pytest.param(
+        "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: sandbox\n"
+        "tools: []\ncapabilities: []\n",
+        "Input should be",
+        id="unknown-permission-policy",
+    ),
+    pytest.param(
+        "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: code\n"
+        "tools: [run_command]\ncapabilities: []\n",
+        "at most 0 items",
+        id="a-definition-naming-a-tool",
+    ),
+]
+
+
+@pytest.mark.parametrize(("body", "message"), LOAD_ERRORS)
+def test_a_bad_definition_stops_the_control_plane_from_starting(
+    tmp_path: Path, body: str, message: str
+) -> None:
+    (tmp_path / "helper.yaml").write_text(body)
+    with pytest.raises(ValidationError, match=message):
+        load_catalog(tmp_path)
+
+
+def test_published_agents_carry_their_policy(client: TestClient, engine: Engine) -> None:
+    project_id = new_project(client)
+    add(client, project_id)
+    add(client, project_id, agent_key="developer")
+    with engine.begin() as connection:
+        published = published_agents(connection)
+    names = {agent.name: agent.permission_policy for agent in published[next(iter(published))]}
+    assert names == {"greeting-1": "read_only", "developer-1": "code"}
