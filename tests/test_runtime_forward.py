@@ -1,22 +1,19 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from asf_control_plane.dependencies import (
-    RuntimeSettings,
-    get_engine,
-    get_runtime_access,
-    get_runtime_http,
-    runtime_access,
-)
-from asf_control_plane.main import create_app
+from asf_control_plane import dependencies
+from asf_control_plane.dependencies import runtime_access
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_control_plane.runtime_access import SharedRuntime
+from asf_control_plane.settings import ClusterSettings
 from asf_project_runtime.main import create_app as create_runtime_app
+from conftest import Start, control_plane_app
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -52,11 +49,19 @@ def add_project(engine: Engine, state: str = "active") -> UUID:
 
 
 def app_with_runtimes(engine: Engine, runtimes: FakeRuntimes) -> FastAPI:
-    app = create_app()
-    app.dependency_overrides[get_engine] = lambda: engine
-    app.dependency_overrides[get_runtime_access] = lambda: runtimes
-    app.dependency_overrides[get_runtime_http] = lambda: runtimes.http
-    return app
+    return control_plane_app(
+        {
+            dependencies.engine: lambda: engine,
+            dependencies.runtime_access: lambda: runtimes,
+            dependencies.runtime_http: lambda: runtimes.http,
+        }
+    )
+
+
+@asynccontextmanager
+async def started(app: FastAPI) -> AsyncIterator[dict[str, Any]]:
+    async with app.router.lifespan_context(app) as state:
+        yield dict(state or {})
 
 
 def streamed(
@@ -74,26 +79,22 @@ def mock_runtimes(handler: Handler) -> FakeRuntimes:
     return FakeRuntimes(httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
 
-def client_for(engine: Engine, runtimes: FakeRuntimes) -> TestClient:
-    return TestClient(app_with_runtimes(engine, runtimes), base_url="http://localhost")
-
-
 def runtime_url(project_id: UUID, path: str) -> str:
     return f"/api/v1/projects/{project_id}/runtime/{path}"
 
 
-def test_reaches_the_runtimes_public_routes(engine: Engine) -> None:
+def test_reaches_the_runtimes_public_routes(engine: Engine, start: Start) -> None:
     runtime = create_runtime_app()
     runtimes = FakeRuntimes(httpx.AsyncClient(transport=httpx.ASGITransport(runtime)))
     project_id = add_project(engine)
-    response = client_for(engine, runtimes).get(runtime_url(project_id, "healthz"))
+    response = start(app_with_runtimes(engine, runtimes)).get(runtime_url(project_id, "healthz"))
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
     assert response.headers["content-security-policy"] == "sandbox"
     assert response.headers["x-content-type-options"] == "nosniff"
 
 
-def test_forwards_to_the_projects_service_under_public(engine: Engine) -> None:
+def test_forwards_to_the_projects_service_under_public(engine: Engine, start: Start) -> None:
     seen: list[httpx.Request] = []
 
     def record(request: httpx.Request) -> httpx.Response:
@@ -101,7 +102,7 @@ def test_forwards_to_the_projects_service_under_public(engine: Engine) -> None:
         return streamed(201, b'{"ok":true}')
 
     project_id = add_project(engine)
-    response = client_for(engine, mock_runtimes(record)).post(
+    response = start(app_with_runtimes(engine, mock_runtimes(record))).post(
         runtime_url(project_id, "agents/a%20b/chat?x=1&y=2"), json={"message": "hi"}
     )
     assert response.status_code == 201
@@ -112,7 +113,9 @@ def test_forwards_to_the_projects_service_under_public(engine: Engine) -> None:
     assert request.content == b'{"message":"hi"}'
 
 
-def test_strips_control_plane_and_hop_by_hop_headers_both_ways(engine: Engine) -> None:
+def test_strips_control_plane_and_hop_by_hop_headers_both_ways(
+    engine: Engine, start: Start
+) -> None:
     seen: list[httpx.Request] = []
 
     def record(request: httpx.Request) -> httpx.Response:
@@ -129,7 +132,7 @@ def test_strips_control_plane_and_hop_by_hop_headers_both_ways(engine: Engine) -
             },
         )
 
-    response = client_for(engine, mock_runtimes(record)).get(
+    response = start(app_with_runtimes(engine, mock_runtimes(record))).get(
         runtime_url(add_project(engine), "events"),
         headers={
             "accept": "text/event-stream",
@@ -164,21 +167,26 @@ def test_strips_control_plane_and_hop_by_hop_headers_both_ways(engine: Engine) -
     assert response.headers["content-security-policy"] == "sandbox"
 
 
-def test_passes_runtime_errors_through(engine: Engine) -> None:
+def test_passes_runtime_errors_through(engine: Engine, start: Start) -> None:
     def fail(_request: httpx.Request) -> httpx.Response:
         return streamed(418, b"teapot", {"content-type": "text/plain"})
 
-    response = client_for(engine, mock_runtimes(fail)).get(runtime_url(add_project(engine), "x"))
+    response = start(app_with_runtimes(engine, mock_runtimes(fail))).get(
+        runtime_url(add_project(engine), "x")
+    )
     assert (response.status_code, response.text) == (418, "teapot")
 
 
-def test_a_stopped_projects_runtime_stays_reachable(engine: Engine) -> None:
+def test_a_stopped_projects_runtime_stays_reachable(engine: Engine, start: Start) -> None:
     def ok(_request: httpx.Request) -> httpx.Response:
         return streamed(200)
 
     project_id = add_project(engine, state="stopped")
     assert (
-        client_for(engine, mock_runtimes(ok)).get(runtime_url(project_id, "x")).status_code == 200
+        start(app_with_runtimes(engine, mock_runtimes(ok)))
+        .get(runtime_url(project_id, "x"))
+        .status_code
+        == 200
     )
 
 
@@ -197,19 +205,27 @@ def never_called(_request: httpx.Request) -> httpx.Response:
     ],
 )
 def test_refuses_before_reaching_a_runtime(
-    engine: Engine, state: str | None, path: str, expected: int
+    engine: Engine,
+    state: str | None,
+    path: str,
+    expected: int,
+    start: Start,
 ) -> None:
     project_id = add_project(engine, state) if state else uuid4()
-    response = client_for(engine, mock_runtimes(never_called)).get(runtime_url(project_id, path))
+    response = start(app_with_runtimes(engine, mock_runtimes(never_called))).get(
+        runtime_url(project_id, path)
+    )
     assert response.status_code == expected
     assert response.headers["content-type"] == "application/problem+json"
 
 
-def test_an_unreachable_runtime_is_503(engine: Engine) -> None:
+def test_an_unreachable_runtime_is_503(engine: Engine, start: Start) -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
 
-    response = client_for(engine, mock_runtimes(refuse)).get(runtime_url(add_project(engine), "x"))
+    response = start(app_with_runtimes(engine, mock_runtimes(refuse))).get(
+        runtime_url(add_project(engine), "x")
+    )
     assert response.status_code == 503
     assert response.json()["detail"] == "The project's runtime is unreachable. Try again later."
 
@@ -257,7 +273,8 @@ async def test_streams_each_chunk_as_it_arrives(engine: Engine) -> None:
         "client": ("127.0.0.1", 1),
         "server": ("localhost", 80),
     }
-    await app(scope, receive, send)
+    async with started(app) as state:
+        await app(scope | {"state": state}, receive, send)
     assert chunks == [b"data: one\n\n", b"data: two\n\n"]
 
 
@@ -266,7 +283,7 @@ def test_development_sends_every_project_to_the_one_local_runtime(
 ) -> None:
     monkeypatch.setenv("ASF_KUBE_CONTEXT", "k3d-asf-dev")
     monkeypatch.setenv("ASF_RUNTIME_URL", "http://127.0.0.1:8001/")
-    access = runtime_access(RuntimeSettings.model_validate({}), SharedRuntime("http://cluster"))
+    access = runtime_access(ClusterSettings.model_validate({}), SharedRuntime("http://cluster"))
     assert access == SharedRuntime("http://127.0.0.1:8001")
     assert access.url("demo") == access.url("other") == "http://127.0.0.1:8001"
 
@@ -274,24 +291,24 @@ def test_development_sends_every_project_to_the_one_local_runtime(
 def test_deployed_projects_are_reached_in_the_cluster(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ASF_RUNTIME_URL", raising=False)
     cluster = SharedRuntime("http://cluster")
-    assert runtime_access(RuntimeSettings.model_validate({}), cluster) is cluster
+    assert runtime_access(ClusterSettings.model_validate({}), cluster) is cluster
 
 
 def test_one_shared_runtime_is_refused_inside_the_cluster(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ASF_KUBE_CONTEXT", raising=False)
     monkeypatch.setenv("ASF_RUNTIME_URL", "http://127.0.0.1:8001")
     with pytest.raises(ValidationError, match="development"):
-        RuntimeSettings()
+        ClusterSettings.model_validate({})
 
 
-def test_a_header_sent_twice_keeps_both_values(engine: Engine) -> None:
+def test_a_header_sent_twice_keeps_both_values(engine: Engine, start: Start) -> None:
     seen: list[httpx.Request] = []
 
     def record(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         return streamed(200)
 
-    client_for(engine, mock_runtimes(record)).get(
+    start(app_with_runtimes(engine, mock_runtimes(record))).get(
         runtime_url(add_project(engine), "x"),
         headers=[("accept", "text/event-stream"), ("accept", "application/json")],
     )
@@ -341,5 +358,6 @@ async def test_a_caller_leaving_mid_stream_closes_the_runtime_stream(engine: Eng
         "client": ("127.0.0.1", 1),
         "server": ("localhost", 80),
     }
-    await asyncio.wait_for(app(scope, receive, send), timeout=5)
+    async with started(app) as state:
+        await asyncio.wait_for(app(scope | {"state": state}, receive, send), timeout=5)
     await asyncio.wait_for(upstream_closed.wait(), timeout=5)

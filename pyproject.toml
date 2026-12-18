@@ -97,12 +97,14 @@ ignore = [
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "kubernetes.stream".msg = "Exec into pods only from the project runtime's sandbox access; the control plane never execs into sandboxes."
+"os.environ".msg = "Read configuration through a pydantic-settings class in the app's settings.py, once at startup."
+"os.getenv".msg = "Read configuration through a pydantic-settings class in the app's settings.py, once at startup."
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S603", "S607"]  # pytest uses assert; tests run bd, the project's own prerequisite
+"tests/**" = ["S101", "S603", "S607", "TID251"]  # pytest uses assert; tests run bd, the project's own prerequisite, and set up the environment they run in
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
@@ -154,12 +156,12 @@ source_modules = [
   "asf_control_plane.db",
   "asf_control_plane.dependencies",
   "asf_control_plane.errors",
-  "asf_control_plane.logs",
   "asf_control_plane.pagination",
   "asf_control_plane.params",
   "asf_control_plane.resources",
   "asf_control_plane.runtime_access",
   "asf_control_plane.sandbox_status",
+  "asf_control_plane.settings",
   "asf_control_plane.web",
 ]
 forbidden_modules = [
@@ -232,6 +234,7 @@ source_modules = [
   "asf_sandbox_runtime",
   "asf_contracts",
   "asf_model_client",
+  "asf_http",
 ]
 forbidden_modules = ["opensandbox"]
 ignore_imports = [
@@ -256,13 +259,13 @@ name = "Only the composition root imports an implementation"
 type = "forbidden"
 source_modules = ["asf_project_runtime.*"]
 forbidden_modules = ["asf_project_runtime.sandboxes.opensandbox"]
-ignore_imports = ["asf_project_runtime.main -> asf_project_runtime.sandboxes.opensandbox"]
+ignore_imports = ["asf_project_runtime.api.dependencies -> asf_project_runtime.sandboxes.opensandbox"]
 
 [[tool.importlinter.contracts]]
 name = "The HTTP edge imports no product"
 type = "forbidden"
 source_modules = ["asf_project_runtime.api"]
-forbidden_modules = ["opensandbox", "pydantic_ai"]
+forbidden_modules = ["opensandbox"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

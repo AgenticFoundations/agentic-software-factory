@@ -1,12 +1,15 @@
-import os
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
-from asf_control_plane.dependencies import get_role_model_factory, load_asf_env, role_model_factory
+from asf_control_plane import dependencies
+from asf_control_plane.dependencies import role_model_factory
 from asf_control_plane.main import create_app
+from asf_model_client import load_config
+from conftest import LOCAL, Start, control_plane_app
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from kubernetes.config import kube_config
 from pydantic_ai.exceptions import ModelHTTPError, ModelRateLimitError, ModelServerError
@@ -21,17 +24,14 @@ from structlog.testing import capture_logs
 ModelFn = Callable[[list[ModelMessage], AgentInfo], ModelResponse]
 PING = "/api/v1/ping-model"
 UPSTREAM_BODY = "secret-upstream-body"
-LOCAL = "http://localhost"
 ERROR_CATEGORY = type[ModelRateLimitError | ModelServerError] | None
 
 
-def client_with_fake_model(fn: ModelFn) -> TestClient:
+def fake_model_app(fn: ModelFn) -> FastAPI:
     def fake_model_for(role: str) -> Model:
         return FunctionModel(fn, model_name=role)
 
-    app = create_app()
-    app.dependency_overrides[get_role_model_factory] = lambda: fake_model_for
-    return TestClient(app, base_url=LOCAL)
+    return control_plane_app({dependencies.role_models: lambda: fake_model_for})
 
 
 KUBECONFIG = """
@@ -44,18 +44,11 @@ contexts: [{name: test, context: {cluster: test, user: test}}]
 
 
 @pytest.fixture
-def empty_workdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """An empty working directory, so no developer `.env` is read."""
-    monkeypatch.chdir(tmp_path)
-    return tmp_path
-
-
-@pytest.fixture
-def config_env(empty_workdir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    config = empty_workdir / "asf.yaml"
+def config_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    config = tmp_path / "asf.yaml"
     config.write_text("role_models: {default: model-a, coder: model-b}\n")
     monkeypatch.setenv("ASF_CONFIG_PATH", str(config))
-    return empty_workdir
+    return tmp_path
 
 
 @pytest.fixture
@@ -89,18 +82,20 @@ def raising_http_error(category: ERROR_CATEGORY, status: int) -> ModelFn:
     return fn
 
 
-def test_healthz() -> None:
-    assert client_with_fake_model(pong).get("/healthz").json() == {"status": "ok"}
+def test_healthz(start: Start) -> None:
+    assert start(fake_model_app(pong)).get("/healthz").json() == {"status": "ok"}
 
 
-def test_unknown_host_is_rejected() -> None:
+def test_unknown_host_is_rejected(start: Start) -> None:
     assert (
-        client_with_fake_model(pong).get("/healthz", headers={"host": "evil.example"}).status_code
+        start(fake_model_app(pong)).get("/healthz", headers={"host": "evil.example"}).status_code
         == 400
     )
 
 
-def test_ping_forwards_role_max_tokens_and_usage() -> None:
+def test_ping_forwards_role_max_tokens_and_usage(
+    start: Start,
+) -> None:
     seen: dict[str, Any] = {}
 
     def fn(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -108,7 +103,7 @@ def test_ping_forwards_role_max_tokens_and_usage() -> None:
         usage = RequestUsage(input_tokens=11, output_tokens=7)
         return ModelResponse(parts=[TextPart("pong")], usage=usage, finish_reason="stop")
 
-    body = client_with_fake_model(fn).post(PING, json={"role": "coder", "max_tokens": 50}).json()
+    body = start(fake_model_app(fn)).post(PING, json={"role": "coder", "max_tokens": 50}).json()
     assert seen["max_tokens"] == 50
     assert body == {
         "output": "pong",
@@ -129,28 +124,35 @@ def test_ping_forwards_role_max_tokens_and_usage() -> None:
     ],
 )
 def test_gateway_errors_map_to_status_without_leaking_body(
-    category: ERROR_CATEGORY, status: int, expected: int
+    category: ERROR_CATEGORY,
+    status: int,
+    expected: int,
+    start: Start,
 ) -> None:
-    response = client_with_fake_model(raising_http_error(category, status)).post(PING, json={})
+    response = start(fake_model_app(raising_http_error(category, status))).post(PING, json={})
     assert response.status_code == expected
     assert UPSTREAM_BODY not in response.text
     assert isinstance(response.json()["detail"], str)
 
 
-def test_thinking_only_answer_is_502_not_500() -> None:
+def test_thinking_only_answer_is_502_not_500(
+    start: Start,
+) -> None:
     def fn(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
         return ModelResponse(parts=[ThinkingPart("hmm")], finish_reason="stop")
 
-    response = client_with_fake_model(fn).post(PING, json={})
+    response = start(fake_model_app(fn)).post(PING, json={})
     assert response.status_code == 502
     assert "no usable answer" in response.json()["detail"]
 
 
-def test_max_tokens_used_up_by_thinking_is_502_with_hint() -> None:
+def test_max_tokens_used_up_by_thinking_is_502_with_hint(
+    start: Start,
+) -> None:
     def fn(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
         return ModelResponse(parts=[ThinkingPart("long thought")], finish_reason="length")
 
-    response = client_with_fake_model(fn).post(PING, json={})
+    response = start(fake_model_app(fn)).post(PING, json={})
     assert response.status_code == 502
     assert "max_tokens" in response.json()["detail"]
 
@@ -159,40 +161,19 @@ def test_max_tokens_used_up_by_thinking_is_502_with_hint() -> None:
 def test_real_wiring_builds_model_from_config(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ASF_LLM_BASE_URL", "http://gateway.invalid/v1")
     monkeypatch.setenv("ASF_LLM_API_KEY", "test-key")
-    model_for = role_model_factory(os.environ["ASF_CONFIG_PATH"])
+    model_for = role_model_factory(load_config())
     assert isinstance(model_for("coder"), OpenAIChatModel)
     assert model_for("coder").model_name == "model-b"
     assert model_for("unknown").model_name == "model-a"
 
 
-def test_dotenv_supplies_only_asf_keys_and_the_shell_wins(
-    config_env: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # setenv first so monkeypatch restores these keys, whatever the .env loader sets.
-    for key in ("ASF_LLM_BASE_URL", "UNRELATED_SECRET"):
-        monkeypatch.setenv(key, "")
-        monkeypatch.delenv(key)
-    shell_value = "from-shell"
-    monkeypatch.setenv("ASF_LLM_API_KEY", shell_value)
-    (config_env / ".env").write_text(
-        "ASF_LLM_BASE_URL=http://from-dotenv.invalid/v1\n"
-        "ASF_LLM_API_KEY=from-dotenv\n"
-        "UNRELATED_SECRET=leak\n"
-    )
-    load_asf_env(".env")
-    assert os.environ["ASF_LLM_BASE_URL"] == "http://from-dotenv.invalid/v1"
-    assert os.environ["ASF_LLM_API_KEY"] == shell_value
-    assert "UNRELATED_SECRET" not in os.environ
-
-
-@pytest.mark.usefixtures("empty_workdir")
-def test_bad_config_fails_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ASF_CONFIG_PATH", "missing.yaml")
+@pytest.mark.usefixtures("engine", "startup_env")
+def test_bad_config_fails_at_startup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ASF_CONFIG_PATH", str(tmp_path / "missing.yaml"))
     with pytest.raises(FileNotFoundError), TestClient(create_app(), base_url=LOCAL):
         pass
 
 
-# The database is migrated before startup_env changes directory: migrations use a relative path.
 @pytest.mark.usefixtures("engine", "startup_env")
 def test_startup_runs_the_reconciler_and_shutdown_disposes_the_engine(
     monkeypatch: pytest.MonkeyPatch,
@@ -212,16 +193,15 @@ def test_startup_runs_the_reconciler_and_shutdown_disposes_the_engine(
             assert time.monotonic() < deadline, "the reconciler never ran"
             time.sleep(0.05)
         assert not disposed
-    assert disposed == [app.state.engine]
+    assert len(disposed) == 1
     assert not [log for log in logs if log["event"] == "reconciler_pass_failed"]
 
 
-@pytest.mark.usefixtures("config_env")
+@pytest.mark.usefixtures("engine", "startup_env")
 def test_missing_runtime_gateway_settings_fail_startup_without_echoing_the_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     key = "key-that-must-not-leak"
-    monkeypatch.setenv("ASF_LLM_BASE_URL", "http://gateway.invalid/v1")
     monkeypatch.setenv("ASF_LLM_API_KEY", key)
     for name in ("ASF_RUNTIME_LLM_BASE_URL", "ASF_RUNTIME_LLM_CIDR"):
         monkeypatch.delenv(name, raising=False)

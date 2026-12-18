@@ -2,7 +2,9 @@ MEMBERS = apps/control_plane apps/project_runtime apps/sandbox_runtime packages/
 SKYLOS_RULES = SKY-U001,SKY-U002,SKY-U003,SKY-U004,SKY-Q302,SKY-Q306
 # Approved vulnerabilities: add `--ignore-vuln <ID>` here, each with a TODO linking its ticket.
 AUDIT_IGNORE =
-ALEMBIC = uv run alembic -c apps/control_plane/alembic.ini
+# Exports only the ASF_* keys of .env, after sourcing it whole so ${...} references resolve.
+DEV_ENV = eval "$$(set -a; . ./.env; export -p | grep -E '^export ASF_')";
+ALEMBIC = $(DEV_ENV) uv run alembic -c apps/control_plane/alembic.ini
 WEB_DIR = apps/web
 COMPOSE = docker compose -f infrastructure/compose/compose.yaml --env-file .env
 DEV_CLUSTER = asf-dev
@@ -51,7 +53,7 @@ build: ## Build the artifacts without publishing them: Python packages (wheels),
 
 dev: dc-up ## Start dependencies, migrate, run the API, the project runtime and the web UI with hot reload (UI http://127.0.0.1:5173, API docs :8000/docs, runtime :8001)
 	$(ALEMBIC) upgrade head
-	set -a; . ./.env; set +a; \
+	$(DEV_ENV) \
 	ASF_LOG_FORMAT=console uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000 & \
 	uv run uvicorn asf_project_runtime.main:create_app --factory --reload --host 127.0.0.1 --port 8001 & \
 	pnpm --dir $(WEB_DIR) dev --host 127.0.0.1 --port 5173 --strictPort & \

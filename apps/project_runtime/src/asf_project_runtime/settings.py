@@ -1,14 +1,24 @@
+from pathlib import Path
 from uuid import UUID
 
+import asf_http.logs
 from pydantic import Field, HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(BaseSettings):
+class LogSettings(asf_http.logs.LogSettings):
+    # The sandbox SDK logs upstream error bodies at warning level; failures are logged by kind
+    # instead.
+    levels: dict[str, asf_http.logs.LogLevel] = Field(
+        default_factory=lambda: {"opensandbox": "ERROR"}
+    )
+
+
+class AgentSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ASF_")
 
-    config_path: str = "config/asf.yaml"
-    agents_path: str | None = None
+    # Unset when the runtime runs outside a project (locally), which then has no agents.
+    agents_path: Path | None = None
 
 
 class SandboxServiceSettings(BaseSettings):

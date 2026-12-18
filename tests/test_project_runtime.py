@@ -1,12 +1,12 @@
-from collections.abc import Iterator
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 import yaml
-from asf_project_runtime.agents.service import get_model
-from asf_project_runtime.api.dependencies import get_request_model
+from asf_project_runtime.api import dependencies
 from asf_project_runtime.main import create_app
+from conftest import Start, project_runtime_app
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic_ai.exceptions import ModelHTTPError, ModelServerError
 from pydantic_ai.messages import (
@@ -46,20 +46,12 @@ def raising(status: int, *, temporary: bool) -> FunctionModel:
     return FunctionModel(fn)
 
 
-@pytest.fixture
-def bare_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    monkeypatch.chdir(tmp_path)
-    yield tmp_path
+def app_with_model(model: Model) -> FastAPI:
+    return project_runtime_app({dependencies.model: lambda: model})
 
 
-def client_with_model(model: Model) -> TestClient:
-    app = create_app()
-    app.dependency_overrides[get_request_model] = lambda: model
-    return TestClient(app)
-
-
-def test_health_is_public() -> None:
-    response = TestClient(create_app()).get("/public/healthz")
+def test_health_is_public(start: Start) -> None:
+    response = start(project_runtime_app()).get("/public/healthz")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 
@@ -71,7 +63,7 @@ def test_documents_its_own_api() -> None:
     assert spec["paths"][ASK]["post"]["operationId"] == "ask_model"
 
 
-def test_ask_returns_the_answer_and_forwards_max_tokens() -> None:
+def test_ask_returns_the_answer_and_forwards_max_tokens(start: Start) -> None:
     seen: dict[str, object] = {}
 
     def fn(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -79,7 +71,7 @@ def test_ask_returns_the_answer_and_forwards_max_tokens() -> None:
         return ModelResponse(parts=[TextPart("pong")])
 
     model = FunctionModel(fn, model_name="local-coder")
-    response = client_with_model(model).post(ASK, json={"prompt": "ping", "max_tokens": 50})
+    response = start(app_with_model(model)).post(ASK, json={"prompt": "ping", "max_tokens": 50})
     assert response.json() == {"output": "pong", "model_alias": "local-coder"}
     assert seen["max_tokens"] == 50
 
@@ -102,7 +94,7 @@ def test_ask_returns_the_answer_and_forwards_max_tokens() -> None:
         pytest.param(
             answering(ModelResponse(parts=[ThinkingPart("hmm")], finish_reason="length")),
             502,
-            "The model used all max_tokens before answering.",
+            "The model used all max_tokens before answering. Raise max_tokens.",
             id="max-tokens-used-up",
         ),
         pytest.param(
@@ -114,17 +106,17 @@ def test_ask_returns_the_answer_and_forwards_max_tokens() -> None:
     ],
 )
 def test_failures_are_problem_details_without_the_gateway_body(
-    model: Model, expected: int, detail: str
+    model: Model, expected: int, detail: str, start: Start
 ) -> None:
-    response = client_with_model(model).post(ASK, json={"prompt": "ping"})
+    response = start(app_with_model(model)).post(ASK, json={"prompt": "ping"})
     assert response.status_code == expected
     assert response.json()["detail"] == detail
     assert response.headers["content-type"] == "application/problem+json"
     assert UPSTREAM_BODY not in response.text
 
 
-def test_invalid_input_is_a_problem() -> None:
-    response = client_with_model(answering(ModelResponse(parts=[]))).post(
+def test_invalid_input_is_a_problem(start: Start) -> None:
+    response = start(app_with_model(answering(ModelResponse(parts=[])))).post(
         ASK, json={"prompt": "ping", "max_tokens": 0}
     )
     assert response.status_code == 422
@@ -132,23 +124,22 @@ def test_invalid_input_is_a_problem() -> None:
 
 
 def test_the_model_comes_from_the_environment(
-    bare_config: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = bare_config / "asf.yaml"
+    config = tmp_path / "asf.yaml"
     config.write_text("role_models: {default: model-a}\n")
     monkeypatch.setenv("ASF_CONFIG_PATH", str(config))
     monkeypatch.setenv("ASF_LLM_BASE_URL", "http://gateway.invalid/v1")
     monkeypatch.setenv("ASF_LLM_API_KEY", "test-key")
-    with TestClient(create_app()):
-        model = get_model()
+    model = dependencies.model()
     assert isinstance(model, OpenAIChatModel)
     assert model.model_name == "model-a"
 
 
 def test_missing_gateway_settings_fail_startup_without_echoing_the_key(
-    bare_config: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = bare_config / "asf.yaml"
+    config = tmp_path / "asf.yaml"
     config.write_text("role_models: {default: model-a}\n")
     monkeypatch.setenv("ASF_CONFIG_PATH", str(config))
     monkeypatch.delenv("ASF_LLM_BASE_URL", raising=False)
@@ -160,11 +151,11 @@ def test_missing_gateway_settings_fail_startup_without_echoing_the_key(
 
 
 def test_agents_are_read_from_the_file_on_every_request(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: Start
 ) -> None:
     agents = tmp_path / "agents.yaml"
     monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
-    client = TestClient(create_app())
+    client = start(project_runtime_app())
     agents.write_text("[]")
     assert client.get("/public/agents").json() == {"items": []}
     agents.write_text(yaml.safe_dump([AGENT | {"permission_policy": "read_only"}]))
@@ -172,11 +163,11 @@ def test_agents_are_read_from_the_file_on_every_request(
 
 
 def test_an_agent_with_an_unknown_policy_is_not_served(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: Start
 ) -> None:
     agents = tmp_path / "agents.yaml"
     monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
-    client = client_with_model(raising(500, temporary=False))
+    client = start(app_with_model(raising(500, temporary=False)))
     refused = AGENT | {
         "id": "6a2e9d4c-1b7f-4a3e-9c5d-8e0f2b6a4d1c",
         "name": "reviewer-1",
@@ -189,10 +180,10 @@ def test_an_agent_with_an_unknown_policy_is_not_served(
 
 
 def test_without_an_agents_file_there_are_no_agents(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, start: Start
 ) -> None:
     monkeypatch.delenv("ASF_AGENTS_PATH", raising=False)
-    assert TestClient(create_app()).get("/public/agents").json() == {"items": []}
+    assert start(project_runtime_app()).get("/public/agents").json() == {"items": []}
 
 
 def system_prompts_seen(seen: list[str]) -> FunctionModel:
@@ -208,12 +199,14 @@ def system_prompts_seen(seen: list[str]) -> FunctionModel:
     return FunctionModel(fn, model_name="local-coder")
 
 
-def test_ask_uses_the_agents_system_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ask_uses_the_agents_system_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: Start
+) -> None:
     agents = tmp_path / "agents.yaml"
     agents.write_text(yaml.safe_dump([AGENT | {"permission_policy": "read_only"}]))
     monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
     seen: list[str] = []
-    client = client_with_model(system_prompts_seen(seen))
+    client = start(app_with_model(system_prompts_seen(seen)))
     assert client.post(ASK, json={"prompt": "hi", "agent_id": AGENT["id"]}).status_code == 200
     assert seen == ["Answer like a pirate."]
     seen.clear()
@@ -231,7 +224,9 @@ def test_an_unreadable_agents_file_is_an_internal_error_without_details(
     agents = tmp_path / "agents.yaml"
     agents.write_text("- not: an agent\n")
     monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
-    response = TestClient(create_app(), raise_server_exceptions=False).get("/public/agents")
+    app = project_runtime_app()
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get("/public/agents")
     assert response.status_code == 500
     assert response.json()["detail"] == "Internal error."
     assert str(agents) not in response.text

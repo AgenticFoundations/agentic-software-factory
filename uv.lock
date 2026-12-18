@@ -348,7 +348,6 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-ai-slim" },
     { name = "pydantic-settings" },
-    { name = "python-dotenv" },
     { name = "pyyaml" },
     { name = "sqlakeyset" },
     { name = "sqlalchemy" },
@@ -366,7 +365,7 @@ requires-dist = [
     { name = "asf-http", editable = "packages/http" },
     { name = "asf-model-client", editable = "packages/model_client" },
     { name = "asgi-correlation-id" },
-    { name = "fastapi" },
+    { name = "fastapi", specifier = ">=0.166" },
     { name = "fastapi-problem-details" },
     { name = "httpx" },
     { name = "kubernetes" },
@@ -375,7 +374,6 @@ requires-dist = [
     { name = "pydantic" },
     { name = "pydantic-ai-slim" },
     { name = "pydantic-settings" },
-    { name = "python-dotenv" },
     { name = "pyyaml" },
     { name = "sqlakeyset" },
     { name = "sqlalchemy" },
@@ -393,14 +391,20 @@ dependencies = [
     { name = "asgi-correlation-id" },
     { name = "fastapi" },
     { name = "fastapi-problem-details" },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "starlette" },
     { name = "structlog" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "asgi-correlation-id" },
-    { name = "fastapi" },
+    { name = "fastapi", specifier = ">=0.166" },
     { name = "fastapi-problem-details" },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "starlette" },
     { name = "structlog" },
 ]
 
@@ -409,18 +413,22 @@ name = "asf-model-client"
 version = "0.0.0"
 source = { editable = "packages/model_client" }
 dependencies = [
+    { name = "asf-http" },
     { name = "pydantic" },
     { name = "pydantic-ai-slim", extra = ["openai"] },
     { name = "pydantic-settings" },
     { name = "pyyaml" },
+    { name = "structlog" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "asf-http", editable = "packages/http" },
     { name = "pydantic" },
     { name = "pydantic-ai-slim", extras = ["openai"] },
     { name = "pydantic-settings" },
     { name = "pyyaml" },
+    { name = "structlog" },
 ]
 
 [[package]]
@@ -448,7 +456,7 @@ requires-dist = [
     { name = "asf-contracts", editable = "packages/contracts" },
     { name = "asf-http", editable = "packages/http" },
     { name = "asf-model-client", editable = "packages/model_client" },
-    { name = "fastapi" },
+    { name = "fastapi", specifier = ">=0.166" },
     { name = "httpx" },
     { name = "logfire", specifier = "==6.2.0" },
     { name = "opensandbox" },

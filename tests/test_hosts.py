@@ -1,5 +1,5 @@
 import pytest
-from asf_control_plane.main import create_app
+from conftest import control_plane_app
 from fastapi.testclient import TestClient
 
 
@@ -19,5 +19,5 @@ def test_the_host_check_depends_on_who_validates_hosts(
         monkeypatch.delenv("ASF_GATEWAY_VALIDATES_HOST", raising=False)
     else:
         monkeypatch.setenv("ASF_GATEWAY_VALIDATES_HOST", gateway_validates_host)
-    client = TestClient(create_app(), base_url=f"http://{host}")
-    assert client.get("/healthz").status_code == status
+    with TestClient(control_plane_app(), base_url=f"http://{host}") as client:
+        assert client.get("/healthz").status_code == status

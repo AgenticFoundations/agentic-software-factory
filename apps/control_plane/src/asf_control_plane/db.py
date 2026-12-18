@@ -1,13 +1,5 @@
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import Engine, MetaData, create_engine
 from sqlalchemy.orm import DeclarativeBase
-
-
-class DatabaseSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="ASF_DATABASE_")
-
-    url: SecretStr
 
 
 class Base(DeclarativeBase):
