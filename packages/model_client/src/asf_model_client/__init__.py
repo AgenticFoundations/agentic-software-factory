@@ -1,4 +1,4 @@
-from asf_model_client.config import AppConfig, CallLimits, LLMGatewaySettings, load_config
+from asf_model_client.config import AppConfig, load_config
 from asf_model_client.errors import (
     GatewayRejectedError,
     MaxTokensReachedError,
@@ -10,9 +10,7 @@ from asf_model_client.model import build_model
 
 __all__ = [
     "AppConfig",
-    "CallLimits",
     "GatewayRejectedError",
-    "LLMGatewaySettings",
     "MaxTokensReachedError",
     "ModelAnswerUnusableError",
     "ModelTemporarilyUnavailableError",

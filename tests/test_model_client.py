@@ -3,8 +3,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from asf_model_client import AppConfig, LLMGatewaySettings, build_model, load_config
-from asf_model_client.config import UnknownConfigKeysError
+from asf_model_client import build_model, load_config
+from asf_model_client.config import AppConfig, LLMGatewaySettings
 from pydantic import SecretStr, ValidationError
 
 GATEWAY_URL = "http://gateway.invalid/v1"
@@ -54,12 +54,6 @@ def test_load_config_reads_env_and_defaults(config_file: Callable[[str], None]) 
         pytest.param("role_models: {coder: m}\n", ValidationError, "default", id="no-default-role"),
         pytest.param("", ValidationError, "role_models", id="empty-file"),
         pytest.param(
-            "llm: {api_key: committed}\nrole_models: {default: m}\n",
-            UnknownConfigKeysError,
-            "llm",
-            id="secrets-in-yaml",
-        ),
-        pytest.param(
             "limits: {timeout: 5}\nrole_models: {default: m}\n",
             ValidationError,
             "timeout",
@@ -73,6 +67,16 @@ def test_load_config_rejects_bad_yaml(
     with pytest.raises(error, match=match):
         config_file(text)
         load_config()
+
+
+@pytest.mark.usefixtures("gateway_env")
+def test_a_gateway_key_in_the_file_is_refused_without_echoing_it(
+    config_file: Callable[[str], None],
+) -> None:
+    config_file("llm: {api_key: committed}\nrole_models: {default: m}\n")
+    with pytest.raises(ValidationError, match="llm") as caught:
+        load_config()
+    assert "committed" not in str(caught.value)
 
 
 def test_build_model_uses_role_alias() -> None:

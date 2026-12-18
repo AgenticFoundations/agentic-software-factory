@@ -1,14 +1,14 @@
-import asf_http.logs
+import asf_logging.config
 from pydantic import Field, HttpUrl, IPvAnyNetwork, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEVELOPMENT_ONLY = "ASF_RUNTIME_URL is for development, outside the cluster, only."
 
 
-class LogSettings(asf_http.logs.LogSettings):
+class LogSettings(asf_logging.config.LogSettings):
     # The sandbox SDK logs upstream error bodies at warning level; failures are logged by kind
     # instead.
-    levels: dict[str, asf_http.logs.LogLevel] = Field(
+    levels: dict[str, asf_logging.config.LogLevel] = Field(
         default_factory=lambda: {"opensandbox": "ERROR"}
     )
 

@@ -15,6 +15,7 @@ members = [
     "asf-contracts",
     "asf-control-plane",
     "asf-http",
+    "asf-logging",
     "asf-model-client",
     "asf-project-runtime",
     "asf-sandbox-runtime",
@@ -258,6 +259,7 @@ dependencies = [
     { name = "asf-contracts" },
     { name = "asf-control-plane" },
     { name = "asf-http" },
+    { name = "asf-logging" },
     { name = "asf-model-client" },
     { name = "asf-project-runtime" },
     { name = "asf-sandbox-runtime" },
@@ -269,6 +271,7 @@ dev = [
     { name = "detect-secrets" },
     { name = "httpx" },
     { name = "import-linter" },
+    { name = "jsonschema" },
     { name = "pip-audit" },
     { name = "pre-commit" },
     { name = "pydantic-evals" },
@@ -288,6 +291,7 @@ requires-dist = [
     { name = "asf-contracts", editable = "packages/contracts" },
     { name = "asf-control-plane", editable = "apps/control_plane" },
     { name = "asf-http", editable = "packages/http" },
+    { name = "asf-logging", editable = "packages/logging" },
     { name = "asf-model-client", editable = "packages/model_client" },
     { name = "asf-project-runtime", editable = "apps/project_runtime" },
     { name = "asf-sandbox-runtime", editable = "apps/sandbox_runtime" },
@@ -299,6 +303,7 @@ dev = [
     { name = "detect-secrets" },
     { name = "httpx" },
     { name = "import-linter" },
+    { name = "jsonschema" },
     { name = "pip-audit" },
     { name = "pre-commit" },
     { name = "pydantic-evals", specifier = "==2.81.0" },
@@ -337,6 +342,7 @@ dependencies = [
     { name = "anyio" },
     { name = "asf-contracts" },
     { name = "asf-http" },
+    { name = "asf-logging" },
     { name = "asf-model-client" },
     { name = "asgi-correlation-id" },
     { name = "fastapi" },
@@ -363,6 +369,7 @@ requires-dist = [
     { name = "anyio" },
     { name = "asf-contracts", editable = "packages/contracts" },
     { name = "asf-http", editable = "packages/http" },
+    { name = "asf-logging", editable = "packages/logging" },
     { name = "asf-model-client", editable = "packages/model_client" },
     { name = "asgi-correlation-id" },
     { name = "fastapi", specifier = ">=0.166" },
@@ -392,7 +399,6 @@ dependencies = [
     { name = "fastapi" },
     { name = "fastapi-problem-details" },
     { name = "pydantic" },
-    { name = "pydantic-settings" },
     { name = "starlette" },
     { name = "structlog" },
 ]
@@ -403,8 +409,24 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.166" },
     { name = "fastapi-problem-details" },
     { name = "pydantic" },
-    { name = "pydantic-settings" },
     { name = "starlette" },
+    { name = "structlog" },
+]
+
+[[package]]
+name = "asf-logging"
+version = "0.0.0"
+source = { editable = "packages/logging" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "structlog" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
     { name = "structlog" },
 ]
 
@@ -438,6 +460,7 @@ source = { editable = "apps/project_runtime" }
 dependencies = [
     { name = "asf-contracts" },
     { name = "asf-http" },
+    { name = "asf-logging" },
     { name = "asf-model-client" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -455,6 +478,7 @@ dependencies = [
 requires-dist = [
     { name = "asf-contracts", editable = "packages/contracts" },
     { name = "asf-http", editable = "packages/http" },
+    { name = "asf-logging", editable = "packages/logging" },
     { name = "asf-model-client", editable = "packages/model_client" },
     { name = "fastapi", specifier = ">=0.166" },
     { name = "httpx" },

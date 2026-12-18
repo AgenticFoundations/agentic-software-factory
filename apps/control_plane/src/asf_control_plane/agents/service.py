@@ -4,10 +4,9 @@ from uuid import UUID
 import structlog
 import yaml
 from asf_contracts.agents import PublishedAgent
-from psycopg.errors import UniqueViolation
-from pydantic import ConfigDict, Field
+from asf_contracts.policies import PolicyName
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from asf_control_plane.agents.entities import NAME_CONSTRAINT, ProjectAgentRecord
@@ -19,10 +18,9 @@ from asf_control_plane.agents.errors import (
     AgentsReadOnlyError,
     ProjectAgentNotFoundError,
 )
-from asf_control_plane.agents.schemas import (
-    AgentDefinition,
-    ProjectAgentCreate,
-)
+from asf_control_plane.agents.schemas import ProjectAgentCreate
+from asf_control_plane.common import SLUG_PATTERN
+from asf_control_plane.db import commit_unique
 from asf_control_plane.pagination import paginate
 from asf_control_plane.projects.service import GONE, get_project, get_project_for_update
 
@@ -33,12 +31,18 @@ log = structlog.stdlib.get_logger(__name__)
 DEFINITIONS_DIR = Path(__file__).parent / "definitions"
 
 
-class AgentDefinitionFile(AgentDefinition):
+class AgentDefinitionFile(BaseModel):
     # A typo in a file must fail at startup instead of silently dropping the field.
     model_config = ConfigDict(extra="forbid")
 
+    key: str = Field(pattern=SLUG_PATTERN)
+    name: str
+    description: str
+    system_prompt: str
+    permission_policy: PolicyName
     # No tool exists yet; a definition that names one is refused at startup.
     tools: list[str] = Field(max_length=0)
+    capabilities: list[str]
 
 
 def load_catalog(directory: Path) -> dict[str, AgentDefinitionFile]:
@@ -53,11 +57,11 @@ def load_catalog(directory: Path) -> dict[str, AgentDefinitionFile]:
 CATALOG = load_catalog(DEFINITIONS_DIR)
 
 
-def list_definitions() -> list[AgentDefinition]:
+def list_definitions() -> list[AgentDefinitionFile]:
     return sorted(CATALOG.values(), key=lambda d: d.key)
 
 
-def get_definition(key: str) -> AgentDefinition:
+def get_definition(key: str) -> AgentDefinitionFile:
     definition = CATALOG.get(key)
     if definition is None:
         raise AgentDefinitionNotFoundError
@@ -84,8 +88,10 @@ def add_agent(
     if project.state in GONE:
         raise AgentsReadOnlyError
     definition = get_definition(new_agent.agent_key)
-    count = session.scalar(select(func.count()).where(ProjectAgentRecord.project_id == project.id))
-    if count is not None and count >= MAX_AGENTS_PER_PROJECT:
+    count = session.scalars(
+        select(func.count()).where(ProjectAgentRecord.project_id == project.id)
+    ).one()
+    if count >= MAX_AGENTS_PER_PROJECT:
         raise AgentLimitReachedError
     agent = ProjectAgentRecord(
         project_id=project.id,
@@ -93,14 +99,7 @@ def add_agent(
         name=new_agent.name or default_name(session, project.id, definition.key),
     )
     session.add(agent)
-    try:
-        session.commit()
-    except IntegrityError as exc:
-        session.rollback()
-        orig = exc.orig
-        if isinstance(orig, UniqueViolation) and orig.diag.constraint_name == NAME_CONSTRAINT:
-            raise AgentNameTakenError from exc
-        raise
+    commit_unique(session, NAME_CONSTRAINT, AgentNameTakenError)
     session.refresh(agent)
     log.info("agent_added", log_id="3f8a1c", agent_id=str(agent.id), agent_key=agent.agent_key)
     return agent

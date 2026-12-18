@@ -1,7 +1,9 @@
 from collections.abc import Iterator
 
-from asf_http.logs import add_request_logging, bind_path_params, configure_logging
+from asf_http.api import CONTACT, SERVERS
 from asf_http.problems import add_problem_handlers
+from asf_http.request_logging import add_request_logging, bind_path_params
+from asf_logging.config import configure_logging
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
@@ -53,11 +55,8 @@ def create_app() -> FastAPI:
             "(runtime and sandbox pool) and forwards users to them. Enum values may gain new "
             "members; clients should handle values they don't know."
         ),
-        contact={
-            "name": "Agentic Software Factory",
-            "url": "https://github.com/AgenticFoundations/agentic-software-factory",
-        },
-        servers=[{"url": "/", "description": "The host serving this document."}],
+        contact=CONTACT,
+        servers=SERVERS,
         openapi_tags=TAGS,
         dependencies=[Depends(bind_path_params), Depends(run_reconciler, scope="lifespan")],
     )

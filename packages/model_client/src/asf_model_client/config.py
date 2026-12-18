@@ -4,16 +4,6 @@ import yaml
 from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-YAML_KEYS = {"limits", "role_models"}
-
-
-class UnknownConfigKeysError(ValueError):
-    def __init__(self, path: Path, keys: set[str]) -> None:
-        super().__init__(
-            f"Unknown keys in {path}: {sorted(keys)}. "
-            "Gateway URL and key belong in the environment (ASF_LLM_*), not YAML."
-        )
-
 
 class MissingDefaultRoleError(ValueError):
     def __init__(self) -> None:
@@ -43,8 +33,11 @@ class CallLimits(BaseModel):
     max_retries: int = 1  # local models: each retry re-runs the whole generation
 
 
-class AppConfig(BaseModel):
-    llm: LLMGatewaySettings
+class ConfigFile(BaseModel):
+    # A gateway URL or key put in the file is refused, without echoing it: they belong in the
+    # environment only.
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
     limits: CallLimits = CallLimits()
     role_models: dict[str, str]
 
@@ -59,17 +52,12 @@ class AppConfig(BaseModel):
         return self.role_models.get(role) or self.role_models["default"]
 
 
+class AppConfig(ConfigFile):
+    llm: LLMGatewaySettings
+
+
 def load_config() -> AppConfig:
     config_path = ConfigFileSettings.model_validate({}).config_path
-    raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-    unknown = set(raw) - YAML_KEYS
-    if unknown:
-        raise UnknownConfigKeysError(config_path, unknown)
-    return AppConfig.model_validate(
-        {
-            # model_validate, not the constructor: type checkers accept env-supplied fields.
-            "llm": LLMGatewaySettings.model_validate({}),
-            "limits": raw.get("limits") or {},
-            "role_models": raw.get("role_models") or {},
-        }
-    )
+    file = ConfigFile.model_validate(yaml.safe_load(config_path.read_text(encoding="utf-8")) or {})
+    # model_validate, not the constructor: type checkers accept env-supplied fields.
+    return AppConfig.model_validate({**dict(file), "llm": LLMGatewaySettings.model_validate({})})

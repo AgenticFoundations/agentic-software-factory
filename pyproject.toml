@@ -10,6 +10,7 @@ dependencies = [
   "asf-sandbox-runtime",
   "asf-project-runtime",
   "asf-http",
+  "asf-logging",
 ]
 
 [dependency-groups]
@@ -25,6 +26,7 @@ dev = [
     "pytest-cov",
     "pylint",
     "import-linter",
+    "jsonschema",
     "pre-commit",
     "pip-audit",
     "detect-secrets",
@@ -43,6 +45,7 @@ members = [
   "apps/sandbox_runtime",
   "apps/project_runtime",
   "packages/http",
+  "packages/logging",
 ]
 
 [tool.uv.sources]
@@ -52,6 +55,7 @@ asf-model-client = { workspace = true }
 asf-sandbox-runtime = { workspace = true }
 asf-project-runtime = { workspace = true }
 asf-http = { workspace = true }
+asf-logging = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -139,13 +143,14 @@ root_packages = [
   "asf_sandbox_runtime",
   "asf_project_runtime",
   "asf_http",
+  "asf_logging",
 ]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Shared packages never import apps"
 type = "forbidden"
-source_modules = ["asf_contracts", "asf_model_client", "asf_http"]
+source_modules = ["asf_contracts", "asf_model_client", "asf_http", "asf_logging"]
 forbidden_modules = ["asf_control_plane", "asf_sandbox_runtime", "asf_project_runtime"]
 
 [[tool.importlinter.contracts]]
@@ -235,6 +240,7 @@ source_modules = [
   "asf_contracts",
   "asf_model_client",
   "asf_http",
+  "asf_logging",
 ]
 forbidden_modules = ["opensandbox"]
 ignore_imports = [

@@ -1,5 +1,7 @@
+from psycopg.errors import UniqueViolation
 from sqlalchemy import Engine, MetaData, create_engine
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import DeclarativeBase, Session
 
 
 class Base(DeclarativeBase):
@@ -20,3 +22,14 @@ def create_db_engine(url: str) -> Engine:
     return create_engine(
         url, pool_pre_ping=True, connect_args={"connect_timeout": 5}, hide_parameters=True
     )
+
+
+def commit_unique(session: Session, constraint: str, taken: type[Exception]) -> None:
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        orig = exc.orig
+        if isinstance(orig, UniqueViolation) and orig.diag.constraint_name == constraint:
+            raise taken from exc
+        raise

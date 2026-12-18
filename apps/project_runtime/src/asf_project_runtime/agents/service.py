@@ -1,5 +1,4 @@
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
@@ -30,29 +29,6 @@ def read_agents(path: Path | None) -> list[PublishedAgent]:
     return agents
 
 
-@dataclass(frozen=True)
-class AskResult:
-    output: str
-    model_alias: str
-
-
-async def run_prompt(
-    model: Model,
-    prompt: str,
-    *,
-    system_prompt: Sequence[str],
-    max_tokens: int | None,
-) -> str:
-    model_settings: ModelSettings = {}
-    if max_tokens is not None:
-        model_settings["max_tokens"] = max_tokens
-    with translate_model_errors():
-        result = await Agent(model, system_prompt=system_prompt).run(
-            prompt, model_settings=model_settings
-        )
-    return result.output
-
-
 async def ask(
     model: Model,
     prompt: str,
@@ -60,12 +36,15 @@ async def ask(
     agents_path: Path | None,
     agent_id: UUID | None = None,
     max_tokens: int,
-) -> AskResult:
+) -> str:
     system_prompt: Sequence[str] = []
     if agent_id is not None:
         agent = next((a for a in read_agents(agents_path) if a.id == agent_id), None)
         if agent is None:
             raise AgentNotFoundError
         system_prompt = [agent.system_prompt]
-    output = await run_prompt(model, prompt, system_prompt=system_prompt, max_tokens=max_tokens)
-    return AskResult(output=output, model_alias=model.model_name)
+    with translate_model_errors():
+        result = await Agent(model, system_prompt=system_prompt).run(
+            prompt, model_settings=ModelSettings(max_tokens=max_tokens)
+        )
+    return result.output

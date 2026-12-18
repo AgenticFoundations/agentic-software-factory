@@ -2,12 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from asf_control_plane.common import example
-
 
 class HealthResponse(BaseModel):
     """A passing health or readiness check."""
 
-    model_config = example({"status": "ok"})
-
-    status: Literal["ok"] = Field(description="Always `ok`.")
+    status: Literal["ok"] = Field(description="Always `ok`.", examples=["ok"])

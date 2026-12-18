@@ -1,11 +1,11 @@
 from uuid import UUID
 
 import structlog
-from psycopg.errors import UniqueViolation
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from asf_control_plane.common import ProjectState
+from asf_control_plane.db import commit_unique
 from asf_control_plane.pagination import paginate
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_control_plane.projects.errors import (
@@ -15,7 +15,7 @@ from asf_control_plane.projects.errors import (
     ProjectNotStoppedError,
     SlugTakenError,
 )
-from asf_control_plane.projects.schemas import ProjectCreate, ProjectState, ProjectUpdate
+from asf_control_plane.projects.schemas import ProjectCreate, ProjectUpdate
 
 log = structlog.stdlib.get_logger(__name__)
 
@@ -28,14 +28,7 @@ def create_project(
 ) -> ProjectRecord:
     project = ProjectRecord(**new_project.model_dump(), harness_version=harness_version)
     session.add(project)
-    try:
-        session.commit()
-    except IntegrityError as exc:
-        session.rollback()
-        orig = exc.orig
-        if isinstance(orig, UniqueViolation) and orig.diag.constraint_name == SLUG_CONSTRAINT:
-            raise SlugTakenError from exc
-        raise
+    commit_unique(session, SLUG_CONSTRAINT, SlugTakenError)
     session.refresh(project)
     log.info("project_created", log_id="6da25f", project_id=str(project.id), slug=project.slug)
     return project
