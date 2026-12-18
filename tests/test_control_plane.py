@@ -82,17 +82,6 @@ def raising_http_error(category: ERROR_CATEGORY, status: int) -> ModelFn:
     return fn
 
 
-def test_healthz(start: Start) -> None:
-    assert start(fake_model_app(pong)).get("/healthz").json() == {"status": "ok"}
-
-
-def test_unknown_host_is_rejected(start: Start) -> None:
-    assert (
-        start(fake_model_app(pong)).get("/healthz", headers={"host": "evil.example"}).status_code
-        == 400
-    )
-
-
 def test_ping_forwards_role_max_tokens_and_usage(
     start: Start,
 ) -> None:

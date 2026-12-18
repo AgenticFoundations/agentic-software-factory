@@ -33,13 +33,10 @@ from asf_control_plane.resources.errors import (
 )
 from asf_control_plane.resources.interface import ProjectRef, Resources, SandboxProvider
 from asf_control_plane.sandbox_status import SandboxStatus
-from conftest import Overrides, Start, control_plane_app
+from conftest import DEMO, PROJECTS, Overrides, Start, control_plane_app, create_project, set_state
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from structlog.testing import capture_logs
-
-PROJECTS = "/api/v1/projects"
-DEMO = {"slug": "demo", "name": "Demo"}
 
 
 class FakeResources:
@@ -128,17 +125,6 @@ def reconcile(engine: Engine, resources: FakeResources, clock: Clock) -> Callabl
     return reconciler_pass(engine, resources, clock, resources)
 
 
-def run_sql(engine: Engine, sql: str) -> None:
-    with engine.begin() as connection:
-        connection.execute(text(sql))
-
-
-def create(client: TestClient, **fields: object) -> dict[str, Any]:
-    response = client.post(PROJECTS, json={**DEMO, **fields})
-    assert response.status_code == 201
-    return response.json()
-
-
 def project_of(client: TestClient, project: dict[str, Any]) -> dict[str, Any]:
     return client.get(f"{PROJECTS}/{project['id']}").json()
 
@@ -181,7 +167,7 @@ def test_create_returns_the_project_and_its_location(
 def test_a_new_project_becomes_active_in_the_background(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     assert resources.slugs == set()
     reconcile()
     assert resources.slugs == {"demo"}
@@ -196,7 +182,7 @@ def test_resources_are_set_up_at_the_projects_harness_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("ASF_HARNESS_VERSION", "1.2.3")
-    create(start(control_plane_app({dependencies.engine: lambda: engine})))
+    create_project(start(control_plane_app({dependencies.engine: lambda: engine})))
     reconcile()
     assert resources.versions == {"demo": "1.2.3"}
 
@@ -204,7 +190,7 @@ def test_resources_are_set_up_at_the_projects_harness_version(
 def test_a_project_waits_for_its_runtime_and_is_checked_again_next_pass(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     resources.running = False
     reconcile()
     assert (project_of(client, project)["state"], project_of(client, project)["state_reason"]) == (
@@ -232,7 +218,7 @@ def test_a_failed_attempt_keeps_the_state_says_why_and_is_retried_later(
     clock: Clock,
     error: ControlPlaneError,
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     resources.error = error
     reconcile()
     failed = project_of(client, project)
@@ -249,7 +235,7 @@ def test_a_failed_attempt_keeps_the_state_says_why_and_is_retried_later(
 def test_a_settled_project_that_cant_be_repaired_stays_settled_with_a_reason(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None], clock: Clock
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     reconcile()
     resources.error = ResourcesUnavailableError()
     clock.now += RECHECK_SECONDS
@@ -279,7 +265,7 @@ def test_retries_back_off_exponentially(failures: int, seconds: int) -> None:
 def test_a_repeated_failure_is_logged_once(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None], clock: Clock
 ) -> None:
-    create(client)
+    create_project(client)
     resources.error = ResourcesUnavailableError()
     with capture_logs() as logs:
         for _ in range(3):
@@ -291,19 +277,19 @@ def test_a_repeated_failure_is_logged_once(
 def test_an_unexpected_error_does_not_stop_the_reconciler(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    create(client, slug="broken")
-    create(client, slug="fine")
+    broken = create_project(client, slug="broken")
+    create_project(client, slug="fine")
     resources.crash_on = "broken"
     reconcile()
     assert resources.slugs == {"fine"}
-    broken = client.get(PROJECTS).json()["items"][1]
+    broken = project_of(client, broken)
     assert (broken["state"], broken["state_reason"]) == ("creating", UNEXPECTED_ERROR)
 
 
 def test_the_reconciler_never_changes_when_a_project_was_last_updated(
     client: TestClient, reconcile: Callable[[], None], clock: Clock
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     reconcile()
     clock.now += RECHECK_SECONDS
     reconcile()
@@ -313,7 +299,7 @@ def test_the_reconciler_never_changes_when_a_project_was_last_updated(
 def test_requests_dont_wait_while_a_project_is_being_synced(
     client: TestClient, engine: Engine, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    project = create(client)
+    project = create_project(client)
 
     def lock_without_waiting() -> None:
         with engine.begin() as connection:
@@ -327,7 +313,7 @@ def test_requests_dont_wait_while_a_project_is_being_synced(
 def test_a_result_for_a_state_changed_meanwhile_is_discarded(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     resources.during_ensure = lambda: run_action(client, project, "delete")
     reconcile()
     assert project_of(client, project)["state"] == "deleting"
@@ -341,10 +327,10 @@ def test_new_work_goes_first_and_rechecks_per_pass_are_bounded(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None], clock: Clock
 ) -> None:
     for i in range(MAX_RECHECKS_PER_PASS + 2):
-        create(client, slug=f"p{i}")
+        create_project(client, slug=f"p{i}")
     reconcile()
     clock.now += RECHECK_SECONDS
-    create(client, slug="new")
+    create_project(client, slug="new")
     resources.ensured.clear()
     reconcile()
     assert resources.ensured[0] == "new"
@@ -362,11 +348,10 @@ def test_never_checked_projects_are_rechecked_before_checked_ones(
     clock: Clock,
 ) -> None:
     for i in range(MAX_RECHECKS_PER_PASS):
-        create(client, slug=f"old{i}")
+        create_project(client, slug=f"old{i}")
     reconcile()
     # A project that is already active, as after a restart or an upgrade, has never been checked.
-    create(client, slug="unchecked")
-    run_sql(engine, "UPDATE projects SET state = 'active' WHERE slug = 'unchecked'")
+    set_state(engine, create_project(client, slug="unchecked")["id"], "active")
     clock.now += RECHECK_SECONDS
     resources.ensured.clear()
     reconcile()
@@ -384,7 +369,7 @@ def test_only_one_reconciler_runs_at_a_time(engine: Engine) -> None:
 def test_the_reconciler_thread_syncs_and_stops(
     client: TestClient, engine: Engine, resources: FakeResources
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     reconciler = Reconciler(engine, resources, resources)
     reconciler.start()
     deadline = time.monotonic() + 5
@@ -396,7 +381,7 @@ def test_the_reconciler_thread_syncs_and_stops(
 
 
 def test_create_rejects_a_taken_slug(client: TestClient) -> None:
-    create(client)
+    create_project(client)
     response = client.post(PROJECTS, json=DEMO)
     assert response.status_code == 409
     assert response.json()["detail"] == "The slug is already taken."
@@ -417,14 +402,14 @@ def test_create_rejects_a_taken_slug(client: TestClient) -> None:
 def test_invalid_input_is_422(
     client: TestClient, method: str, path: str, body: dict[str, Any] | None, field: str
 ) -> None:
-    project = create(client, slug="existing")
+    project = create_project(client, slug="existing")
     response = client.request(method, PROJECTS + path.format(id=project["id"]), json=body)
     assert response.status_code == 422
     assert [error["loc"][-1] for error in response.json()["errors"]] == [field]
 
 
 def test_list_pages_newest_first(client: TestClient) -> None:
-    slugs = [create(client, slug=f"p{i}")["slug"] for i in range(3)]
+    slugs = [create_project(client, slug=f"p{i}")["slug"] for i in range(3)]
     first = client.get(PROJECTS, params={"limit": 2}).json()
     second = client.get(PROJECTS, params={"limit": 2, "cursor": first["next_cursor"]}).json()
     assert [p["slug"] for p in first["items"] + second["items"]] == slugs[::-1]
@@ -432,16 +417,16 @@ def test_list_pages_newest_first(client: TestClient) -> None:
 
 
 def test_list_omits_projects_being_deleted_or_deleted(client: TestClient, engine: Engine) -> None:
-    create(client, slug="deleting")
-    create(client, slug="deleted")
-    create(client, slug="kept")
-    run_sql(engine, "UPDATE projects SET state = slug WHERE slug IN ('deleting', 'deleted')")
+    set_state(engine, create_project(client, slug="deleting")["id"], "deleting")
+    set_state(engine, create_project(client, slug="deleted")["id"], "deleted")
+    create_project(client, slug="kept")
     assert [p["slug"] for p in client.get(PROJECTS).json()["items"]] == ["kept"]
 
 
 def test_list_breaks_creation_time_ties_by_id(client: TestClient, engine: Engine) -> None:
-    ids = [create(client, slug=f"p{i}")["id"] for i in range(3)]
-    run_sql(engine, "UPDATE projects SET created_at = now()")
+    ids = [create_project(client, slug=f"p{i}")["id"] for i in range(3)]
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE projects SET created_at = now()"))
     first = client.get(PROJECTS, params={"limit": 2}).json()
     second = client.get(PROJECTS, params={"limit": 2, "cursor": first["next_cursor"]}).json()
     assert [p["id"] for p in first["items"] + second["items"]] == sorted(ids, reverse=True)
@@ -464,14 +449,14 @@ def encode_bookmark(bookmark: str) -> str:
     ],
 )
 def test_list_rejects_an_invalid_cursor(client: TestClient, cursor: str) -> None:
-    create(client)
+    create_project(client)
     response = client.get(PROJECTS, params={"cursor": cursor})
     assert response.status_code == 400
     assert response.json()["detail"] == "The cursor is invalid."
 
 
 def test_update_changes_only_the_fields_sent(client: TestClient) -> None:
-    project = create(client, description="Before")
+    project = create_project(client, description="Before")
     response = client.patch(
         f"{PROJECTS}/{project['id']}", json={"name": "After", "description": None}
     )
@@ -516,7 +501,7 @@ TRANSITIONS = {"stop": "stopping", "start": "starting", "delete": "deleting"}
 def test_each_action_moves_the_project_then_settles_it(
     client: TestClient, reconcile: Callable[[], None], steps: list[str], settled: str
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     reconcile()
     for step in steps:
         code, moved = run_action(client, project, step)
@@ -528,7 +513,7 @@ def test_each_action_moves_the_project_then_settles_it(
 def test_a_project_being_created_can_be_deleted(
     client: TestClient, reconcile: Callable[[], None]
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     assert run_action(client, project, "delete")[1]["state"] == "deleting"
     reconcile()
     assert project_of(client, project)["state"] == "deleted"
@@ -554,7 +539,7 @@ def test_a_project_being_created_can_be_deleted(
 def test_actions_are_refused_in_states_that_dont_allow_them(
     client: TestClient, reconcile: Callable[[], None], steps: list[str], detail: str
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     *before, last = steps
     for step in before:
         if step == "settle":
@@ -568,7 +553,7 @@ def test_actions_are_refused_in_states_that_dont_allow_them(
 def test_delete_settles_only_once_everything_is_gone_and_keeps_the_slug_taken(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     reconcile()
     run_action(client, project, "delete")
     resources.removal_finished = False
@@ -583,7 +568,7 @@ def test_delete_settles_only_once_everything_is_gone_and_keeps_the_slug_taken(
 def test_a_deleted_project_is_rechecked_and_leftovers_are_removed(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None], clock: Clock
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     run_action(client, project, "delete")
     reconcile()
     resources.slugs.add("demo")
@@ -597,7 +582,7 @@ def test_a_deleted_project_is_rechecked_and_leftovers_are_removed(
 def test_a_failure_reason_clears_once_removal_is_under_way(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None], clock: Clock
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     run_action(client, project, "delete")
     resources.error = ResourcesUnavailableError()
     reconcile()
@@ -612,7 +597,7 @@ def test_a_failure_reason_clears_once_removal_is_under_way(
 def test_agent_changes_reach_the_runtime_on_the_next_pass_not_the_next_recheck(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     reconcile()
     assert resources.permission_policies["demo"] == [policy.name for policy in POLICIES]
     agents = f"{PROJECTS}/{project['id']}/agents"
@@ -631,7 +616,7 @@ def test_agent_changes_reach_the_runtime_on_the_next_pass_not_the_next_recheck(
 def test_an_agent_without_a_definition_is_skipped_without_blocking_other_projects(
     client: TestClient, engine: Engine, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    broken = create(client)
+    broken = create_project(client)
     with engine.begin() as connection:
         connection.execute(
             text(
@@ -640,7 +625,7 @@ def test_an_agent_without_a_definition_is_skipped_without_blocking_other_project
             ),
             {"project_id": broken["id"]},
         )
-    other = create(client, slug="other")
+    other = create_project(client, slug="other")
     with capture_logs() as logs:
         reconcile()
     assert project_of(client, other)["state"] == "active"
@@ -652,7 +637,7 @@ def test_an_agent_without_a_definition_is_skipped_without_blocking_other_project
 def test_a_failing_project_with_agents_still_backs_off(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     reconcile()
     client.post(f"{PROJECTS}/{project['id']}/agents", json={"agent_key": "greeting"})
     resources.error = ResourcesUnavailableError()
@@ -668,7 +653,7 @@ def test_a_failing_project_with_agents_still_backs_off(
 def test_active_projects_get_their_sandboxes_and_lose_them_on_stop_and_delete(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    project = create(client, max_sandboxes=2)
+    project = create_project(client, max_sandboxes=2)
     url = f"{PROJECTS}/{project['id']}"
     reconcile()
     assert resources.sandbox_counts == {"demo": 2}
@@ -691,7 +676,7 @@ def test_active_projects_get_their_sandboxes_and_lose_them_on_stop_and_delete(
 def test_a_sandbox_service_failure_shows_but_keeps_the_projects_own_resources_in_line(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     resources.sandbox_error = SandboxServiceUnavailableError()
     reconcile()
     failed = project_of(client, project)
@@ -708,7 +693,7 @@ def test_a_sandbox_service_failure_shows_but_keeps_the_projects_own_resources_in
 def test_a_project_whose_resources_fail_gets_no_sandboxes(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    create(client)
+    create_project(client)
     resources.error = ResourcesConflictError()
     reconcile()
     assert (resources.calls, resources.sandbox_counts) == (["ensure"], {})
@@ -717,7 +702,7 @@ def test_a_project_whose_resources_fail_gets_no_sandboxes(
 def test_a_delete_keeps_the_namespace_while_its_sandboxes_cant_be_removed(
     client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
 ) -> None:
-    project = create(client)
+    project = create_project(client)
     reconcile()
     client.delete(f"{PROJECTS}/{project['id']}")
     resources.sandbox_error = SandboxServiceRejectedError()
@@ -757,7 +742,7 @@ def overrides(reader: FakeSandboxReader) -> Overrides:
 
 
 def test_a_projects_sandboxes_are_read_live(client: TestClient, reader: FakeSandboxReader) -> None:
-    project = create(client)
+    project = create_project(client)
     response = client.get(
         f"{PROJECTS}/{project['id']}/sandboxes", params={"limit": 5, "cursor": "c"}
     )
@@ -808,6 +793,10 @@ def test_unreadable_sandboxes_are_reported(
     admin: bool,
 ) -> None:
     reader.error = error
-    url = "/api/v1/admin/sandboxes" if admin else f"{PROJECTS}/{create(client)['id']}/sandboxes"
+    url = (
+        "/api/v1/admin/sandboxes"
+        if admin
+        else f"{PROJECTS}/{create_project(client)['id']}/sandboxes"
+    )
     response = client.get(url)
     assert (response.status_code, response.json()["detail"]) == (status, error.detail)

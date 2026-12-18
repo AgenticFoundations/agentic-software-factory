@@ -8,6 +8,7 @@ from asf_project_runtime.main import create_app as create_runtime_app
 from jsonschema import Draft202012Validator
 
 Spec = dict[str, Any]
+HANDLER_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 
 @pytest.fixture(
@@ -63,6 +64,16 @@ def test_operations_follow_the_conventions(spec: Spec) -> None:
                 assert problem.get("schema") and (
                     problem.get("example") or problem.get("examples")
                 ), f"{where} {code} is not a problem with an example"
+
+
+def test_operation_ids_are_handler_names(spec: Spec) -> None:
+    ids = [op["operationId"] for _, op in operations(spec)]
+    assert len(ids) == len(set(ids))
+    for path, methods in spec["paths"].items():
+        for method, op in methods.items():
+            assert HANDLER_NAME.fullmatch(op["operationId"]), f"{method} {path}"
+            default_suffix = f"{re.sub(r'\W', '_', path)}_{method}"
+            assert not op["operationId"].endswith(default_suffix), f"{method} {path}"
 
 
 def test_every_schema_and_field_is_described(spec: Spec) -> None:

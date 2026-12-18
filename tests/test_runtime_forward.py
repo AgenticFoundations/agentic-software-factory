@@ -7,16 +7,15 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from asf_control_plane import dependencies
+from asf_control_plane.common import ProjectState
 from asf_control_plane.dependencies import runtime_access
-from asf_control_plane.projects.entities import ProjectRecord
 from asf_control_plane.runtime_access import SharedRuntime
 from asf_control_plane.settings import ClusterSettings
 from asf_project_runtime.main import create_app as create_runtime_app
-from conftest import Start, control_plane_app
+from conftest import DEMO, Start, control_plane_app, insert_project
 from fastapi import FastAPI
 from pydantic import ValidationError
 from sqlalchemy import Engine
-from sqlalchemy.orm import Session
 from starlette.types import Message
 
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -33,19 +32,21 @@ class FakeRuntimes:
         return f"http://runtime-{slug}"
 
 
-def add_project(engine: Engine, state: str = "active") -> UUID:
-    with Session(engine) as session:
-        project = ProjectRecord(
-            slug=f"p-{uuid4().hex[:8]}",
-            name="P",
-            description="",
-            state=state,
-            max_sandboxes=1,
-            harness_version="0.1.0",
-        )
-        session.add(project)
-        session.commit()
-        return project.id
+def http_scope(path: str, spec_version: str) -> dict[str, Any]:
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": spec_version},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"localhost")],
+        "client": ("127.0.0.1", 1),
+        "server": ("localhost", 80),
+    }
 
 
 def app_with_runtimes(engine: Engine, runtimes: FakeRuntimes) -> FastAPI:
@@ -86,7 +87,7 @@ def runtime_url(project_id: UUID, path: str) -> str:
 def test_reaches_the_runtimes_public_routes(engine: Engine, start: Start) -> None:
     runtime = create_runtime_app()
     runtimes = FakeRuntimes(httpx.AsyncClient(transport=httpx.ASGITransport(runtime)))
-    project_id = add_project(engine)
+    project_id = insert_project(engine)
     response = start(app_with_runtimes(engine, runtimes)).get(runtime_url(project_id, "healthz"))
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
@@ -101,15 +102,13 @@ def test_forwards_to_the_projects_service_under_public(engine: Engine, start: St
         seen.append(request)
         return streamed(201, b'{"ok":true}')
 
-    project_id = add_project(engine)
+    project_id = insert_project(engine)
     response = start(app_with_runtimes(engine, mock_runtimes(record))).post(
         runtime_url(project_id, "agents/a%20b/chat?x=1&y=2"), json={"message": "hi"}
     )
     assert response.status_code == 201
     [request] = seen
-    with Session(engine) as session:
-        slug = session.get_one(ProjectRecord, project_id).slug
-    assert str(request.url) == f"http://runtime-{slug}/public/agents/a%20b/chat?x=1&y=2"
+    assert str(request.url) == f"http://runtime-{DEMO['slug']}/public/agents/a%20b/chat?x=1&y=2"
     assert request.content == b'{"message":"hi"}'
 
 
@@ -133,7 +132,7 @@ def test_strips_control_plane_and_hop_by_hop_headers_both_ways(
         )
 
     response = start(app_with_runtimes(engine, mock_runtimes(record))).get(
-        runtime_url(add_project(engine), "events"),
+        runtime_url(insert_project(engine), "events"),
         headers={
             "accept": "text/event-stream",
             "last-event-id": "7",
@@ -172,7 +171,7 @@ def test_passes_runtime_errors_through(engine: Engine, start: Start) -> None:
         return streamed(418, b"teapot", {"content-type": "text/plain"})
 
     response = start(app_with_runtimes(engine, mock_runtimes(fail))).get(
-        runtime_url(add_project(engine), "x")
+        runtime_url(insert_project(engine), "x")
     )
     assert (response.status_code, response.text) == (418, "teapot")
 
@@ -181,7 +180,7 @@ def test_a_stopped_projects_runtime_stays_reachable(engine: Engine, start: Start
     def ok(_request: httpx.Request) -> httpx.Response:
         return streamed(200)
 
-    project_id = add_project(engine, state="stopped")
+    project_id = insert_project(engine, state="stopped")
     assert (
         start(app_with_runtimes(engine, mock_runtimes(ok)))
         .get(runtime_url(project_id, "x"))
@@ -206,12 +205,12 @@ def never_called(_request: httpx.Request) -> httpx.Response:
 )
 def test_refuses_before_reaching_a_runtime(
     engine: Engine,
-    state: str | None,
+    state: ProjectState | None,
     path: str,
     expected: int,
     start: Start,
 ) -> None:
-    project_id = add_project(engine, state) if state else uuid4()
+    project_id = insert_project(engine, state) if state else uuid4()
     response = start(app_with_runtimes(engine, mock_runtimes(never_called))).get(
         runtime_url(project_id, path)
     )
@@ -224,7 +223,7 @@ def test_an_unreachable_runtime_is_503(engine: Engine, start: Start) -> None:
         raise httpx.ConnectError("refused", request=request)
 
     response = start(app_with_runtimes(engine, mock_runtimes(refuse))).get(
-        runtime_url(add_project(engine), "x")
+        runtime_url(insert_project(engine), "x")
     )
     assert response.status_code == 503
     assert response.json()["detail"] == "The project's runtime is unreachable. Try again later."
@@ -258,21 +257,7 @@ async def test_streams_each_chunk_as_it_arrives(engine: Engine) -> None:
             chunks.append(message["body"])
             first_delivered.set()
 
-    path = runtime_url(add_project(engine), "events")
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0", "spec_version": "2.4"},
-        "http_version": "1.1",
-        "method": "GET",
-        "scheme": "http",
-        "path": path,
-        "raw_path": path.encode(),
-        "query_string": b"",
-        "root_path": "",
-        "headers": [(b"host", b"localhost")],
-        "client": ("127.0.0.1", 1),
-        "server": ("localhost", 80),
-    }
+    scope = http_scope(runtime_url(insert_project(engine), "events"), "2.4")
     async with started(app) as state:
         await app(scope | {"state": state}, receive, send)
     assert chunks == [b"data: one\n\n", b"data: two\n\n"]
@@ -309,7 +294,7 @@ def test_a_header_sent_twice_keeps_both_values(engine: Engine, start: Start) -> 
         return streamed(200)
 
     start(app_with_runtimes(engine, mock_runtimes(record))).get(
-        runtime_url(add_project(engine), "x"),
+        runtime_url(insert_project(engine), "x"),
         headers=[("accept", "text/event-stream"), ("accept", "application/json")],
     )
     [request] = seen
@@ -343,21 +328,8 @@ async def test_a_caller_leaving_mid_stream_closes_the_runtime_stream(engine: Eng
         if message["type"] == "http.response.body" and message.get("body"):
             first_chunk_sent.set()
 
-    path = runtime_url(add_project(engine), "events")
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0", "spec_version": "2.3"},
-        "http_version": "1.1",
-        "method": "GET",
-        "scheme": "http",
-        "path": path,
-        "raw_path": path.encode(),
-        "query_string": b"",
-        "root_path": "",
-        "headers": [(b"host", b"localhost")],
-        "client": ("127.0.0.1", 1),
-        "server": ("localhost", 80),
-    }
+    # Before 2.4, a server reports a disconnect through receive(), the only way this caller leaves.
+    scope = http_scope(runtime_url(insert_project(engine), "events"), "2.3")
     async with started(app) as state:
         await asyncio.wait_for(app(scope | {"state": state}, receive, send), timeout=5)
     await asyncio.wait_for(upstream_closed.wait(), timeout=5)

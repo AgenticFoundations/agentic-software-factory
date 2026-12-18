@@ -121,10 +121,10 @@ def test_another_projects_or_an_unknown_sandbox_is_404(
         assert run(runtime, sandbox_id=sandbox).status_code == 404
 
 
+@pytest.mark.usefixtures("owned")
 def test_a_failing_command_reports_its_exit_code_and_both_streams(
-    api: FakeOpenSandbox, owned: list[str], start: Start
+    api: FakeOpenSandbox, start: Start
 ) -> None:
-    assert owned
     error = {
         "type": "error",
         "error": {"ename": "CommandExecError", "evalue": "3", "exit_code": 3},
@@ -140,10 +140,8 @@ def test_a_failing_command_reports_its_exit_code_and_both_streams(
     )
 
 
-def test_a_timed_out_command_keeps_what_it_printed(
-    api: FakeOpenSandbox, owned: list[str], start: Start
-) -> None:
-    assert owned
+@pytest.mark.usefixtures("owned")
+def test_a_timed_out_command_keeps_what_it_printed(api: FakeOpenSandbox, start: Start) -> None:
     timeout = {"type": "error", "error": {"ename": "CommandTimeout", "evalue": "-1"}}
     api.command_events = [stdout("partial\n"), timeout]
     runtime = start(runtime_for(httpx.MockTransport(api.handle)))
@@ -151,17 +149,15 @@ def test_a_timed_out_command_keeps_what_it_printed(
     assert (body["timed_out"], body["exit_code"], body["stdout"]) == (True, None, "partial\n")
 
 
-def test_long_output_is_cut(api: FakeOpenSandbox, owned: list[str], start: Start) -> None:
-    assert owned
+@pytest.mark.usefixtures("owned")
+def test_long_output_is_cut(api: FakeOpenSandbox, start: Start) -> None:
     api.command_events = [stdout("a" * 50_000), stdout("b" * 50_000), DONE]
     runtime = start(runtime_for(httpx.MockTransport(api.handle)))
     assert len(run(runtime).json()["stdout"]) == MAX_OUTPUT
 
 
-def test_a_command_that_never_ran_is_502(
-    api: FakeOpenSandbox, owned: list[str], start: Start
-) -> None:
-    assert owned
+@pytest.mark.usefixtures("owned")
+def test_a_command_that_never_ran_is_502(api: FakeOpenSandbox, start: Start) -> None:
     api.command_events = [{"type": "error", "error": {"ename": "CommandExecError", "evalue": "x"}}]
     runtime = start(runtime_for(httpx.MockTransport(api.handle)))
     response = run(runtime)
@@ -195,12 +191,12 @@ def test_a_sandbox_that_stops_before_it_is_reached_is_409(
     assert (response.status_code, response.json()["detail"]) == NOT_READY
 
 
+@pytest.mark.usefixtures("owned")
 def test_a_sandbox_that_never_answers_ping_is_409(
-    api: FakeOpenSandbox, owned: list[str], monkeypatch: pytest.MonkeyPatch, start: Start
+    api: FakeOpenSandbox, monkeypatch: pytest.MonkeyPatch, start: Start
 ) -> None:
-    assert owned
     # The readiness budget is the connect timeout; shorten it so the test does not wait it out.
-    monkeypatch.setattr(opensandbox, "GRACE_SECONDS", 1)
+    monkeypatch.setattr(opensandbox, "GRACE_SECONDS", 0.05)
     real = api.handle
 
     def unhealthy(request: httpx.Request) -> httpx.Response:
@@ -212,10 +208,8 @@ def test_a_sandbox_that_never_answers_ping_is_409(
     assert (response.status_code, response.json()["detail"]) == NOT_READY
 
 
-def test_a_sandbox_service_that_times_out_is_504(
-    api: FakeOpenSandbox, owned: list[str], start: Start
-) -> None:
-    assert owned
+@pytest.mark.usefixtures("owned")
+def test_a_sandbox_service_that_times_out_is_504(api: FakeOpenSandbox, start: Start) -> None:
     real = api.handle
 
     def slow(request: httpx.Request) -> httpx.Response:

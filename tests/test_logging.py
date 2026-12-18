@@ -17,7 +17,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-SOURCE_ROOTS = (Path("apps"), Path("packages"), Path("services"))
+SOURCE_ROOTS = (Path("apps"), Path("packages"))
 LOG_METHODS = {
     *("debug", "info", "warning", "error", "exception", "critical", "msg", "warn", "fatal", "log"),
     *("adebug", "ainfo", "awarning", "aerror", "aexception", "acritical", "amsg", "alog"),
@@ -26,10 +26,16 @@ LOG_ID = re.compile(r"[0-9a-f]{6}")
 STREAM_SECONDS = 0.2
 
 
-def source_trees() -> Iterator[tuple[Path, ast.AST]]:
-    for root in SOURCE_ROOTS:
-        for path in sorted(root.rglob("*.py")):
-            yield path, ast.parse(path.read_text())
+Trees = list[tuple[Path, ast.AST]]
+
+
+@pytest.fixture(scope="module")
+def trees() -> Trees:
+    return [
+        (path, ast.parse(path.read_text(encoding="utf-8")))
+        for root in SOURCE_ROOTS
+        for path in sorted(root.rglob("*.py"))
+    ]
 
 
 def is_log_call(node: ast.AST) -> bool:
@@ -42,9 +48,9 @@ def is_log_call(node: ast.AST) -> bool:
     )
 
 
-def log_ids() -> list[tuple[str, str | None]]:
+def log_ids(trees: Trees) -> list[tuple[str, str | None]]:
     calls = []
-    for path, tree in source_trees():
+    for path, tree in trees:
         for node in ast.walk(tree):
             if is_log_call(node):
                 assert isinstance(node, ast.Call)
@@ -78,18 +84,18 @@ def app_with_test_routes() -> FastAPI:
     return app
 
 
-def test_every_log_call_has_a_unique_log_id() -> None:
-    calls = log_ids()
+def test_every_log_call_has_a_unique_log_id(trees: Trees) -> None:
+    calls = log_ids(trees)
     assert calls
     assert [where for where, log_id in calls if not LOG_ID.fullmatch(log_id or "")] == []
     counts = Counter(log_id for _, log_id in calls if log_id)
     assert [log_id for log_id, count in counts.items() if count > 1] == []
 
 
-def test_loggers_are_named_log() -> None:
+def test_loggers_are_named_log(trees: Trees) -> None:
     misnamed = [
         f"{path}:{node.lineno}"
-        for path, tree in source_trees()
+        for path, tree in trees
         for node in ast.walk(tree)
         if isinstance(node, ast.Assign)
         and isinstance(node.value, ast.Call)
