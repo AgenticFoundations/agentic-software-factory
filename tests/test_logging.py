@@ -1,16 +1,17 @@
 import ast
 import asyncio
 import json
+import logging
 import re
 from collections import Counter
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from asf_control_plane.main import create_app
-from conftest import LOCAL, control_plane_app
+from conftest import LOCAL, control_plane_app, project_runtime_app
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
@@ -122,12 +123,26 @@ def test_path_params_are_on_every_line_of_the_request(capsys: pytest.CaptureFixt
     assert {line["project_id"] for line in logged} == {project_id}
 
 
-def test_an_incoming_request_id_is_reused(capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize(
+    ("app", "path", "service"),
+    [
+        pytest.param(control_plane_app, "/healthz", "control-plane", id="control-plane"),
+        pytest.param(project_runtime_app, "/public/healthz", "project-runtime", id="runtime"),
+    ],
+)
+def test_an_incoming_request_id_is_reused(
+    app: Callable[[], FastAPI], path: str, service: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     sent = uuid4().hex
-    with TestClient(control_plane_app(), base_url=LOCAL) as client:
-        response = client.get("/healthz", headers={"X-Request-ID": sent})
+    with TestClient(app(), base_url=LOCAL) as client:
+        response = client.get(path, headers={"X-Request-ID": sent})
+    access = app_lines(capsys.readouterr().err)[-1]
     assert response.headers["x-request-id"] == sent
-    assert app_lines(capsys.readouterr().err)[-1]["request_id"] == sent
+    assert (access["event"], access["request_id"], access["service"]) == (
+        "request_completed",
+        sent,
+        service,
+    )
 
 
 def test_a_malformed_request_id_is_replaced() -> None:
@@ -161,3 +176,24 @@ def test_an_unknown_log_format_is_rejected(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("ASF_LOG_FORMAT", "jsno")
     with pytest.raises(ValidationError):
         create_app()
+
+
+@pytest.fixture
+def restore_levels() -> Iterator[None]:
+    loggers = [logging.getLogger(name) for name in (None, "httpx", "opensandbox")]
+    levels = [logger.level for logger in loggers]
+    yield
+    for logger, level in zip(loggers, levels, strict=True):
+        logger.setLevel(level)
+
+
+@pytest.mark.usefixtures("restore_levels")
+def test_configured_levels_add_to_the_apps_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ASF_LOG_LEVEL", "WARNING")
+    monkeypatch.setenv("ASF_LOG_LEVELS", '{"httpx": "ERROR"}')
+    create_app()
+    assert [logging.getLevelName(logging.getLogger(name).level) for name in (None, "httpx")] == [
+        "WARNING",
+        "ERROR",
+    ]
+    assert logging.getLogger("opensandbox").level == logging.ERROR

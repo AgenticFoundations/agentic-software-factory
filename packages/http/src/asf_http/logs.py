@@ -5,6 +5,7 @@ from typing import Literal
 import structlog
 from asgi_correlation_id import CorrelationIdMiddleware, correlation_id
 from fastapi import FastAPI, Request
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from structlog.typing import EventDict, Processor, WrappedLogger
@@ -22,6 +23,11 @@ class LogSettings(BaseSettings):
     format: Literal["json", "console"] = "json"
     level: LogLevel = "INFO"
     levels: dict[str, LogLevel] = {}
+
+    @field_validator("levels")
+    @classmethod
+    def keep_default_levels(cls, levels: dict[str, LogLevel]) -> dict[str, LogLevel]:
+        return cls.model_fields["levels"].get_default(call_default_factory=True) | levels
 
 
 def configure_logging(service: str, settings: LogSettings) -> None:
