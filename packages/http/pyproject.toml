@@ -2,7 +2,14 @@
 name = "asf-http"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = ["fastapi", "fastapi-problem-details", "asgi-correlation-id", "structlog"]
+dependencies = [
+  "fastapi>=0.166",
+  "fastapi-problem-details",
+  "asgi-correlation-id",
+  "pydantic-settings",
+  "starlette",
+  "structlog",
+]
 
 [build-system]
 requires = ["hatchling"]

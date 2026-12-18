@@ -1,5 +1,4 @@
 import asyncio
-import logging
 from datetime import timedelta
 from uuid import UUID
 
@@ -34,8 +33,6 @@ from asf_project_runtime.sandboxes.errors import (
 from asf_project_runtime.settings import SandboxServiceSettings
 
 log = structlog.stdlib.get_logger(__name__)
-# The SDK logs upstream error bodies at warning level; failures are logged here by kind instead.
-logging.getLogger("opensandbox").setLevel(logging.ERROR)
 
 # Seconds allowed on top of the command's timeout for each of the two stages: finding and
 # connecting to the sandbox, then streaming the command's result.

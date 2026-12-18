@@ -12,6 +12,7 @@ from asf_http.problems import ServiceError, StatusCodes
 from asf_project_runtime.api import responses as runtime_responses
 from asf_project_runtime.errors import ProjectRuntimeError
 from asf_project_runtime.main import create_app as create_runtime_app
+from conftest import LOCAL, control_plane_app
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -21,15 +22,15 @@ INTERNALS = "secret internals"
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:
-    app = create_app()
-
-    @app.get("/boom")
-    def boom() -> None:
-        raise RuntimeError(INTERNALS)
-
     with Session() as session:
-        app.dependency_overrides[get_session] = lambda: session
-        yield TestClient(app, base_url="http://localhost", raise_server_exceptions=False)
+        app = control_plane_app({get_session: lambda: session})
+
+        @app.get("/boom")
+        def boom() -> None:
+            raise RuntimeError(INTERNALS)
+
+        with TestClient(app, base_url=LOCAL, raise_server_exceptions=False) as client:
+            yield client
 
 
 def test_unbuilt_endpoint_is_a_501_problem(client: TestClient) -> None:
@@ -74,6 +75,11 @@ def subclasses(base: type[ServiceError]) -> set[type[ServiceError]]:
     return found.union(*(subclasses(error) for error in found))
 
 
+MODEL_ERRORS = {
+    error for error in subclasses(ServiceError) if error.__module__.startswith("asf_model_client")
+}
+
+
 @pytest.mark.parametrize(
     ("base", "status_codes"),
     [
@@ -84,4 +90,5 @@ def subclasses(base: type[ServiceError]) -> set[type[ServiceError]]:
 def test_every_error_has_a_status(base: type[ServiceError], status_codes: StatusCodes) -> None:
     create_app()
     create_runtime_app()
-    assert subclasses(base) == set(status_codes)
+    # Both apps call models, so both answer every model error.
+    assert subclasses(base) | MODEL_ERRORS == set(status_codes)

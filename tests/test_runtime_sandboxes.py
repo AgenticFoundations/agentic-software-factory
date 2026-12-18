@@ -5,12 +5,14 @@ from uuid import uuid4
 import httpx
 import httpx2
 import pytest
-from asf_project_runtime.api.dependencies import get_sandbox_runner
+from asf_project_runtime.api import dependencies
 from asf_project_runtime.main import create_app
 from asf_project_runtime.sandboxes import opensandbox
 from asf_project_runtime.sandboxes.base import MAX_OUTPUT
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
+from conftest import Start, project_runtime_app
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from opensandbox_fake import DONE, FakeOpenSandbox
 
@@ -44,12 +46,10 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def runtime_for(
     transport: httpx.AsyncBaseTransport, settings: SandboxServiceSettings = SETTINGS
-) -> TestClient:
-    app = create_app()
-    # The composition root builds the implementation at startup; the tests replace it here,
-    # before the lifespan runs, with the fake's transport.
-    app.dependency_overrides[get_sandbox_runner] = lambda: OpenSandboxRunner(settings, transport)
-    return TestClient(app)
+) -> FastAPI:
+    return project_runtime_app(
+        {dependencies.sandbox_runner: lambda: OpenSandboxRunner(settings, transport)}
+    )
 
 
 def run(runtime: TestClient, **body: str | int) -> httpx2.Response:
@@ -70,62 +70,59 @@ def owned(api: FakeOpenSandbox) -> list[str]:
 
 
 def test_a_command_runs_in_the_projects_oldest_sandbox(
-    api: FakeOpenSandbox, owned: list[str]
+    api: FakeOpenSandbox, owned: list[str], start: Start
 ) -> None:
     api.command_events = [{"type": "init"}, stdout("hello\n"), DONE]
-    runtime = runtime_for(httpx.MockTransport(api.handle))
-    with runtime:
-        assert run(runtime).json() == {
-            "sandbox_id": owned[0],
-            "timed_out": False,
-            "exit_code": 0,
-            "stdout": "hello\n",
-            "stderr": "",
-        }
+    runtime = start(runtime_for(httpx.MockTransport(api.handle)))
+    assert run(runtime).json() == {
+        "sandbox_id": owned[0],
+        "timed_out": False,
+        "exit_code": 0,
+        "stdout": "hello\n",
+        "stderr": "",
+    }
     assert (api.commands[0]["command"], api.commands[0]["timeout"]) == ("echo hello", 60_000)
     assert {r.headers["OPEN-SANDBOX-API-KEY"] for r in api.requests} == {KEY}
 
 
-def test_a_named_sandbox_of_the_project_is_used(api: FakeOpenSandbox, owned: list[str]) -> None:
-    runtime = runtime_for(httpx.MockTransport(api.handle))
-    with runtime:
-        assert run(runtime, sandbox_id=owned[1]).json()["sandbox_id"] == owned[1]
+def test_a_named_sandbox_of_the_project_is_used(
+    api: FakeOpenSandbox, owned: list[str], start: Start
+) -> None:
+    runtime = start(runtime_for(httpx.MockTransport(api.handle)))
+    assert run(runtime, sandbox_id=owned[1]).json()["sandbox_id"] == owned[1]
 
 
 def test_sandboxes_not_ready_are_skipped_or_reported(
-    api: FakeOpenSandbox, owned: list[str]
+    api: FakeOpenSandbox, owned: list[str], start: Start
 ) -> None:
     starting = api.add_for(PROJECT_ID, state="Pending")
-    runtime = runtime_for(httpx.MockTransport(api.handle))
-    with runtime:
-        assert run(runtime).json()["sandbox_id"] == owned[0]
-        response = run(runtime, sandbox_id=starting)
+    runtime = start(runtime_for(httpx.MockTransport(api.handle)))
+    assert run(runtime).json()["sandbox_id"] == owned[0]
+    response = run(runtime, sandbox_id=starting)
     assert (response.status_code, response.json()["detail"]) == NOT_READY
 
 
 def test_another_projects_sandbox_stays_out_of_reach_even_if_the_filter_is_dropped(
-    api: FakeOpenSandbox, owned: list[str]
+    api: FakeOpenSandbox, owned: list[str], start: Start
 ) -> None:
     api.ignore_filter = True
     others = [s for s in api.sandboxes if s not in owned]
-    runtime = runtime_for(httpx.MockTransport(api.handle))
-    with runtime:
-        assert run(runtime, sandbox_id=others[0]).status_code == 404
-        assert run(runtime).json()["sandbox_id"] == owned[0]
+    runtime = start(runtime_for(httpx.MockTransport(api.handle)))
+    assert run(runtime, sandbox_id=others[0]).status_code == 404
+    assert run(runtime).json()["sandbox_id"] == owned[0]
 
 
 def test_another_projects_or_an_unknown_sandbox_is_404(
-    api: FakeOpenSandbox, owned: list[str]
+    api: FakeOpenSandbox, owned: list[str], start: Start
 ) -> None:
     others = [s for s in api.sandboxes if s not in owned]
-    runtime = runtime_for(httpx.MockTransport(api.handle))
-    with runtime:
-        for sandbox in [*others, "unknown"]:
-            assert run(runtime, sandbox_id=sandbox).status_code == 404
+    runtime = start(runtime_for(httpx.MockTransport(api.handle)))
+    for sandbox in [*others, "unknown"]:
+        assert run(runtime, sandbox_id=sandbox).status_code == 404
 
 
 def test_a_failing_command_reports_its_exit_code_and_both_streams(
-    api: FakeOpenSandbox, owned: list[str]
+    api: FakeOpenSandbox, owned: list[str], start: Start
 ) -> None:
     assert owned
     error = {
@@ -133,9 +130,8 @@ def test_a_failing_command_reports_its_exit_code_and_both_streams(
         "error": {"ename": "CommandExecError", "evalue": "3", "exit_code": 3},
     }
     api.command_events = [stdout("out\n"), {"type": "stderr", "text": "err\n"}, error]
-    runtime = runtime_for(httpx.MockTransport(api.handle))
-    with runtime:
-        body = run(runtime).json()
+    runtime = start(runtime_for(httpx.MockTransport(api.handle)))
+    body = run(runtime).json()
     assert (body["exit_code"], body["stdout"], body["stderr"], body["timed_out"]) == (
         3,
         "out\n",
@@ -144,41 +140,41 @@ def test_a_failing_command_reports_its_exit_code_and_both_streams(
     )
 
 
-def test_a_timed_out_command_keeps_what_it_printed(api: FakeOpenSandbox, owned: list[str]) -> None:
+def test_a_timed_out_command_keeps_what_it_printed(
+    api: FakeOpenSandbox, owned: list[str], start: Start
+) -> None:
     assert owned
     timeout = {"type": "error", "error": {"ename": "CommandTimeout", "evalue": "-1"}}
     api.command_events = [stdout("partial\n"), timeout]
-    runtime = runtime_for(httpx.MockTransport(api.handle))
-    with runtime:
-        body = run(runtime, timeout_seconds=1).json()
+    runtime = start(runtime_for(httpx.MockTransport(api.handle)))
+    body = run(runtime, timeout_seconds=1).json()
     assert (body["timed_out"], body["exit_code"], body["stdout"]) == (True, None, "partial\n")
 
 
-def test_long_output_is_cut(api: FakeOpenSandbox, owned: list[str]) -> None:
+def test_long_output_is_cut(api: FakeOpenSandbox, owned: list[str], start: Start) -> None:
     assert owned
     api.command_events = [stdout("a" * 50_000), stdout("b" * 50_000), DONE]
-    runtime = runtime_for(httpx.MockTransport(api.handle))
-    with runtime:
-        assert len(run(runtime).json()["stdout"]) == MAX_OUTPUT
+    runtime = start(runtime_for(httpx.MockTransport(api.handle)))
+    assert len(run(runtime).json()["stdout"]) == MAX_OUTPUT
 
 
-def test_a_command_that_never_ran_is_502(api: FakeOpenSandbox, owned: list[str]) -> None:
+def test_a_command_that_never_ran_is_502(
+    api: FakeOpenSandbox, owned: list[str], start: Start
+) -> None:
     assert owned
     api.command_events = [{"type": "error", "error": {"ename": "CommandExecError", "evalue": "x"}}]
-    runtime = runtime_for(httpx.MockTransport(api.handle))
-    with runtime:
-        response = run(runtime)
+    runtime = start(runtime_for(httpx.MockTransport(api.handle)))
+    response = run(runtime)
     assert (response.status_code, response.json()["detail"]) == (
         502,
         "The sandbox could not run the command.",
     )
 
 
-def test_a_refusing_sandbox_service_is_502(api: FakeOpenSandbox) -> None:
+def test_a_refusing_sandbox_service_is_502(api: FakeOpenSandbox, start: Start) -> None:
     api.status = 401
-    runtime = runtime_for(httpx.MockTransport(api.handle))
-    with runtime:
-        response = run(runtime)
+    runtime = start(runtime_for(httpx.MockTransport(api.handle)))
+    response = run(runtime)
     assert (response.status_code, response.json()["detail"]) == (
         502,
         "The sandbox service rejected the request.",
@@ -186,7 +182,7 @@ def test_a_refusing_sandbox_service_is_502(api: FakeOpenSandbox) -> None:
 
 
 def test_a_sandbox_that_stops_before_it_is_reached_is_409(
-    api: FakeOpenSandbox, owned: list[str]
+    api: FakeOpenSandbox, owned: list[str], start: Start
 ) -> None:
     real = api.handle
 
@@ -195,12 +191,12 @@ def test_a_sandbox_that_stops_before_it_is_reached_is_409(
             api.sandboxes[owned[0]]["status"]["state"] = "Stopping"
         return real(request)
 
-    response = runtime_for(httpx.MockTransport(stopped)).post(RUN, json={"command": "ls"})
+    response = start(runtime_for(httpx.MockTransport(stopped))).post(RUN, json={"command": "ls"})
     assert (response.status_code, response.json()["detail"]) == NOT_READY
 
 
 def test_a_sandbox_that_never_answers_ping_is_409(
-    api: FakeOpenSandbox, owned: list[str], monkeypatch: pytest.MonkeyPatch
+    api: FakeOpenSandbox, owned: list[str], monkeypatch: pytest.MonkeyPatch, start: Start
 ) -> None:
     assert owned
     # The readiness budget is the connect timeout; shorten it so the test does not wait it out.
@@ -212,11 +208,13 @@ def test_a_sandbox_that_never_answers_ping_is_409(
             raise httpx.ReadTimeout("refused", request=request)
         return real(request)
 
-    response = runtime_for(httpx.MockTransport(unhealthy)).post(RUN, json={"command": "ls"})
+    response = start(runtime_for(httpx.MockTransport(unhealthy))).post(RUN, json={"command": "ls"})
     assert (response.status_code, response.json()["detail"]) == NOT_READY
 
 
-def test_a_sandbox_service_that_times_out_is_504(api: FakeOpenSandbox, owned: list[str]) -> None:
+def test_a_sandbox_service_that_times_out_is_504(
+    api: FakeOpenSandbox, owned: list[str], start: Start
+) -> None:
     assert owned
     real = api.handle
 
@@ -225,37 +223,37 @@ def test_a_sandbox_service_that_times_out_is_504(api: FakeOpenSandbox, owned: li
             raise httpx.ReadTimeout("refused", request=request)
         return real(request)
 
-    assert run(runtime_for(httpx.MockTransport(slow))).status_code == 504
+    assert run(start(runtime_for(httpx.MockTransport(slow)))).status_code == 504
 
 
-def test_an_unreachable_sandbox_service_is_503() -> None:
+def test_an_unreachable_sandbox_service_is_503(start: Start) -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
 
-    assert run(runtime_for(httpx.MockTransport(refuse))).status_code == 503
+    assert run(start(runtime_for(httpx.MockTransport(refuse)))).status_code == 503
 
 
-def test_a_silent_sandbox_service_is_504(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_silent_sandbox_service_is_504(monkeypatch: pytest.MonkeyPatch, start: Start) -> None:
     monkeypatch.setattr(opensandbox, "GRACE_SECONDS", 0)
 
     async def hang(_request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(5)
         return httpx.Response(200)
 
-    assert run(runtime_for(httpx.MockTransport(hang)), timeout_seconds=1).status_code == 504
+    assert run(start(runtime_for(httpx.MockTransport(hang))), timeout_seconds=1).status_code == 504
 
 
-def test_a_project_without_sandboxes_runs_nothing() -> None:
-    response = run(runtime_for(httpx.MockTransport(FakeOpenSandbox().handle)))
+def test_a_project_without_sandboxes_runs_nothing(start: Start) -> None:
+    response = run(start(runtime_for(httpx.MockTransport(FakeOpenSandbox().handle))))
     assert (response.status_code, response.json()["detail"]) == (
         409,
         "The project has no sandboxes ready yet.",
     )
 
 
-def test_a_runtime_without_sandbox_settings_says_so() -> None:
+def test_a_runtime_without_sandbox_settings_says_so(start: Start) -> None:
     unset = SandboxServiceSettings.model_validate({})
-    response = run(runtime_for(httpx.MockTransport(FakeOpenSandbox().handle), unset))
+    response = run(start(runtime_for(httpx.MockTransport(FakeOpenSandbox().handle), unset)))
     assert (response.status_code, response.json()["detail"]) == (
         503,
         "Sandboxes aren't set up for this runtime.",
@@ -267,9 +265,7 @@ def test_the_composition_root_picks_the_implementation_and_starts_bare(
 ) -> None:
     monkeypatch.setenv("ASF_LLM_BASE_URL", "http://gateway.invalid/v1")
     monkeypatch.setenv("ASF_LLM_API_KEY", "test-key")
-    app = create_app()
-    with TestClient(app):
-        assert isinstance(app.state.sandbox_runner, OpenSandboxRunner)
+    assert isinstance(dependencies.sandbox_runner(), OpenSandboxRunner)
     # No sandbox settings anywhere: the runtime still starts and says so per request.
     with TestClient(create_app()) as client:
         response = client.post(RUN, json={"command": "echo hello"})
@@ -287,6 +283,5 @@ def test_the_composition_root_picks_the_implementation_and_starts_bare(
         pytest.param({"command": "ls", "extra": 1}, id="unknown-field"),
     ],
 )
-def test_invalid_runs_are_422(body: dict[str, Any]) -> None:
-    with TestClient(create_app(), base_url="http://localhost") as client:
-        assert client.post(RUN, json=body).status_code == 422
+def test_invalid_runs_are_422(body: dict[str, Any], start: Start) -> None:
+    assert start(project_runtime_app()).post(RUN, json=body).status_code == 422

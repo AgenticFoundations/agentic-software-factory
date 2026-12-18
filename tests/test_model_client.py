@@ -19,27 +19,29 @@ def gateway_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def config_file(tmp_path: Path) -> Callable[[str], Path]:
-    def write(text: str) -> Path:
+def config_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    def write(text: str) -> None:
         path = tmp_path / "asf.yaml"
         path.write_text(text)
-        return path
+        monkeypatch.setenv("ASF_CONFIG_PATH", str(path))
 
     return write
 
 
 def test_load_config_requires_gateway_env(
-    config_file: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+    config_file: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("ASF_LLM_BASE_URL", raising=False)
     monkeypatch.delenv("ASF_LLM_API_KEY", raising=False)
     with pytest.raises(ValueError):
-        load_config(config_file(VALID_YAML))
+        config_file(VALID_YAML)
+        load_config()
 
 
 @pytest.mark.usefixtures("gateway_env")
-def test_load_config_reads_env_and_defaults(config_file: Callable[[str], Path]) -> None:
-    config = load_config(config_file(VALID_YAML))
+def test_load_config_reads_env_and_defaults(config_file: Callable[[str], None]) -> None:
+    config_file(VALID_YAML)
+    config = load_config()
     assert config.llm.base_url == GATEWAY_URL
     assert config.limits.max_retries == 1
     assert API_KEY not in repr(config)
@@ -66,10 +68,11 @@ def test_load_config_reads_env_and_defaults(config_file: Callable[[str], Path]) 
     ],
 )
 def test_load_config_rejects_bad_yaml(
-    config_file: Callable[[str], Path], text: str, error: type[Exception], match: str
+    config_file: Callable[[str], None], text: str, error: type[Exception], match: str
 ) -> None:
     with pytest.raises(error, match=match):
-        load_config(config_file(text))
+        config_file(text)
+        load_config()
 
 
 def test_build_model_uses_role_alias() -> None:

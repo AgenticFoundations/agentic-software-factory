@@ -4,8 +4,8 @@ import pkgutil
 
 import asf_control_plane
 from alembic import context
-from asf_control_plane.db import Base, DatabaseSettings, create_db_engine
-from asf_control_plane.dependencies import load_asf_env
+from asf_control_plane.db import Base, create_db_engine
+from asf_control_plane.settings import DatabaseSettings
 
 # Importing each feature's entities registers its tables on Base.metadata.
 for module in pkgutil.walk_packages(asf_control_plane.__path__, "asf_control_plane."):
@@ -17,10 +17,9 @@ logging.getLogger("alembic").setLevel(logging.INFO)
 
 
 def database_url() -> str:
-    """A URL set on the Alembic config wins over the environment and `.env`."""
+    """A URL set on the Alembic config wins over the environment."""
     if explicit := context.config.get_main_option("sqlalchemy.url"):
         return explicit
-    load_asf_env(".env")
     return DatabaseSettings.model_validate({}).url.get_secret_value()
 
 

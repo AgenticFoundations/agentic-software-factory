@@ -1,6 +1,12 @@
 from typing import Any
 
 from asf_http import problems
+from asf_model_client import (
+    GatewayRejectedError,
+    MaxTokensReachedError,
+    ModelAnswerUnusableError,
+    ModelTemporarilyUnavailableError,
+)
 
 from asf_control_plane.agents.errors import (
     AgentDefinitionNotFoundError,
@@ -15,12 +21,6 @@ from asf_control_plane.errors import (
     SandboxServiceUnavailableError,
 )
 from asf_control_plane.health.errors import DatabaseUnavailableError
-from asf_control_plane.llm.errors import (
-    GatewayRejectedError,
-    MaxTokensReachedError,
-    ModelAnswerUnusableError,
-    ModelTemporarilyUnavailableError,
-)
 from asf_control_plane.projects.errors import (
     ProjectDeletedError,
     ProjectNotActiveError,

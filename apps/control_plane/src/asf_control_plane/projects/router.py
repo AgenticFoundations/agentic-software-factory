@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 
-from asf_control_plane.dependencies import SandboxStatusReaderDep, SessionDep
+from asf_control_plane.dependencies import HarnessVersionDep, SandboxStatusReaderDep, SessionDep
 from asf_control_plane.errors import (
     InvalidCursorError,
     SandboxServiceRejectedError,
@@ -21,7 +21,7 @@ from asf_control_plane.projects.errors import (
 from asf_control_plane.projects.schemas import Project, ProjectCreate, ProjectList, ProjectUpdate
 from asf_control_plane.responses import created_response, error_responses
 from asf_control_plane.sandboxes import service as sandboxes
-from asf_control_plane.sandboxes.schemas import SandboxList
+from asf_control_plane.sandboxes.schemas import Sandbox, SandboxList
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -46,10 +46,11 @@ def to_project(record: ProjectRecord) -> Project:
 def create_project(
     body: ProjectCreate,
     session: SessionDep,
+    harness_version: HarnessVersionDep,
     request: Request,
     response: Response,
 ) -> Project:
-    record = service.create_project(session, body)
+    record = service.create_project(session, body, harness_version)
     response.headers["Location"] = request.app.url_path_for("get_project", project_id=record.id)
     return to_project(record)
 
@@ -189,7 +190,8 @@ def list_project_sandboxes(
     session: SessionDep,
     reader: SandboxStatusReaderDep,
 ) -> SandboxList:
-    items, next_cursor = sandboxes.list_project_sandboxes(
+    statuses, next_cursor = sandboxes.list_project_sandboxes(
         session, reader, project_id, page.limit, page.cursor
     )
+    items = [Sandbox.model_validate(s, from_attributes=True) for s in statuses]
     return SandboxList(items=items, next_cursor=next_cursor)

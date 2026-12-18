@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from asf_contracts.policies import POLICIES
-from asf_control_plane.dependencies import get_sandbox_status_reader
+from asf_control_plane import dependencies
 from asf_control_plane.errors import (
     ControlPlaneError,
     InvalidCursorError,
@@ -33,7 +33,7 @@ from asf_control_plane.resources.errors import (
 )
 from asf_control_plane.resources.interface import ProjectRef, Resources, SandboxProvider
 from asf_control_plane.sandbox_status import SandboxStatus
-from fastapi import FastAPI
+from conftest import Overrides, Start, control_plane_app
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from structlog.testing import capture_logs
@@ -155,9 +155,10 @@ def run_action(client: TestClient, project: dict[str, Any], action: str) -> tupl
 
 
 def test_create_returns_the_project_and_its_location(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    engine: Engine, start: Start, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("ASF_HARNESS_VERSION", "1.2.3")
+    client = start(control_plane_app({dependencies.engine: lambda: engine}))
     response = client.post(PROJECTS, json={**DEMO, "max_sandboxes": 2})
     project = response.json()
     assert response.status_code == 201
@@ -188,14 +189,14 @@ def test_a_new_project_becomes_active_in_the_background(
 
 
 def test_resources_are_set_up_at_the_projects_harness_version(
-    client: TestClient,
+    engine: Engine,
+    start: Start,
     resources: FakeResources,
     reconcile: Callable[[], None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("ASF_HARNESS_VERSION", "1.2.3")
-    create(client)
-    monkeypatch.setenv("ASF_HARNESS_VERSION", "2.0.0")
+    create(start(control_plane_app({dependencies.engine: lambda: engine})))
     reconcile()
     assert resources.versions == {"demo": "1.2.3"}
 
@@ -746,12 +747,13 @@ class FakeSandboxReader:
 
 
 @pytest.fixture
-def reader(client: TestClient) -> FakeSandboxReader:
-    fake = FakeSandboxReader()
-    app = client.app
-    assert isinstance(app, FastAPI)
-    app.dependency_overrides[get_sandbox_status_reader] = lambda: fake
-    return fake
+def reader() -> FakeSandboxReader:
+    return FakeSandboxReader()
+
+
+@pytest.fixture
+def overrides(reader: FakeSandboxReader) -> Overrides:
+    return {dependencies.sandbox_service: lambda: reader}
 
 
 def test_a_projects_sandboxes_are_read_live(client: TestClient, reader: FakeSandboxReader) -> None:

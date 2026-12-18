@@ -1,34 +1,24 @@
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import Iterator
 
+from asf_http.logs import add_request_logging, bind_path_params, configure_logging
 from asf_http.problems import add_problem_handlers
-from asgi_correlation_id import CorrelationIdMiddleware
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from asf_control_plane.admin.router import router as admin_router
 from asf_control_plane.agents.router import router as agents_router
-from asf_control_plane.dependencies import shared_objects
+from asf_control_plane.dependencies import EngineDep, ResourcesDep, SandboxServiceDep
 from asf_control_plane.health.router import router as health_router
 from asf_control_plane.llm.router import router as llm_router
-from asf_control_plane.logs import AccessLogMiddleware, bind_path_params, configure_logging
 from asf_control_plane.projects.reconciler import Reconciler
 from asf_control_plane.projects.router import router as projects_router
 from asf_control_plane.responses import STATUS_CODES
 from asf_control_plane.runtime.router import router as runtime_router
+from asf_control_plane.settings import HostSettings, LogSettings
 from asf_control_plane.web import web_ui
 
+SERVICE = "control-plane"
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
-
-
-class HostSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="ASF_")
-
-    # Unless a gateway in front already refuses unknown Host headers, only local hosts are served,
-    # which blocks DNS-rebinding attacks from web pages.
-    gateway_validates_host: bool = False
-
 
 TAGS = [
     {"name": "health", "description": "Whether the service is up and ready to serve."},
@@ -40,19 +30,19 @@ TAGS = [
 ]
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    async with shared_objects(app):
-        reconciler = Reconciler(app.state.engine, app.state.resources, app.state.sandbox_service)
-        reconciler.start()
-        try:
-            yield
-        finally:
-            reconciler.stop()
+def run_reconciler(
+    engine: EngineDep, resources: ResourcesDep, sandboxes: SandboxServiceDep
+) -> Iterator[None]:
+    reconciler = Reconciler(engine, resources, sandboxes)
+    reconciler.start()
+    try:
+        yield
+    finally:
+        reconciler.stop()
 
 
 def create_app() -> FastAPI:
-    configure_logging()
+    configure_logging(SERVICE, LogSettings.model_validate({}))
     app = FastAPI(
         title="ASF Control Plane",
         # Operation ids are handler names (`list_projects`), so generated clients get stable names.
@@ -69,14 +59,12 @@ def create_app() -> FastAPI:
         },
         servers=[{"url": "/", "description": "The host serving this document."}],
         openapi_tags=TAGS,
-        lifespan=lifespan,
-        dependencies=[Depends(bind_path_params)],
+        dependencies=[Depends(bind_path_params), Depends(run_reconciler, scope="lifespan")],
     )
-    # Last added runs first: the request id is set before the access line and host check.
-    if not HostSettings().gateway_validates_host:
+    # Last added runs first: the host check runs after the request id and access line are set up.
+    if not HostSettings.model_validate({}).gateway_validates_host:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
-    app.add_middleware(AccessLogMiddleware)
-    app.add_middleware(CorrelationIdMiddleware)
+    add_request_logging(app)
     add_problem_handlers(app, STATUS_CODES)
     app.include_router(health_router)
 

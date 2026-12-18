@@ -14,9 +14,8 @@ from asf_control_plane.params import PageParams, ProjectIdPath
 from asf_control_plane.projects.errors import ProjectNotFoundError
 from asf_control_plane.projects.schemas import ProjectList
 from asf_control_plane.responses import error_responses
-from asf_control_plane.sandboxes import service as sandboxes
 from asf_control_plane.sandboxes.errors import SandboxNotFoundError
-from asf_control_plane.sandboxes.schemas import SandboxList
+from asf_control_plane.sandboxes.schemas import Sandbox, SandboxList
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -54,7 +53,8 @@ def list_all_projects(page: PageParams) -> ProjectList:
     },
 )
 def list_all_sandboxes(page: PageParams, reader: SandboxStatusReaderDep) -> SandboxList:
-    items, next_cursor = sandboxes.list_sandboxes(reader, None, page.limit, page.cursor)
+    statuses, next_cursor = reader.list_sandboxes(None, page.limit, page.cursor)
+    items = [Sandbox.model_validate(s, from_attributes=True) for s in statuses]
     return SandboxList(items=items, next_cursor=next_cursor)
 
 

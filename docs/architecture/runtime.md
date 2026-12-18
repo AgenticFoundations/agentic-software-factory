@@ -8,7 +8,7 @@ The runtime reads its agents from the `agents` ConfigMap the control plane publi
 
 ## Roles and today's products
 
-The runtime talks to roles, not products. Each role has exactly one adapter file that imports its product, so swapping a product means adding one module and changing one line in `main.py`:
+The runtime talks to roles, not products. Each role has exactly one adapter file that imports its product, so swapping a product means adding one module and changing one line in `api/dependencies.py`:
 
 | Role | Today's product |
 |---|---|
@@ -40,12 +40,12 @@ classDiagram
     }
     SandboxRunner <|.. OpenSandboxRunner : implements
     api --> SandboxRunner : depends on
-    main --> OpenSandboxRunner : creates
+    dependencies --> OpenSandboxRunner : creates
 ```
 
-The api talks to sandboxes only through the `SandboxRunner` interface; `main.py` is the only
-place that picks the implementation, so moving off OpenSandbox means adding one module and
-changing one line in `main.py`.
+The api talks to sandboxes only through the `SandboxRunner` interface; `api/dependencies.py` is the
+only place that picks the implementation, so moving off OpenSandbox means adding one module and
+changing one line there.
 
 ## Layout
 

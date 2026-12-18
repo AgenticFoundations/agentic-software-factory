@@ -1,7 +1,6 @@
 import base64
 import copy
 import hashlib
-import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -14,8 +13,6 @@ from asf_contracts.policies import dump_policies
 from kubernetes import client, utils
 from kubernetes import config as kube_config
 from kubernetes.client.exceptions import ApiException
-from pydantic import Field, HttpUrl, IPvAnyNetwork, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from urllib3.exceptions import HTTPError
 
 from asf_control_plane.resources.errors import (
@@ -25,6 +22,7 @@ from asf_control_plane.resources.errors import (
     ResourcesUnavailableError,
 )
 from asf_control_plane.resources.interface import ProjectRef
+from asf_control_plane.settings import RuntimeGatewaySettings, RuntimeSandboxSettings
 
 log = structlog.stdlib.get_logger(__name__)
 
@@ -49,34 +47,7 @@ MANIFEST_TEMPLATE = list(
 )
 
 
-class RuntimeGatewaySettings(BaseSettings):
-    """The LLM gateway as project runtimes reach it, which can differ from the control plane's."""
-
-    # No input in errors: a missing field would otherwise print the key next to it.
-    model_config = SettingsConfigDict(env_prefix="ASF_RUNTIME_LLM_", hide_input_in_errors=True)
-
-    base_url: HttpUrl
-    # Network policies match addresses, not host names, so the gateway's are stated.
-    cidr: IPvAnyNetwork
-    # The control plane's own key: every runtime shares it until projects get keys of their own.
-    api_key: SecretStr = Field(validation_alias="ASF_LLM_API_KEY")
-
-
-class RuntimeSandboxSettings(BaseSettings):
-    """The sandbox service as project runtimes reach it, which can differ from the control plane."""
-
-    # No input in errors: a missing field would otherwise print the key next to it.
-    model_config = SettingsConfigDict(env_prefix="ASF_RUNTIME_SANDBOX_", hide_input_in_errors=True)
-
-    api_url: HttpUrl
-    # The control plane's own key: every runtime shares it until projects get keys of their own.
-    api_key: SecretStr = Field(validation_alias="ASF_SANDBOX_API_KEY")
-
-
-def create_api_client() -> client.ApiClient:
-    # A kubeconfig context outside the cluster; unset inside it, where the pod's service account
-    # is used.
-    context = os.environ.get("ASF_KUBE_CONTEXT")
+def create_api_client(context: str | None) -> client.ApiClient:
     configuration = client.Configuration()
     if context:
         kube_config.load_kube_config(context=context, client_configuration=configuration)

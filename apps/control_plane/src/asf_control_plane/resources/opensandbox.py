@@ -1,4 +1,3 @@
-import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
@@ -18,8 +17,6 @@ from opensandbox.models import SandboxState
 from opensandbox.models.sandboxes import SandboxFilter, SandboxInfo
 from opensandbox.sync import SandboxManagerSync, SandboxSync
 from opensandbox.transport import RetryPolicy
-from pydantic import HttpUrl, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from asf_control_plane.errors import (
     InvalidCursorError,
@@ -28,10 +25,9 @@ from asf_control_plane.errors import (
 )
 from asf_control_plane.resources.interface import ProjectRef
 from asf_control_plane.sandbox_status import SandboxPhase, SandboxStatus
+from asf_control_plane.settings import SandboxServiceSettings
 
 log = structlog.stdlib.get_logger(__name__)
-# The SDK logs upstream error bodies at warning level; failures are logged here by kind instead.
-logging.getLogger("opensandbox").setLevel(logging.ERROR)
 
 # Marks every sandbox ASF manages, so all of them can be listed at once.
 MANAGED_BY = "asf-managed-by"
@@ -54,22 +50,6 @@ PHASES: dict[str, SandboxPhase] = {
     SandboxState.TERMINATED: "stopped",
     SandboxState.FAILED: "failed",
 }
-
-
-class SandboxServiceSettings(BaseSettings):
-    """The sandbox service (OpenSandbox): its lifecycle API, and what sandboxes run."""
-
-    # No input in errors: a missing field would otherwise print the key next to it.
-    model_config = SettingsConfigDict(env_prefix="ASF_SANDBOX_", hide_input_in_errors=True)
-
-    api_url: HttpUrl
-    api_key: SecretStr
-    # The Host header to send when the API sits behind an ingress that routes by host name and is
-    # reached by another address (development).
-    api_host: str | None = None
-    image: str = "python:3.12-slim"
-    cpu: str = "500m"
-    memory: str = "1Gi"
 
 
 @contextmanager

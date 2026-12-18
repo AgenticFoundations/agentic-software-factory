@@ -3,7 +3,7 @@ name = "asf-control-plane"
 version = "0.0.0"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi",
+    "fastapi>=0.166",
     "uvicorn",
     "pydantic",
     "asf-contracts",
@@ -11,7 +11,6 @@ dependencies = [
     "asf-http",
     "pydantic-ai-slim",
     "fastapi-problem-details",
-    "python-dotenv",
     "sqlalchemy",
     "alembic",
     "psycopg[binary]",

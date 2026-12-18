@@ -2,7 +2,10 @@
 name = "asf-model-client"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = ["pydantic", "pydantic-settings", "pyyaml", "pydantic-ai-slim[openai]"]
+dependencies = ["asf-http", "pydantic", "pydantic-settings", "pyyaml", "pydantic-ai-slim[openai]", "structlog"]
+
+[tool.uv.sources]
+asf-http = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

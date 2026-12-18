@@ -10,12 +10,12 @@ from uuid import uuid4
 
 import pytest
 from asf_control_plane.main import create_app
+from conftest import LOCAL, control_plane_app
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-LOCAL = "http://localhost"
 SOURCE_ROOTS = (Path("apps"), Path("packages"), Path("services"))
 LOG_METHODS = {
     *("debug", "info", "warning", "error", "exception", "critical", "msg", "warn", "fatal", "log"),
@@ -59,7 +59,7 @@ def app_lines(captured: str) -> list[dict[str, Any]]:
 
 
 def app_with_test_routes() -> FastAPI:
-    app = create_app()
+    app = control_plane_app()
 
     @app.get("/boom")
     def boom() -> None:
@@ -99,7 +99,8 @@ def test_loggers_are_named_log() -> None:
 
 
 def test_every_line_of_a_request_carries_its_request_id(capsys: pytest.CaptureFixture[str]) -> None:
-    response = TestClient(create_app(), base_url=LOCAL).get("/api/v1/admin/projects")
+    with TestClient(control_plane_app(), base_url=LOCAL) as client:
+        response = client.get("/api/v1/admin/projects")
     logged = app_lines(capsys.readouterr().err)
     assert [line["event"] for line in logged] == ["endpoint_not_implemented", "request_completed"]
     assert {line["request_id"] for line in logged} == {response.headers["x-request-id"]}
@@ -114,7 +115,8 @@ def test_every_line_of_a_request_carries_its_request_id(capsys: pytest.CaptureFi
 
 def test_path_params_are_on_every_line_of_the_request(capsys: pytest.CaptureFixture[str]) -> None:
     project_id = str(uuid4())
-    TestClient(create_app(), base_url=LOCAL).post(f"/api/v1/projects/{project_id}/restore")
+    with TestClient(control_plane_app(), base_url=LOCAL) as client:
+        client.post(f"/api/v1/projects/{project_id}/restore")
     logged = app_lines(capsys.readouterr().err)
     assert [line["event"] for line in logged] == ["endpoint_not_implemented", "request_completed"]
     assert {line["project_id"] for line in logged} == {project_id}
@@ -122,26 +124,24 @@ def test_path_params_are_on_every_line_of_the_request(capsys: pytest.CaptureFixt
 
 def test_an_incoming_request_id_is_reused(capsys: pytest.CaptureFixture[str]) -> None:
     sent = uuid4().hex
-    response = TestClient(create_app(), base_url=LOCAL).get(
-        "/healthz", headers={"X-Request-ID": sent}
-    )
+    with TestClient(control_plane_app(), base_url=LOCAL) as client:
+        response = client.get("/healthz", headers={"X-Request-ID": sent})
     assert response.headers["x-request-id"] == sent
     assert app_lines(capsys.readouterr().err)[-1]["request_id"] == sent
 
 
 def test_a_malformed_request_id_is_replaced() -> None:
-    response = TestClient(create_app(), base_url=LOCAL).get(
-        "/healthz", headers={"X-Request-ID": "forged id"}
-    )
+    with TestClient(control_plane_app(), base_url=LOCAL) as client:
+        response = client.get("/healthz", headers={"X-Request-ID": "forged id"})
     assert response.headers["x-request-id"] != "forged id"
 
 
 def test_a_crash_is_logged_as_500_and_returns_the_request_id(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    response = TestClient(
-        app_with_test_routes(), base_url=LOCAL, raise_server_exceptions=False
-    ).get("/boom")
+    app = app_with_test_routes()
+    with TestClient(app, base_url=LOCAL, raise_server_exceptions=False) as client:
+        response = client.get("/boom")
     access = app_lines(capsys.readouterr().err)[-1]
     assert response.status_code == 500
     assert access["status"] == 500
@@ -149,7 +149,8 @@ def test_a_crash_is_logged_as_500_and_returns_the_request_id(
 
 
 def test_a_stream_is_logged_after_its_body_is_sent(capsys: pytest.CaptureFixture[str]) -> None:
-    response = TestClient(app_with_test_routes(), base_url=LOCAL).get("/stream")
+    with TestClient(app_with_test_routes(), base_url=LOCAL) as client:
+        response = client.get("/stream")
     access = app_lines(capsys.readouterr().err)[-1]
     assert response.content == b"startend"
     assert access["status"] == 200

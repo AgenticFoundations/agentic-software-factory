@@ -3,7 +3,7 @@ name = "asf-project-runtime"
 version = "0.0.0"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi",
+    "fastapi>=0.166",
     "uvicorn",
     "pydantic",
     "asf-contracts",

@@ -8,7 +8,7 @@ YAML_KEYS = {"limits", "role_models"}
 
 
 class UnknownConfigKeysError(ValueError):
-    def __init__(self, path: str | Path, keys: set[str]) -> None:
+    def __init__(self, path: Path, keys: set[str]) -> None:
         super().__init__(
             f"Unknown keys in {path}: {sorted(keys)}. "
             "Gateway URL and key belong in the environment (ASF_LLM_*), not YAML."
@@ -28,6 +28,12 @@ class LLMGatewaySettings(BaseSettings):
 
     base_url: str
     api_key: SecretStr
+
+
+class ConfigFileSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="ASF_")
+
+    config_path: Path = Path("config/asf.yaml")
 
 
 class CallLimits(BaseModel):
@@ -53,8 +59,9 @@ class AppConfig(BaseModel):
         return self.role_models.get(role) or self.role_models["default"]
 
 
-def load_config(config_path: str | Path) -> AppConfig:
-    raw = yaml.safe_load(Path(config_path).read_text()) or {}
+def load_config() -> AppConfig:
+    config_path = ConfigFileSettings.model_validate({}).config_path
+    raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
     unknown = set(raw) - YAML_KEYS
     if unknown:
         raise UnknownConfigKeysError(config_path, unknown)

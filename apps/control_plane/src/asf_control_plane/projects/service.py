@@ -2,8 +2,6 @@ from uuid import UUID
 
 import structlog
 from psycopg.errors import UniqueViolation
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -25,17 +23,10 @@ SLUG_CONSTRAINT = "uq_projects_slug"
 GONE = ("deleting", "deleted")
 
 
-class HarnessSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="ASF_HARNESS_")
-
-    version: str = Field(default="0.1.0", pattern=r"^\d+\.\d+\.\d+$", max_length=40)
-
-
-def create_project(session: Session, new_project: ProjectCreate) -> ProjectRecord:
-    project = ProjectRecord(
-        **new_project.model_dump(),
-        harness_version=HarnessSettings.model_validate({}).version,
-    )
+def create_project(
+    session: Session, new_project: ProjectCreate, harness_version: str
+) -> ProjectRecord:
+    project = ProjectRecord(**new_project.model_dump(), harness_version=harness_version)
     session.add(project)
     try:
         session.commit()

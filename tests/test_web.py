@@ -1,8 +1,9 @@
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from asf_control_plane import web
-from asf_control_plane.main import create_app
+from conftest import LOCAL, control_plane_app
 from fastapi.testclient import TestClient
 
 INDEX = "<!doctype html><title>ASF</title>"
@@ -10,12 +11,13 @@ PROBLEM = "application/problem+json"
 
 
 @pytest.fixture
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     (tmp_path / "assets").mkdir()
     (tmp_path / "index.html").write_text(INDEX)
     (tmp_path / "assets" / "app.js").write_text("console.log('asf')")
     monkeypatch.setattr(web, "WEB_DIST", tmp_path)
-    return TestClient(create_app(), base_url="http://localhost", follow_redirects=False)
+    with TestClient(control_plane_app(), base_url=LOCAL, follow_redirects=False) as client:
+        yield client
 
 
 @pytest.mark.parametrize(
@@ -74,6 +76,6 @@ def test_without_a_build_the_api_still_serves(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(web, "WEB_DIST", tmp_path)
-    client = TestClient(create_app(), base_url="http://localhost")
-    assert client.get("/").status_code == 404
-    assert client.get("/healthz").status_code == 200
+    with TestClient(control_plane_app(), base_url=LOCAL) as client:
+        assert client.get("/").status_code == 404
+        assert client.get("/healthz").status_code == 200

@@ -1,14 +1,14 @@
 from typing import Any
 
 from asf_http import problems
-
-from asf_project_runtime.agents.errors import (
-    AgentNotFoundError,
-    ModelGatewayRejectedError,
-    ModelMaxTokensUsedUpError,
-    ModelNoAnswerError,
-    ModelUnreachableError,
+from asf_model_client import (
+    GatewayRejectedError,
+    MaxTokensReachedError,
+    ModelAnswerUnusableError,
+    ModelTemporarilyUnavailableError,
 )
+
+from asf_project_runtime.agents.errors import AgentNotFoundError
 from asf_project_runtime.sandboxes.errors import (
     ProjectHasNoReadySandboxError,
     SandboxCommandFailedError,
@@ -25,12 +25,12 @@ STATUS_CODES: problems.StatusCodes = {
     UnknownSandboxError: 404,
     ProjectHasNoReadySandboxError: 409,
     SandboxNotReadyError: 409,
-    ModelGatewayRejectedError: 502,
-    ModelMaxTokensUsedUpError: 502,
-    ModelNoAnswerError: 502,
+    GatewayRejectedError: 502,
+    MaxTokensReachedError: 502,
+    ModelAnswerUnusableError: 502,
     SandboxCommandFailedError: 502,
     SandboxServiceRejectedError: 502,
-    ModelUnreachableError: 503,
+    ModelTemporarilyUnavailableError: 503,
     SandboxesNotSetUpError: 503,
     SandboxServiceUnreachableError: 503,
     SandboxStoppedAnsweringError: 504,
