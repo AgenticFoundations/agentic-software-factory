@@ -1,15 +1,21 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter
+from fastapi.exceptions import RequestValidationError
 
 from asf_project_runtime.api import schemas
-from asf_project_runtime.sandboxes.base import SandboxRunner
+from asf_project_runtime.api.dependencies import SandboxRunnerDep
+from asf_project_runtime.api.responses import error_responses
+from asf_project_runtime.sandboxes.errors import (
+    ProjectHasNoReadySandboxError,
+    SandboxCommandFailedError,
+    SandboxesNotSetUpError,
+    SandboxNotReadyError,
+    SandboxServiceRejectedError,
+    SandboxServiceUnreachableError,
+    SandboxStoppedAnsweringError,
+    UnknownSandboxError,
+)
 
 router = APIRouter()
-
-
-def get_sandbox_runner(request: Request) -> SandboxRunner:
-    return request.app.state.sandbox_runner
 
 
 @router.post(
@@ -19,25 +25,20 @@ def get_sandbox_runner(request: Request) -> SandboxRunner:
     "ended. Temporary, for testing sandbox access until agents have tools.",
     responses={
         200: {"description": "The command ran or timed out; a failing command still answers 200."},
-        404: {"description": "The project has no sandbox with this id."},
-        409: {
-            "description": "No sandbox is ready: the project has none yet (or is stopped), or "
-            "the one named is still starting."
-        },
-        502: {
-            "description": "The sandbox service rejected the request, or the sandbox could not "
-            "run the command."
-        },
-        503: {
-            "description": "The sandbox service can't be reached, or sandboxes aren't set up for "
-            "this runtime; retry later."
-        },
-        504: {"description": "The sandbox stopped answering before the command ended."},
+        **error_responses(
+            UnknownSandboxError,
+            ProjectHasNoReadySandboxError,
+            SandboxNotReadyError,
+            RequestValidationError,
+            SandboxServiceRejectedError,
+            SandboxCommandFailedError,
+            SandboxServiceUnreachableError,
+            SandboxesNotSetUpError,
+            SandboxStoppedAnsweringError,
+        ),
     },
 )
-async def run_command(
-    body: schemas.RunRequest, runner: Annotated[SandboxRunner, Depends(get_sandbox_runner)]
-) -> schemas.RunResponse:
+async def run_command(body: schemas.RunRequest, runner: SandboxRunnerDep) -> schemas.RunResponse:
     result = await runner.run(
         sandbox_id=body.sandbox_id, command=body.command, timeout_seconds=body.timeout_seconds
     )

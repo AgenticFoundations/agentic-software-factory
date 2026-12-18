@@ -1,28 +1,25 @@
 from fastapi import APIRouter, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 
 from asf_control_plane.dependencies import SandboxStatusReaderDep, SessionDep
-from asf_control_plane.pagination import InvalidCursorError
+from asf_control_plane.errors import (
+    InvalidCursorError,
+    SandboxServiceRejectedError,
+    SandboxServiceUnavailableError,
+)
 from asf_control_plane.params import PageParams, ProjectIdPath
 from asf_control_plane.projects import service
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_control_plane.projects.errors import (
     ProjectDeletedError,
     ProjectNotActiveError,
+    ProjectNotDeletedError,
     ProjectNotFoundError,
     ProjectNotStoppedError,
     SlugTakenError,
 )
 from asf_control_plane.projects.schemas import Project, ProjectCreate, ProjectList, ProjectUpdate
-from asf_control_plane.responses import (
-    NOT_IMPLEMENTED_DETAIL,
-    VALIDATION_ERROR_RESPONSE,
-    created_response,
-    error_responses,
-)
-from asf_control_plane.sandbox_status import (
-    SandboxServiceRejectedError,
-    SandboxServiceUnavailableError,
-)
+from asf_control_plane.responses import created_response, error_responses
 from asf_control_plane.sandboxes import service as sandboxes
 from asf_control_plane.sandboxes.schemas import SandboxList
 
@@ -43,7 +40,7 @@ def to_project(record: ProjectRecord) -> Project:
     ),
     responses={
         201: created_response("The new project."),
-        **error_responses({409: SlugTakenError.detail, 422: VALIDATION_ERROR_RESPONSE}),
+        **error_responses(SlugTakenError, RequestValidationError),
     },
 )
 def create_project(
@@ -63,7 +60,7 @@ def create_project(
     description="Every project except those being deleted or deleted, newest first.",
     responses={
         200: {"description": "A page of projects."},
-        **error_responses({400: InvalidCursorError.detail, 422: VALIDATION_ERROR_RESPONSE}),
+        **error_responses(InvalidCursorError, RequestValidationError),
     },
 )
 def list_projects(page: PageParams, session: SessionDep) -> ProjectList:
@@ -77,7 +74,7 @@ def list_projects(page: PageParams, session: SessionDep) -> ProjectList:
     description="The project and its current state.",
     responses={
         200: {"description": "The project."},
-        **error_responses({404: ProjectNotFoundError.detail, 422: VALIDATION_ERROR_RESPONSE}),
+        **error_responses(ProjectNotFoundError, RequestValidationError),
     },
 )
 def get_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
@@ -90,13 +87,7 @@ def get_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
     description="Changes name, description or `max_sandboxes`. A deleted project can't be changed.",
     responses={
         200: {"description": "The updated project."},
-        **error_responses(
-            {
-                404: ProjectNotFoundError.detail,
-                409: ProjectDeletedError.detail,
-                422: VALIDATION_ERROR_RESPONSE,
-            }
-        ),
+        **error_responses(ProjectNotFoundError, ProjectDeletedError, RequestValidationError),
     },
 )
 def update_project(project_id: ProjectIdPath, body: ProjectUpdate, session: SessionDep) -> Project:
@@ -112,13 +103,7 @@ def update_project(project_id: ProjectIdPath, body: ProjectUpdate, session: Sess
     ),
     responses={
         200: {"description": "The project, now `stopping`."},
-        **error_responses(
-            {
-                404: ProjectNotFoundError.detail,
-                409: ProjectNotActiveError.detail,
-                422: VALIDATION_ERROR_RESPONSE,
-            }
-        ),
+        **error_responses(ProjectNotFoundError, ProjectNotActiveError, RequestValidationError),
     },
 )
 def stop_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
@@ -134,13 +119,7 @@ def stop_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
     ),
     responses={
         200: {"description": "The project, now `starting`."},
-        **error_responses(
-            {
-                404: ProjectNotFoundError.detail,
-                409: ProjectNotStoppedError.detail,
-                422: VALIDATION_ERROR_RESPONSE,
-            }
-        ),
+        **error_responses(ProjectNotFoundError, ProjectNotStoppedError, RequestValidationError),
     },
 )
 def start_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
@@ -157,13 +136,7 @@ def start_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
     ),
     responses={
         200: {"description": "The project, now `deleting`."},
-        **error_responses(
-            {
-                404: ProjectNotFoundError.detail,
-                409: ProjectDeletedError.detail,
-                422: VALIDATION_ERROR_RESPONSE,
-            }
-        ),
+        **error_responses(ProjectNotFoundError, ProjectDeletedError, RequestValidationError),
     },
 )
 def delete_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
@@ -180,12 +153,10 @@ def delete_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
     responses={
         200: {"description": "The project, now `active`."},
         **error_responses(
-            {
-                404: ProjectNotFoundError.detail,
-                409: "The project is not deleted.",
-                422: VALIDATION_ERROR_RESPONSE,
-                501: NOT_IMPLEMENTED_DETAIL,
-            }
+            ProjectNotFoundError,
+            ProjectNotDeletedError,
+            RequestValidationError,
+            NotImplementedError,
         ),
     },
 )
@@ -204,13 +175,11 @@ def restore_project(project_id: ProjectIdPath) -> Project:
     responses={
         200: {"description": "A page of sandboxes."},
         **error_responses(
-            {
-                400: InvalidCursorError.detail,
-                404: ProjectNotFoundError.detail,
-                422: VALIDATION_ERROR_RESPONSE,
-                502: SandboxServiceRejectedError.detail,
-                503: SandboxServiceUnavailableError.detail,
-            }
+            InvalidCursorError,
+            ProjectNotFoundError,
+            RequestValidationError,
+            SandboxServiceRejectedError,
+            SandboxServiceUnavailableError,
         ),
     },
 )

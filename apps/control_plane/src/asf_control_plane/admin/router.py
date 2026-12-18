@@ -1,22 +1,21 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Path, status
+from fastapi.exceptions import RequestValidationError
 
 from asf_control_plane.common import EXAMPLE_SANDBOX_ID
 from asf_control_plane.dependencies import SandboxStatusReaderDep
-from asf_control_plane.pagination import InvalidCursorError
-from asf_control_plane.params import PageParams, ProjectIdPath
-from asf_control_plane.projects.schemas import ProjectList
-from asf_control_plane.responses import (
-    NOT_IMPLEMENTED_DETAIL,
-    VALIDATION_ERROR_RESPONSE,
-    error_responses,
-)
-from asf_control_plane.sandbox_status import (
+from asf_control_plane.errors import (
+    InvalidCursorError,
     SandboxServiceRejectedError,
     SandboxServiceUnavailableError,
 )
+from asf_control_plane.params import PageParams, ProjectIdPath
+from asf_control_plane.projects.errors import ProjectNotFoundError
+from asf_control_plane.projects.schemas import ProjectList
+from asf_control_plane.responses import error_responses
 from asf_control_plane.sandboxes import service as sandboxes
+from asf_control_plane.sandboxes.errors import SandboxNotFoundError
 from asf_control_plane.sandboxes.schemas import SandboxList
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -33,7 +32,7 @@ SandboxIdPath = Annotated[
     description="Every project, including deleted ones, newest first.",
     responses={
         200: {"description": "A page of projects."},
-        **error_responses({422: VALIDATION_ERROR_RESPONSE, 501: NOT_IMPLEMENTED_DETAIL}),
+        **error_responses(RequestValidationError, NotImplementedError),
     },
 )
 def list_all_projects(page: PageParams) -> ProjectList:
@@ -47,12 +46,10 @@ def list_all_projects(page: PageParams) -> ProjectList:
     responses={
         200: {"description": "A page of sandboxes."},
         **error_responses(
-            {
-                400: InvalidCursorError.detail,
-                422: VALIDATION_ERROR_RESPONSE,
-                502: SandboxServiceRejectedError.detail,
-                503: SandboxServiceUnavailableError.detail,
-            }
+            InvalidCursorError,
+            RequestValidationError,
+            SandboxServiceRejectedError,
+            SandboxServiceUnavailableError,
         ),
     },
 )
@@ -72,11 +69,10 @@ def list_all_sandboxes(page: PageParams, reader: SandboxStatusReaderDep) -> Sand
     responses={
         204: {"description": "Sandbox deleted."},
         **error_responses(
-            {
-                404: "Project or sandbox not found.",
-                422: VALIDATION_ERROR_RESPONSE,
-                501: NOT_IMPLEMENTED_DETAIL,
-            }
+            ProjectNotFoundError,
+            SandboxNotFoundError,
+            RequestValidationError,
+            NotImplementedError,
         ),
     },
 )

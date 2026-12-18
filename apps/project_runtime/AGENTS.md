@@ -5,7 +5,7 @@ One per project, released as the harness (`harness/vX.Y.Z`): runs the project's 
 ## Rules
 - Users reach the runtime only through the control plane's forward, which reaches routes under `/public` and nothing else. Put a route there only if any user of the project may call it; everything else stays outside `/public`.
 - The forward passes no credentials or cookies, and only content headers come back: don't rely on cookies, `Set-Cookie`, redirects or custom response headers.
-- Each role folder has a `base.py`: a `Protocol` interface, the result types it returns, and the role's own errors. It imports no product and nothing from FastAPI.
+- Each role folder has a `base.py`, a `Protocol` interface and the result types it returns, and an `errors.py`, the role's own errors (`ProjectRuntimeError` subclasses carrying only their `detail`). Neither imports a product or FastAPI.
 - One module per product implements that interface and is the only one that imports the product's package; implementations raise the role's errors, never HTTP errors.
 - `main.py` is the only place that chooses an implementation; `api/`, and later `loop/` and `tools/`, depend only on the interface.
 
@@ -13,10 +13,10 @@ One per project, released as the harness (`harness/vX.Y.Z`): runs the project's 
 One process, one event loop. Layers, highest first — a layer never imports one above it (the
 import-linter contract in the root pyproject.toml enforces it): api, then chats or loop, then
 agents, then tools, then workgraph or sandboxes.
-- `api/`: the thin HTTP edge — routes per resource, request and response models in `schemas.py`; no business logic.
+- `api/`: the thin HTTP edge — routes per resource, request and response models in `schemas.py`, each error's HTTP status in the one table in `responses.py`, and the objects `main.py` builds at startup reach routes through `dependencies.py`; no business logic.
 - `chats/` (planned): user chats with the project's agents: starting background runs, streaming their events.
 - `loop/` (planned): the work loop: picks, claims and applies work items; never runs git itself.
-- `agents/`: the agents and the definitions they are loaded from; its `base.py` (the Runner) comes with the run backbone, so `service.py` holds its errors for now.
+- `agents/`: the agents and the definitions they are loaded from; its `base.py` (the Runner) comes with the run backbone.
 - `tools/` (planned): the tools agents can call.
 - `workgraph/` (planned): the work graph the agents talk through; Beads today, in workgraph/beads.py (bd in server mode against the Dolt server beside the runtime).
 - `sandboxes/`: the SandboxRunner interface (base.py) and its OpenSandbox implementation (opensandbox.py).

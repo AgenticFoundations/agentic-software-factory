@@ -21,7 +21,3 @@ class SandboxServiceSettings(BaseSettings):
     # reached by another address (development).
     api_host: str | None = None
     project_id: UUID | None = Field(default=None, validation_alias="ASF_PROJECT_ID")
-
-
-def get_sandbox_settings() -> SandboxServiceSettings:
-    return SandboxServiceSettings()

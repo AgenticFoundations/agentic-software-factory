@@ -5,8 +5,6 @@ from uuid import UUID
 from asf_contracts.agents import PublishedAgent
 from asf_contracts.policies import PermissionPolicy
 
-from asf_control_plane.errors import ControlPlaneError
-
 
 @dataclass(frozen=True)
 class ProjectRef:
@@ -41,23 +39,3 @@ class SandboxProvider(Protocol):
         Idempotent; a sandbox removed by other means is recreated.
         """
         ...
-
-
-class ResourcesConflictError(ControlPlaneError):
-    status = 409
-    detail = "The project's name is already used by resources outside ASF."
-
-
-class ResourcesRejectedError(ControlPlaneError):
-    status = 502
-    detail = "The project's resources could not be set up or removed."
-
-
-class ResourcesNotStartingError(ControlPlaneError):
-    status = 502
-    detail = "The project's runtime does not start."
-
-
-class ResourcesUnavailableError(ControlPlaneError):
-    status = 503
-    detail = "Project resources are temporarily unavailable."

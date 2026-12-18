@@ -14,6 +14,7 @@ members = [
     "asf",
     "asf-contracts",
     "asf-control-plane",
+    "asf-http",
     "asf-model-client",
     "asf-project-runtime",
     "asf-sandbox-runtime",
@@ -256,6 +257,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "asf-contracts" },
     { name = "asf-control-plane" },
+    { name = "asf-http" },
     { name = "asf-model-client" },
     { name = "asf-project-runtime" },
     { name = "asf-sandbox-runtime" },
@@ -285,6 +287,7 @@ dev = [
 requires-dist = [
     { name = "asf-contracts", editable = "packages/contracts" },
     { name = "asf-control-plane", editable = "apps/control_plane" },
+    { name = "asf-http", editable = "packages/http" },
     { name = "asf-model-client", editable = "packages/model_client" },
     { name = "asf-project-runtime", editable = "apps/project_runtime" },
     { name = "asf-sandbox-runtime", editable = "apps/sandbox_runtime" },
@@ -333,6 +336,7 @@ dependencies = [
     { name = "alembic" },
     { name = "anyio" },
     { name = "asf-contracts" },
+    { name = "asf-http" },
     { name = "asf-model-client" },
     { name = "asgi-correlation-id" },
     { name = "fastapi" },
@@ -359,6 +363,7 @@ requires-dist = [
     { name = "alembic" },
     { name = "anyio" },
     { name = "asf-contracts", editable = "packages/contracts" },
+    { name = "asf-http", editable = "packages/http" },
     { name = "asf-model-client", editable = "packages/model_client" },
     { name = "asgi-correlation-id" },
     { name = "fastapi" },
@@ -378,6 +383,25 @@ requires-dist = [
     { name = "structlog" },
     { name = "urllib3" },
     { name = "uvicorn" },
+]
+
+[[package]]
+name = "asf-http"
+version = "0.0.0"
+source = { editable = "packages/http" }
+dependencies = [
+    { name = "asgi-correlation-id" },
+    { name = "fastapi" },
+    { name = "fastapi-problem-details" },
+    { name = "structlog" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "asgi-correlation-id" },
+    { name = "fastapi" },
+    { name = "fastapi-problem-details" },
+    { name = "structlog" },
 ]
 
 [[package]]
@@ -405,9 +429,9 @@ version = "0.0.0"
 source = { editable = "apps/project_runtime" }
 dependencies = [
     { name = "asf-contracts" },
+    { name = "asf-http" },
     { name = "asf-model-client" },
     { name = "fastapi" },
-    { name = "fastapi-problem-details" },
     { name = "httpx" },
     { name = "logfire" },
     { name = "opensandbox" },
@@ -422,9 +446,9 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "asf-contracts", editable = "packages/contracts" },
+    { name = "asf-http", editable = "packages/http" },
     { name = "asf-model-client", editable = "packages/model_client" },
     { name = "fastapi" },
-    { name = "fastapi-problem-details" },
     { name = "httpx" },
     { name = "logfire", specifier = "==6.2.0" },
     { name = "opensandbox" },

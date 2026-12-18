@@ -9,6 +9,7 @@ dependencies = [
   "asf-model-client",
   "asf-sandbox-runtime",
   "asf-project-runtime",
+  "asf-http",
 ]
 
 [dependency-groups]
@@ -41,6 +42,7 @@ members = [
   "packages/model_client",
   "apps/sandbox_runtime",
   "apps/project_runtime",
+  "packages/http",
 ]
 
 [tool.uv.sources]
@@ -49,6 +51,7 @@ asf-contracts = { workspace = true }
 asf-model-client = { workspace = true }
 asf-sandbox-runtime = { workspace = true }
 asf-project-runtime = { workspace = true }
+asf-http = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -133,13 +136,14 @@ root_packages = [
   "asf_model_client",
   "asf_sandbox_runtime",
   "asf_project_runtime",
+  "asf_http",
 ]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Shared packages never import apps"
 type = "forbidden"
-source_modules = ["asf_contracts", "asf_model_client"]
+source_modules = ["asf_contracts", "asf_model_client", "asf_http"]
 forbidden_modules = ["asf_control_plane", "asf_sandbox_runtime", "asf_project_runtime"]
 
 [[tool.importlinter.contracts]]
@@ -154,7 +158,6 @@ source_modules = [
   "asf_control_plane.pagination",
   "asf_control_plane.params",
   "asf_control_plane.resources",
-  "asf_control_plane.responses",
   "asf_control_plane.runtime_access",
   "asf_control_plane.sandbox_status",
   "asf_control_plane.web",

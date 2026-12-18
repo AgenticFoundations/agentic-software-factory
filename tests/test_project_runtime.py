@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 import yaml
 from asf_project_runtime.agents.service import get_model
-from asf_project_runtime.api.models import get_request_model
+from asf_project_runtime.api.dependencies import get_request_model
 from asf_project_runtime.main import create_app
 from fastapi.testclient import TestClient
 from pydantic_ai.exceptions import ModelHTTPError, ModelServerError
@@ -90,13 +90,13 @@ def test_ask_returns_the_answer_and_forwards_max_tokens() -> None:
         pytest.param(
             raising(503, temporary=True),
             503,
-            "Model unavailable. Try again later.",
+            "The model is unreachable, overloaded or rate-limited. Try again later.",
             id="temporary-is-503",
         ),
         pytest.param(
             raising(401, temporary=False),
             502,
-            "The gateway rejected the request.",
+            "The gateway rejected the request: bad key, unknown model alias or prompt too long.",
             id="refused-is-502",
         ),
         pytest.param(

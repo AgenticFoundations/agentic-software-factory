@@ -20,14 +20,12 @@ from opensandbox.models.execd import Execution, RunCommandOpts
 from opensandbox.models.sandboxes import SandboxFilter
 from opensandbox.sandbox import Sandbox
 
-from asf_project_runtime.sandboxes.base import (
-    MAX_OUTPUT,
+from asf_project_runtime.sandboxes.base import MAX_OUTPUT, RunResult, SandboxRunner
+from asf_project_runtime.sandboxes.errors import (
     ProjectHasNoReadySandboxError,
-    RunResult,
     SandboxCommandFailedError,
     SandboxesNotSetUpError,
     SandboxNotReadyError,
-    SandboxRunner,
     SandboxServiceRejectedError,
     SandboxServiceUnreachableError,
     SandboxStoppedAnsweringError,

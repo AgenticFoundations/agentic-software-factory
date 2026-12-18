@@ -9,7 +9,8 @@ The single control plane: provisions projects (namespace and runtime, plus their
 - API descriptions and error messages describe what clients observe, never the implementation (no Kubernetes, namespaces, cluster); `tests/test_openapi_docs.py` enforces it.
 - Features reach project resources only through the `Resources` and `SandboxProvider` interfaces, and requests read sandboxes only through `SandboxStatusReader`; only their implementations import `kubernetes` and the OpenSandbox SDK.
 - Requests only record what users want (a project's `state`); the reconciler alone brings resources in line. Never provision inside a request.
-- Errors: features raise a `ControlPlaneError` subclass (`status`, `detail`); it becomes RFC 9457 problem details. Never include upstream bodies or internals.
+- Errors: features raise a `ControlPlaneError` subclass from their `errors.py`; it carries only its `detail`. Its HTTP status is in the one table in `responses.py`, which also documents a route's errors (`error_responses(...)`). They become RFC 9457 problem details. Never include upstream bodies or internals.
+- Shared objects (engine, clients, the model factory) are built once at startup in `dependencies.py` and reach routes as its `...Dep` dependencies.
 - A feature's router only parses and returns; logic lives in its `service.py`, errors in `errors.py`, tables in `entities.py`.
 - Unbuilt endpoints `raise NotImplementedError` (a 501 problem). When a router gets its first real endpoint, declare 501 on its remaining stubs instead of the router.
 

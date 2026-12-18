@@ -3,8 +3,6 @@ from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
 
-from asf_control_plane.errors import ControlPlaneError
-
 SandboxPhase = Literal["starting", "ready", "stopped", "failed", "unknown"]
 
 
@@ -25,13 +23,3 @@ class SandboxStatusReader(Protocol):
         Changes nothing, so requests may use it.
         """
         ...
-
-
-class SandboxServiceRejectedError(ControlPlaneError):
-    status = 502
-    detail = "The sandbox service rejected the request."
-
-
-class SandboxServiceUnavailableError(ControlPlaneError):
-    status = 503
-    detail = "The sandbox service is temporarily unavailable."

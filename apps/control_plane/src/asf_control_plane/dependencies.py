@@ -1,12 +1,12 @@
 import os
-from collections.abc import Callable, Iterator
-from functools import lru_cache
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager
 from typing import Annotated, Self
 
 import httpx
 from asf_model_client import build_model, load_config
 from dotenv import dotenv_values
-from fastapi import Depends
+from fastapi import Depends, FastAPI, Request
 from pydantic import model_validator
 from pydantic_ai.models import Model
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,7 +14,6 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from asf_control_plane.db import DatabaseSettings, create_db_engine
-from asf_control_plane.resources.interface import Resources, SandboxProvider
 from asf_control_plane.resources.kubernetes import (
     KubernetesResources,
     RuntimeGatewaySettings,
@@ -36,10 +35,8 @@ def load_asf_env(path: str) -> None:
             os.environ.setdefault(key, value)
 
 
-@lru_cache
-def get_role_model_factory() -> RoleModelFactory:
-    load_asf_env(".env")
-    config = load_config(os.environ.get("ASF_CONFIG_PATH", "config/asf.yaml"))
+def role_model_factory(config_path: str) -> RoleModelFactory:
+    config = load_config(config_path)
     models = {
         config.model_alias_for(role): build_model(config, role) for role in config.role_models
     }
@@ -48,20 +45,6 @@ def get_role_model_factory() -> RoleModelFactory:
         return models[config.model_alias_for(role)]
 
     return model_for
-
-
-@lru_cache
-def get_engine() -> Engine:
-    load_asf_env(".env")
-    return create_db_engine(DatabaseSettings.model_validate({}).url.get_secret_value())
-
-
-def get_session(engine: Annotated[Engine, Depends(get_engine)]) -> Iterator[Session]:
-    with Session(engine) as session:
-        yield session
-
-
-SessionDep = Annotated[Session, Depends(get_session)]
 
 
 class RuntimeSettings(BaseSettings):
@@ -79,65 +62,64 @@ class RuntimeSettings(BaseSettings):
         return self
 
 
-@lru_cache
-def get_runtime_gateway() -> RuntimeGatewaySettings:
+def runtime_access(settings: RuntimeSettings, cluster: RuntimeAccess) -> RuntimeAccess:
+    return SharedRuntime(settings.url.rstrip("/")) if settings.url else cluster
+
+
+@asynccontextmanager
+async def shared_objects(app: FastAPI) -> AsyncIterator[None]:
+    # Built at startup, so bad config fails it. The engine connects lazily: a down database won't.
     load_asf_env(".env")
-    return RuntimeGatewaySettings.model_validate({})
-
-
-@lru_cache
-def get_runtime_sandbox_service() -> RuntimeSandboxSettings:
-    load_asf_env(".env")
-    return RuntimeSandboxSettings.model_validate({})
-
-
-@lru_cache
-def get_kubernetes() -> KubernetesResources:
-    load_asf_env(".env")
-    return KubernetesResources(
-        create_api_client(), get_runtime_gateway(), get_runtime_sandbox_service()
-    )
-
-
-def get_resources() -> Resources:
-    return get_kubernetes()
-
-
-@lru_cache
-def get_sandbox_service() -> OpenSandbox:
-    load_asf_env(".env")
-    return OpenSandbox(SandboxServiceSettings.model_validate({}))
-
-
-def get_sandbox_provider() -> SandboxProvider:
-    return get_sandbox_service()
-
-
-def get_sandbox_status_reader() -> SandboxStatusReader:
-    return get_sandbox_service()
-
-
-SandboxStatusReaderDep = Annotated[SandboxStatusReader, Depends(get_sandbox_status_reader)]
-
-
-@lru_cache
-def get_runtime_access() -> RuntimeAccess:
-    load_asf_env(".env")
-    if url := RuntimeSettings().url:
-        return SharedRuntime(url.rstrip("/"))
-    return get_kubernetes()
-
-
-@lru_cache
-def get_runtime_http() -> httpx.AsyncClient:
+    state = app.state
+    state.role_models = role_model_factory(os.environ.get("ASF_CONFIG_PATH", "config/asf.yaml"))
+    runtime_settings = RuntimeSettings.model_validate({})
+    gateway = RuntimeGatewaySettings.model_validate({})
+    runtime_sandboxes = RuntimeSandboxSettings.model_validate({})
+    state.sandbox_service = OpenSandbox(SandboxServiceSettings.model_validate({}))
+    state.resources = KubernetesResources(create_api_client(), gateway, runtime_sandboxes)
+    state.runtime_access = runtime_access(runtime_settings, state.resources)
     # No read timeout short enough to cut a chat stream while the agent waits on a slow model,
     # but a bound, so an abandoned stream can't hold a connection forever. No connection cap:
     # every open stream holds one, and a cap would report busy runtimes as unreachable.
-    return httpx.AsyncClient(
+    state.runtime_http = httpx.AsyncClient(
         timeout=httpx.Timeout(10, read=300),
         limits=httpx.Limits(max_connections=None, max_keepalive_connections=20),
     )
+    state.engine = create_db_engine(DatabaseSettings.model_validate({}).url.get_secret_value())
+    try:
+        yield
+    finally:
+        await state.runtime_http.aclose()
+        state.engine.dispose()
 
 
+def get_role_model_factory(request: Request) -> RoleModelFactory:
+    return request.app.state.role_models
+
+
+def get_engine(request: Request) -> Engine:
+    return request.app.state.engine
+
+
+def get_session(engine: Annotated[Engine, Depends(get_engine)]) -> Iterator[Session]:
+    with Session(engine) as session:
+        yield session
+
+
+def get_sandbox_status_reader(request: Request) -> SandboxStatusReader:
+    return request.app.state.sandbox_service
+
+
+def get_runtime_access(request: Request) -> RuntimeAccess:
+    return request.app.state.runtime_access
+
+
+def get_runtime_http(request: Request) -> httpx.AsyncClient:
+    return request.app.state.runtime_http
+
+
+RoleModelFactoryDep = Annotated[RoleModelFactory, Depends(get_role_model_factory)]
+SessionDep = Annotated[Session, Depends(get_session)]
+SandboxStatusReaderDep = Annotated[SandboxStatusReader, Depends(get_sandbox_status_reader)]
 RuntimeAccessDep = Annotated[RuntimeAccess, Depends(get_runtime_access)]
 RuntimeHttpDep = Annotated[httpx.AsyncClient, Depends(get_runtime_http)]
