@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 import yaml
 from asf_contracts.agents import PublishedAgent
+from asf_contracts.policies import PermissionPolicy
 from asf_control_plane.resources.interface import (
     ProjectRef,
     ResourcesConflictError,
@@ -56,12 +57,32 @@ def resources(api_client: client.ApiClient) -> KubernetesResources:
     return KubernetesResources(api_client, GATEWAY, SANDBOXES)
 
 
+POLICIES = (
+    PermissionPolicy(name="read_only", description="Reads files and fetches branches."),
+    PermissionPolicy(name="code", description="Also edits code and pushes."),
+)
+
+
 def new_project() -> ProjectRef:
-    return ProjectRef(id=uuid4(), slug=f"p-{uuid4().hex[:8]}", harness_version="1.2.3")
+    return ProjectRef(
+        id=uuid4(),
+        slug=f"p-{uuid4().hex[:8]}",
+        harness_version="1.2.3",
+        agents=(),
+        permission_policies=POLICIES,
+        sandbox_count=0,
+    )
 
 
 def same_slug_other_project(project: ProjectRef) -> ProjectRef:
-    return ProjectRef(id=uuid4(), slug=project.slug, harness_version=project.harness_version)
+    return ProjectRef(
+        id=uuid4(),
+        slug=project.slug,
+        harness_version=project.harness_version,
+        agents=(),
+        permission_policies=(),
+        sandbox_count=0,
+    )
 
 
 def as_dict(api_client: client.ApiClient, resource: object) -> dict[str, Any]:
@@ -357,6 +378,11 @@ def read_agents(api_client: client.ApiClient, namespace: str) -> list[dict[str, 
     return yaml.safe_load(as_dict(api_client, config_map)["data"]["agents.yaml"])
 
 
+def read_policies(api_client: client.ApiClient, namespace: str) -> list[dict[str, str]]:
+    config_map = client.CoreV1Api(api_client).read_namespaced_config_map("agents", namespace)
+    return yaml.safe_load(as_dict(api_client, config_map)["data"]["policies.yaml"])
+
+
 def test_ensure_publishes_the_projects_agents_to_its_runtime(
     resources: KubernetesResources, api_client: client.ApiClient
 ) -> None:
@@ -364,9 +390,17 @@ def test_ensure_publishes_the_projects_agents_to_its_runtime(
     name = f"asf-{project.slug}"
     resources.ensure(project)
     assert read_agents(api_client, name) == []
+    assert read_policies(api_client, name) == [
+        {"name": "read_only", "description": "Reads files and fetches branches."},
+        {"name": "code", "description": "Also edits code and pushes."},
+    ]
     pod_spec = read_runtime(api_client, "deployment", name)["spec"]["template"]["spec"]
     container = pod_spec["containers"][0]
     assert {"name": "ASF_AGENTS_PATH", "value": "/etc/asf/agents/agents.yaml"} in container["env"]
+    assert {
+        "name": "ASF_PERMISSION_POLICIES_PATH",
+        "value": "/etc/asf/agents/policies.yaml",
+    } in container["env"]
     assert container["volumeMounts"] == [
         {"name": "agents", "mountPath": "/etc/asf/agents", "readOnly": True}
     ]
@@ -376,8 +410,9 @@ def test_ensure_publishes_the_projects_agents_to_its_runtime(
         agent_key="chat",
         name="chat-1",
         system_prompt="Be brief.",
-        tools=("run_command",),
+        tools=(),
         capabilities=("chat",),
+        permission_policy="code",
     )
     generation = read_runtime(api_client, "deployment", name)["metadata"]["generation"]
     resources.ensure(dataclasses.replace(project, agents=(agent,)))
@@ -389,8 +424,9 @@ def test_ensure_publishes_the_projects_agents_to_its_runtime(
             "agent_key": "chat",
             "name": "chat-1",
             "system_prompt": "Be brief.",
-            "tools": ["run_command"],
+            "tools": [],
             "capabilities": ["chat"],
+            "permission_policy": "code",
         }
     ]
 

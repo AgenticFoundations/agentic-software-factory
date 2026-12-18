@@ -2,6 +2,10 @@
 
 The runtime runs one project's agents and owns the project's conversations and data. It runs one per project, in the project's namespace, is released as the harness, and the control plane forwards users to it.
 
+## Agents
+
+The runtime reads its agents from the `agents` ConfigMap the control plane publishes. An agent whose permission policy this harness doesn't know is not served; the project's other agents are.
+
 ## Roles and today's products
 
 The runtime talks to roles, not products. Each role has exactly one adapter file that imports its product, so swapping a product means adding one module and changing one line in `main.py`:

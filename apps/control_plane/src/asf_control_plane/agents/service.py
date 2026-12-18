@@ -5,7 +5,7 @@ import structlog
 import yaml
 from asf_contracts.agents import PublishedAgent
 from psycopg.errors import UniqueViolation
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
 from sqlalchemy import Connection, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -19,7 +19,10 @@ from asf_control_plane.agents.errors import (
     AgentsReadOnlyError,
     ProjectAgentNotFoundError,
 )
-from asf_control_plane.agents.schemas import AgentDefinition, ProjectAgentCreate
+from asf_control_plane.agents.schemas import (
+    AgentDefinition,
+    ProjectAgentCreate,
+)
 from asf_control_plane.pagination import paginate
 from asf_control_plane.projects.service import GONE, get_project, get_project_for_update
 
@@ -30,15 +33,18 @@ log = structlog.stdlib.get_logger(__name__)
 DEFINITIONS_DIR = Path(__file__).parent / "definitions"
 
 
-class DefinitionFile(AgentDefinition):
+class AgentDefinitionFile(AgentDefinition):
     # A typo in a file must fail at startup instead of silently dropping the field.
     model_config = ConfigDict(extra="forbid")
 
+    # No tool exists yet; a definition that names one is refused at startup.
+    tools: list[str] = Field(max_length=0)
 
-def load_catalog(directory: Path) -> dict[str, AgentDefinition]:
+
+def load_catalog(directory: Path) -> dict[str, AgentDefinitionFile]:
     return {
-        path.stem: DefinitionFile.model_validate(
-            {**yaml.safe_load(path.read_text()), "key": path.stem}
+        path.stem: AgentDefinitionFile.model_validate(
+            {**yaml.safe_load(path.read_text(encoding="utf-8")), "key": path.stem}
         )
         for path in directory.glob("*.yaml")
     }
@@ -164,6 +170,7 @@ def published_agents(connection: Connection) -> dict[UUID, tuple[PublishedAgent,
                 system_prompt=definition.system_prompt,
                 tools=tuple(definition.tools),
                 capabilities=tuple(definition.capabilities),
+                permission_policy=definition.permission_policy,
             )
         )
     return {project_id: tuple(project_agents) for project_id, project_agents in agents.items()}

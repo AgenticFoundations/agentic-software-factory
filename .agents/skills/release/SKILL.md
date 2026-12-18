@@ -32,6 +32,7 @@ A release is planned as an unreleased Jira version before any of its work starts
 
 - Release only from `main`, at a commit whose CI is green.
 - Never move, delete or reuse a tag. A bad release is fixed by a new patch release.
+- Release the control plane before a harness that needs a field the control plane newly publishes.
 - Ask the user before each outward step: pushing the tag (A), publishing the GitHub release (B), releasing the Jira version (C). Approval for one doesn't cover the next unless the user approves them together.
 - If a step fails midway, stop and report exactly what was and wasn't created.
 
