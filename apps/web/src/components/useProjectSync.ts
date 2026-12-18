@@ -2,10 +2,12 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import {
   getGetProjectQueryKey,
-  getListProjectsQueryKey,
   type Project,
 } from "@/api/generated/controlPlane";
-import { useCacheProject } from "@/components/useCacheProject";
+import {
+  invalidateProjectLists,
+  useCacheProject,
+} from "@/components/useCacheProject";
 
 // Every project write returns a full snapshot; these callbacks keep the cache
 // consistent with the server whichever outcome arrives.
@@ -25,7 +27,7 @@ export function useProjectSync(projectId: string): {
       void client.invalidateQueries({
         queryKey: getGetProjectQueryKey(projectId),
       });
-      void client.invalidateQueries({ queryKey: getListProjectsQueryKey() });
+      invalidateProjectLists(client);
     },
   };
 }

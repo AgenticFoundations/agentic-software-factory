@@ -6,10 +6,9 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import LinearProgress from "@mui/material/LinearProgress";
 import MenuItem from "@mui/material/MenuItem";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { type JSX } from "react";
-import { Controller, FormProvider, useForm } from "react-hook-form";
+import { FormProvider, useWatch, useForm } from "react-hook-form";
 
 import {
   useAddProjectAgent,
@@ -37,6 +36,10 @@ export function AddAgentDialog({
     resolver: zodResolver(newAgentSchema, { error: agentFieldError }),
     defaultValues: { agent_key: "", name: "" },
   });
+  const agentKey = useWatch({ control: form.control, name: "agent_key" });
+  const selected = catalog.data?.items.find(
+    (definition) => definition.key === agentKey,
+  );
   const callbacks = useProjectAgentSync(projectId);
   const add = useAddProjectAgent({
     mutation: {
@@ -79,42 +82,24 @@ export function AddAgentDialog({
                 disabled={add.isPending}
                 className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0 pt-1"
               >
-                <Controller
+                <FormTextField
                   name="agent_key"
-                  control={form.control}
-                  render={({ field, fieldState }) => {
-                    const selected = catalog.data.items.find(
-                      (definition) => definition.key === field.value,
-                    );
-                    return (
-                      <>
-                        <TextField
-                          {...field}
-                          select
-                          required
-                          label="Agent"
-                          fullWidth
-                          error={fieldState.invalid}
-                          helperText={fieldState.error?.message}
-                        >
-                          {catalog.data.items.map((definition) => (
-                            <MenuItem
-                              key={definition.key}
-                              value={definition.key}
-                            >
-                              {definition.name}
-                            </MenuItem>
-                          ))}
-                        </TextField>
-                        {selected && (
-                          <Typography variant="caption" color="textSecondary">
-                            {selected.description}
-                          </Typography>
-                        )}
-                      </>
-                    );
-                  }}
-                />
+                  select
+                  required
+                  label="Agent"
+                  fullWidth
+                >
+                  {catalog.data.items.map((definition) => (
+                    <MenuItem key={definition.key} value={definition.key}>
+                      {definition.name}
+                    </MenuItem>
+                  ))}
+                </FormTextField>
+                {selected !== undefined && (
+                  <Typography variant="caption" color="textSecondary">
+                    {selected.description}
+                  </Typography>
+                )}
                 <FormTextField
                   name="name"
                   label="Name"

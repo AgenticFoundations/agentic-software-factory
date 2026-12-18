@@ -1,14 +1,14 @@
 import { z } from "zod";
 
 import * as agentApi from "@/api/generated/controlPlane.zod";
+import { tooBigMessage, trimValue } from "@/components/schemaRules";
 
 export const agentNameMaxLength = agentApi.addProjectAgentBodyNameOneMax;
 
-// The API keeps surrounding whitespace, so trim here; a blank name means "use the default".
+// A blank name means "use the default".
 export const newAgentSchema = agentApi.AddProjectAgentBody.extend({
   name: z.preprocess((value) => {
-    if (typeof value !== "string") return value;
-    const trimmed = value.trim();
+    const trimmed = trimValue(value);
     return trimmed === "" ? null : trimmed;
   }, agentApi.AddProjectAgentBody.shape.name),
 });
@@ -23,6 +23,6 @@ export function agentFieldError(
       ? "Pick an agent to add."
       : "Remove control characters from the name.";
   if (issue.code === "too_big" && issue.origin === "string")
-    return `Use at most ${String(issue.maximum)} characters.`;
+    return tooBigMessage(issue);
   return undefined;
 }
