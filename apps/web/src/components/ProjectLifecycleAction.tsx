@@ -1,12 +1,6 @@
 import PlayArrowOutlined from "@mui/icons-material/PlayArrowOutlined";
 import StopCircleOutlined from "@mui/icons-material/StopCircleOutlined";
-import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
-import Dialog from "@mui/material/Dialog";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogContentText from "@mui/material/DialogContentText";
-import DialogTitle from "@mui/material/DialogTitle";
 import { useState, type JSX } from "react";
 
 import {
@@ -14,7 +8,9 @@ import {
   useStartProject,
   useStopProject,
 } from "@/api/generated/controlPlane";
-import { useProjectLifecycleCallbacks } from "@/components/useCacheProject";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { MutationError } from "@/components/MutationError";
+import { useProjectSync } from "@/components/useProjectSync";
 
 export function StopProject({
   project,
@@ -23,7 +19,7 @@ export function StopProject({
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const stop = useStopProject({
-    mutation: useProjectLifecycleCallbacks(project.id),
+    mutation: useProjectSync(project.id),
   });
   function close(): void {
     setOpen(false);
@@ -41,35 +37,20 @@ export function StopProject({
       >
         Stop project
       </Button>
-      <Dialog
+      <ConfirmDialog
         open={open}
-        onClose={stop.isPending ? undefined : close}
-        maxWidth="xs"
+        title={`Stop ${project.name}?`}
+        description="Stopping removes all sandboxes and their files. Your project settings are kept. Starting again creates fresh sandboxes."
+        confirmLabel="Stop project"
+        confirmColor="error"
+        isPending={stop.isPending}
+        onConfirm={() => {
+          stop.mutate({ projectId: project.id });
+        }}
+        onClose={close}
       >
-        <DialogTitle>Stop {project.name}?</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            Stopping removes all sandboxes and their files. Your project
-            settings are kept. Starting again creates fresh sandboxes.
-          </DialogContentText>
-          {stop.isError && <Alert severity="error">{stop.error.message}</Alert>}
-        </DialogContent>
-        <DialogActions>
-          <Button disabled={stop.isPending} onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            color="error"
-            loading={stop.isPending}
-            onClick={() => {
-              stop.mutate({ projectId: project.id });
-            }}
-          >
-            Stop project
-          </Button>
-        </DialogActions>
-      </Dialog>
+        <MutationError mutation={stop} className="mt-2" />
+      </ConfirmDialog>
     </>
   );
 }
@@ -80,7 +61,7 @@ export function StartProject({
   readonly project: Project;
 }): JSX.Element {
   const start = useStartProject({
-    mutation: useProjectLifecycleCallbacks(project.id),
+    mutation: useProjectSync(project.id),
   });
   return (
     <>
@@ -94,11 +75,7 @@ export function StartProject({
       >
         Start project
       </Button>
-      {start.isError && (
-        <Alert severity="error" className="col-span-full wrap-anywhere">
-          {start.error.message}
-        </Alert>
-      )}
+      <MutationError mutation={start} className="col-span-full wrap-anywhere" />
     </>
   );
 }

@@ -1,11 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { getGetProjectSuspenseQueryOptions } from "@/api/generated/controlPlane";
-import {
-  ProjectError,
-  ProjectLayout,
-  ProjectPending,
-} from "@/components/ProjectLayout";
+import { ProjectLayout } from "@/components/ProjectLayout";
+import { RouteError } from "@/components/RouteError";
+import { RoutePending } from "@/components/RoutePending";
 
 export const Route = createFileRoute("/projects/$projectId")({
   loader: ({ context, params }) =>
@@ -16,7 +14,13 @@ export const Route = createFileRoute("/projects/$projectId")({
     }),
   // Switching projects remounts the layout, so drafts and the chat dock don't carry over.
   remountDeps: ({ params }) => params.projectId,
-  pendingComponent: ProjectPending,
-  errorComponent: ProjectError,
+  pendingComponent: () => <RoutePending title="Loading project" />,
+  errorComponent: (properties) => (
+    <RouteError
+      {...properties}
+      title="Couldn't load project"
+      root={{ label: "Projects", to: "/projects" }}
+    />
+  ),
   component: ProjectLayout,
 });

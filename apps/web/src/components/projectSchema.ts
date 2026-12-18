@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import * as projectApi from "@/api/generated/controlPlane.zod";
+import { tooBigMessage, trimValue } from "@/components/schemaRules";
 
 const apiProject = projectApi.CreateProjectBody;
 
@@ -14,11 +15,7 @@ export const projectLimits = {
 const sandboxRange = `Use ${String(projectLimits.minSandboxes)} to ${String(projectLimits.maxSandboxes)}.`;
 
 export const projectSchema = apiProject.extend({
-  // The API keeps surrounding whitespace, so trim here: "Atlas " would otherwise be a different name.
-  name: z.preprocess(
-    (value) => (typeof value === "string" ? value.trim() : value),
-    apiProject.shape.name,
-  ),
+  name: z.preprocess(trimValue, apiProject.shape.name),
 });
 
 // Turns the generated schema's constraint failures into messages; the limits themselves come from the API.
@@ -33,7 +30,7 @@ export function projectFieldError(
   if (issue.code === "too_small" && issue.origin === "string")
     return "Enter a project name.";
   if (issue.code === "too_big" && issue.origin === "string")
-    return `Use at most ${String(issue.maximum)} characters.`;
+    return tooBigMessage(issue);
   if (
     issue.code === "invalid_type" ||
     issue.code === "too_small" ||

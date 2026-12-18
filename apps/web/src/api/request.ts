@@ -8,10 +8,7 @@ const problemDocument = z.object({
 export class ApiError<Problem = unknown> extends Error {
   override readonly name = "ApiError";
   readonly status: number;
-  /**
-  The response body when it was JSON, typed as the operation's documented error.
-  */
-  readonly problem: Problem | undefined;
+  readonly problem: unknown;
 
   constructor(status: number, message: string, problem?: Problem) {
     super(message);

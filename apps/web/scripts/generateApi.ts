@@ -40,6 +40,11 @@ try {
           },
           fetch: { includeHttpResponseReturnType: false },
           query: { useSuspenseQuery: true },
+          operations: {
+            list_projects: {
+              query: { useInfinite: true, useInfiniteQueryParam: "cursor" },
+            },
+          },
         },
       },
     },

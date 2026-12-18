@@ -8,6 +8,7 @@ import {
   otherProject,
   project,
   projectsUrl,
+  serveProject,
   spyOnAgents,
   spyOnProjectPatch,
 } from "@/test/fixtures";
@@ -17,15 +18,10 @@ import { openGeneralSettings } from "@/test/settings";
 import { stubViewport } from "@/test/viewport";
 
 function serveProjects(...projects: Project[]): void {
-  server.use(
-    http.get(projectsUrl, () =>
-      HttpResponse.json({ items: projects, next_cursor: null }),
-    ),
-    ...projects.map((item) =>
-      http.get(`${projectsUrl}/${item.id}`, () => HttpResponse.json(item)),
-    ),
-  );
-  spyOnAgents();
+  serveProject({
+    current: projects[0] ?? project,
+    list: projects.length === 0 ? undefined : projects,
+  });
 }
 
 describe("project layout", () => {

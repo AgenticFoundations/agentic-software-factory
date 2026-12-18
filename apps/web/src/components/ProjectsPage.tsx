@@ -9,13 +9,9 @@ import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
-import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
 import { useState, type JSX } from "react";
 
-import {
-  getListProjectsQueryKey,
-  listProjects,
-} from "@/api/generated/controlPlane";
+import { useListProjectsInfinite } from "@/api/generated/controlPlane";
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeading } from "@/components/PageHeading";
@@ -24,19 +20,15 @@ import { projectRefetchInterval } from "@/components/projectRefetchInterval";
 import { ProjectRow } from "@/components/ProjectRow";
 import { RetryAlert } from "@/components/RetryAlert";
 
-const projectsOptions = infiniteQueryOptions({
-  // Its own key: infinite and plain list queries cache different data shapes and must not share an entry.
-  queryKey: [...getListProjectsQueryKey(), "infinite"],
-  queryFn: ({ pageParam, signal }) =>
-    listProjects(pageParam === null ? {} : { cursor: pageParam }, { signal }),
-  initialPageParam: null as string | null,
-  getNextPageParam: (page) => page.next_cursor,
-  refetchInterval: ({ state }) =>
-    projectRefetchInterval(state.data?.pages.flatMap((page) => page.items)),
-});
-
 function ProjectList(): JSX.Element {
-  const query = useInfiniteQuery(projectsOptions);
+  const query = useListProjectsInfinite(undefined, {
+    query: {
+      initialPageParam: undefined,
+      getNextPageParam: (page) => page.next_cursor ?? undefined,
+      refetchInterval: ({ state }) =>
+        projectRefetchInterval(state.data?.pages.flatMap((page) => page.items)),
+    },
+  });
   const projects = query.data?.pages.flatMap((page) => page.items);
   return (
     <>

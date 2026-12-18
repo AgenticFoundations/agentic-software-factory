@@ -1,7 +1,9 @@
+import { onlineManager } from "@tanstack/react-query";
+import type { queries, BoundFunctions } from "@testing-library/react";
 import { screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, type Mock } from "vitest";
 
 import type { Project } from "@/api/generated/controlPlane";
 import {
@@ -14,6 +16,62 @@ import { openPath } from "@/test/openPath";
 import { server } from "@/test/server";
 import { openGeneralSettings } from "@/test/settings";
 import { stubViewport } from "@/test/viewport";
+
+async function fillCreateForm(
+  user: UserEvent,
+  slug: string,
+  sandboxes?: string,
+): Promise<void> {
+  await user.type(
+    screen.getByRole("textbox", { name: /Project name/ }),
+    "Atlas",
+  );
+  await user.type(screen.getByRole("textbox", { name: /Project slug/ }), slug);
+  if (sandboxes === undefined) return;
+  const limit = screen.getByRole("spinbutton", { name: /Sandbox limit/ });
+  await user.clear(limit);
+  await user.type(limit, sandboxes);
+}
+
+async function openCreateDialog(): Promise<{
+  user: UserEvent;
+  post: Mock;
+  dialog: BoundFunctions<typeof queries>;
+}> {
+  const user = userEvent.setup();
+  const post = vi.fn();
+  server.use(
+    http.get(projectsUrl, () =>
+      HttpResponse.json({ items: [], next_cursor: null }),
+    ),
+    http.post(projectsUrl, () => {
+      post();
+      return HttpResponse.json(project, { status: 201 });
+    }),
+  );
+  openPath("/projects");
+  await user.click(await screen.findByRole("button", { name: "New project" }));
+  const dialog = within(screen.getByRole("dialog", { name: "New project" }));
+  return { user, post, dialog };
+}
+
+async function openDeleteDialog(user: UserEvent): Promise<{
+  dialog: BoundFunctions<typeof queries>;
+  slug: HTMLElement;
+  confirm: HTMLElement;
+}> {
+  await user.click(
+    await screen.findByRole("button", { name: "Delete project" }),
+  );
+  const dialog = within(
+    screen.getByRole("dialog", { name: `Delete ${project.name}?` }),
+  );
+  return {
+    dialog,
+    slug: dialog.getByRole("textbox", { name: /to confirm/ }),
+    confirm: dialog.getByRole("button", { name: "Delete project" }),
+  };
+}
 
 describe("project navigation", () => {
   it("keeps loaded projects when the next page fails and resumes from the cursor", async () => {
@@ -301,18 +359,11 @@ describe("project navigation", () => {
     );
     const user = userEvent.setup();
     const router = openPath(`/projects/${project.id}/settings`);
-    await user.click(
-      await screen.findByRole("button", { name: "Delete project" }),
-    );
-    const dialog = within(
-      screen.getByRole("dialog", { name: `Delete ${project.name}?` }),
-    );
+    const { dialog, slug, confirm } = await openDeleteDialog(user);
     expect(
       dialog.getByText(/permanently removes project data/),
     ).toBeInTheDocument();
-    const confirm = dialog.getByRole("button", { name: "Delete project" });
     expect(confirm).toBeDisabled();
-    const slug = dialog.getByRole("textbox", { name: /to confirm/ });
     await user.type(slug, "atla");
     expect(confirm).toBeDisabled();
     await user.type(slug, "s");
@@ -324,6 +375,25 @@ describe("project navigation", () => {
     expect(await screen.findByText("No projects yet")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/projects");
     expect(attempts).toBe(2);
+  });
+
+  it("does not delete on Enter while the slug is unconfirmed", async () => {
+    const url = `${projectsUrl}/${project.id}`;
+    const remove = vi.fn();
+    server.use(
+      http.get(url, () => HttpResponse.json(project)),
+      http.get(projectsUrl, () =>
+        HttpResponse.json({ items: [project], next_cursor: null }),
+      ),
+      http.delete(url, remove),
+    );
+    const user = userEvent.setup();
+    openPath(`/projects/${project.id}/settings`);
+    const { slug } = await openDeleteDialog(user);
+    await user.type(slug, "atla");
+    // Enter submits the form; a wrong slug must not reach the API.
+    await user.keyboard("{Enter}");
+    expect(remove).not.toHaveBeenCalled();
   });
 
   it("keeps the projects link available when a bookmarked project is missing", async () => {
@@ -350,33 +420,8 @@ describe("project navigation", () => {
   });
 
   it("explains invalid values in the create dialog without sending them", async () => {
-    const user = userEvent.setup();
-    const post = vi.fn();
-    server.use(
-      http.get(projectsUrl, () =>
-        HttpResponse.json({ items: [], next_cursor: null }),
-      ),
-      http.post(projectsUrl, () => {
-        post();
-        return HttpResponse.json(project, { status: 201 });
-      }),
-    );
-    openPath("/projects");
-    await user.click(
-      await screen.findByRole("button", { name: "New project" }),
-    );
-    const dialog = within(screen.getByRole("dialog", { name: "New project" }));
-    await user.type(
-      dialog.getByRole("textbox", { name: /Project name/ }),
-      "Atlas",
-    );
-    await user.type(
-      dialog.getByRole("textbox", { name: /Project slug/ }),
-      "Bad Slug",
-    );
-    const limit = dialog.getByRole("spinbutton", { name: /Sandbox limit/ });
-    await user.clear(limit);
-    await user.type(limit, "11");
+    const { user, post, dialog } = await openCreateDialog();
+    await fillCreateForm(user, "Bad Slug", "11");
     await user.click(dialog.getByRole("button", { name: "Create project" }));
     expect(
       await dialog.findByText(
@@ -384,6 +429,20 @@ describe("project navigation", () => {
       ),
     ).toBeInTheDocument();
     expect(dialog.getByText("Use 1 to 10.")).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("rejects an offline project creation without sending it", async ({
+    onTestFinished,
+  }) => {
+    onTestFinished(() => {
+      onlineManager.setOnline(true);
+    });
+    const { user, post, dialog } = await openCreateDialog();
+    await fillCreateForm(user, "atlas");
+    onlineManager.setOnline(false);
+    await user.click(dialog.getByRole("button", { name: "Create project" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent(/offline/);
     expect(post).not.toHaveBeenCalled();
   });
 });

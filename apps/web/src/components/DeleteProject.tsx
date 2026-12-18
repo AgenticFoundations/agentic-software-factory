@@ -1,29 +1,26 @@
 import DeleteOutlined from "@mui/icons-material/DeleteOutlined";
-import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
-import Dialog from "@mui/material/Dialog";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogContentText from "@mui/material/DialogContentText";
-import DialogTitle from "@mui/material/DialogTitle";
 import TextField from "@mui/material/TextField";
 import { useNavigate } from "@tanstack/react-router";
-import { useId, useState, type JSX, type SubmitEvent } from "react";
+import { useState, type JSX, type SubmitEvent } from "react";
 
 import { type Project, useDeleteProject } from "@/api/generated/controlPlane";
-import { useProjectLifecycleCallbacks } from "@/components/useCacheProject";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { MutationError } from "@/components/MutationError";
+import { useProjectSync } from "@/components/useProjectSync";
 
 function DeleteDialog({
+  open,
   project,
   onClose,
 }: {
+  readonly open: boolean;
   readonly project: Project;
   readonly onClose: () => void;
 }): JSX.Element {
-  const titleId = useId();
   const [confirmation, setConfirmation] = useState("");
   const navigate = useNavigate();
-  const lifecycle = useProjectLifecycleCallbacks(project.id);
+  const lifecycle = useProjectSync(project.id);
   const remove = useDeleteProject({
     mutation: {
       ...lifecycle,
@@ -33,59 +30,45 @@ function DeleteDialog({
       },
     },
   });
+  const isSlugUnconfirmed = confirmation !== project.slug;
 
   function submit(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
+    // Enter in the slug field submits the form; only a matching slug may delete.
+    if (isSlugUnconfirmed) return;
     remove.mutate({ projectId: project.id });
   }
   return (
-    <Dialog
-      open
-      fullWidth
-      maxWidth="xs"
-      aria-labelledby={titleId}
-      onClose={remove.isPending ? undefined : onClose}
+    <ConfirmDialog
+      open={open}
+      title={`Delete ${project.name}?`}
+      description="Deleting permanently removes project data. Settings are kept and the slug stays reserved."
+      confirmLabel="Delete project"
+      confirmColor="error"
+      confirmDisabled={isSlugUnconfirmed}
+      isPending={remove.isPending}
+      onConfirm={() => {
+        remove.mutate({ projectId: project.id });
+      }}
+      onClose={onClose}
     >
-      <form onSubmit={submit} className="flex min-h-0 flex-col">
-        <DialogTitle id={titleId}>Delete {project.name}?</DialogTitle>
-        <DialogContent dividers>
-          <fieldset
-            disabled={remove.isPending}
-            className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
-          >
-            <DialogContentText>
-              Deleting permanently removes project data. Settings are kept and
-              the slug stays reserved.
-            </DialogContentText>
-            <TextField
-              autoComplete="off"
-              label={`Type ${project.slug} to confirm`}
-              value={confirmation}
-              onChange={(event) => {
-                setConfirmation(event.target.value);
-              }}
-            />
-            {remove.isError && (
-              <Alert severity="error">{remove.error.message}</Alert>
-            )}
-          </fieldset>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose} disabled={remove.isPending}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            color="error"
-            variant="contained"
-            disabled={confirmation !== project.slug}
-            loading={remove.isPending}
-          >
-            Delete project
-          </Button>
-        </DialogActions>
+      <form noValidate onSubmit={submit} className="mt-2">
+        <fieldset
+          disabled={remove.isPending}
+          className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+        >
+          <TextField
+            autoComplete="off"
+            label={`Type ${project.slug} to confirm`}
+            value={confirmation}
+            onChange={(event) => {
+              setConfirmation(event.target.value);
+            }}
+          />
+          <MutationError mutation={remove} />
+        </fieldset>
       </form>
-    </Dialog>
+    </ConfirmDialog>
   );
 }
 
@@ -107,14 +90,13 @@ export function DeleteProject({
       >
         Delete project
       </Button>
-      {open && (
-        <DeleteDialog
-          project={project}
-          onClose={() => {
-            setOpen(false);
-          }}
-        />
-      )}
+      <DeleteDialog
+        open={open}
+        project={project}
+        onClose={() => {
+          setOpen(false);
+        }}
+      />
     </>
   );
 }

@@ -1,29 +1,27 @@
 import Architecture from "@mui/icons-material/Architecture";
 import AppBar from "@mui/material/AppBar";
 import Avatar from "@mui/material/Avatar";
-import MuiLink from "@mui/material/Link";
 import Toolbar from "@mui/material/Toolbar";
 import Typography from "@mui/material/Typography";
-import useMediaQuery from "@mui/material/useMediaQuery";
-import { Link, useMatch } from "@tanstack/react-router";
+import { useMatches } from "@tanstack/react-router";
 import type { JSX } from "react";
 
 import { AccountControl } from "@/components/AccountControl";
+import { AppLink } from "@/components/AppLink";
 import { ColorSchemeToggle } from "@/components/ColorSchemeToggle";
 import { MobileSidebar } from "@/components/Sidebar";
-import { theme } from "@/theme";
+import { useIsDesktop } from "@/components/useIsDesktop";
 
 export function TopBar(): JSX.Element {
-  const inProjects = useMatch({ from: "/projects", shouldThrow: false });
-  const inAgents = useMatch({ from: "/agents", shouldThrow: false });
-  const hasAppChrome = inProjects !== undefined || inAgents !== undefined;
-  const isDesktop = useMediaQuery(theme.breakpoints.up("md"));
+  const isDesktop = useIsDesktop();
+  const hasAppChrome = useMatches().some(
+    (match) => match.context.appChrome === true,
+  );
   return (
     <AppBar color="transparent" elevation={0} position="static">
       <Toolbar disableGutters className="h-7 min-h-7 gap-1 px-2">
         {hasAppChrome && !isDesktop && <MobileSidebar />}
-        <MuiLink
-          component={Link}
+        <AppLink
           to="/"
           aria-label="Agentic Software Factory home"
           underline="none"
@@ -37,7 +35,7 @@ export function TopBar(): JSX.Element {
             <span className="hidden sm:inline">Agentic Software Factory</span>
             <span className="sm:hidden">ASF</span>
           </Typography>
-        </MuiLink>
+        </AppLink>
         <div className="flex-1" />
         <ColorSchemeToggle />
         <AccountControl />

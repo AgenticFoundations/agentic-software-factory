@@ -1,12 +1,7 @@
 import Chip from "@mui/material/Chip";
-import LinearProgress from "@mui/material/LinearProgress";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
-import {
-  useParams,
-  useRouter,
-  type ErrorComponentProps,
-} from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import type { JSX } from "react";
 
 import { useGetAgentDefinitionSuspense } from "@/api/generated/controlPlane";
@@ -14,7 +9,6 @@ import { AppBreadcrumb } from "@/components/AppBreadcrumb";
 import { Detail } from "@/components/Detail";
 import { PageHeading } from "@/components/PageHeading";
 import { PageSurface } from "@/components/PageSurface";
-import { RetryAlert } from "@/components/RetryAlert";
 
 function ChipList({
   items,
@@ -88,35 +82,6 @@ export function AgentDetailPage(): JSX.Element {
           </Detail>
         </dl>
       </Paper>
-    </PageSurface>
-  );
-}
-
-export function AgentPending(): JSX.Element {
-  return (
-    <PageSurface>
-      <Typography component="h1" className="sr-only">
-        Loading agent
-      </Typography>
-      <LinearProgress aria-label="Loading agent" />
-    </PageSurface>
-  );
-}
-
-export function AgentError({
-  error,
-}: Readonly<ErrorComponentProps>): JSX.Element {
-  const router = useRouter();
-  return (
-    <PageSurface>
-      <div className="flex flex-col gap-1">
-        <AppBreadcrumb root={{ label: "Agents", to: "/agents" }} />
-        <PageHeading title="Couldn't load agent" />
-      </div>
-      <RetryAlert
-        message={error instanceof Error ? error.message : String(error)}
-        onRetry={() => void router.invalidate()}
-      />
     </PageSurface>
   );
 }

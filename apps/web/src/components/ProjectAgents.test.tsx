@@ -12,10 +12,10 @@ import type {
 } from "@/api/generated/controlPlane";
 import {
   agentDefinition,
-  agentsUrl,
   project,
   projectAgent,
   projectsUrl,
+  serveProject,
 } from "@/test/fixtures";
 import { openPath } from "@/test/openPath";
 import { server } from "@/test/server";
@@ -25,9 +25,12 @@ const path = `/projects/${project.id}`;
 
 type Handler = (info: { request: Request }) => Response | Promise<Response>;
 
+const emptyList: Handler = () =>
+  HttpResponse.json({ items: [], next_cursor: null });
+
 function serve({
   current = project,
-  list = (): Response => HttpResponse.json({ items: [], next_cursor: null }),
+  list = emptyList,
   add,
   remove,
 }: {
@@ -36,14 +39,8 @@ function serve({
   readonly add?: Handler;
   readonly remove?: Handler;
 } = {}): void {
-  server.use(
-    http.get(url, () => HttpResponse.json(current)),
-    http.get(projectsUrl, () =>
-      HttpResponse.json({ items: [current], next_cursor: null }),
-    ),
-    http.get(agentsUrl, () => HttpResponse.json({ items: [agentDefinition] })),
-    http.get(`${url}/agents`, list),
-  );
+  serveProject({ current });
+  server.use(http.get(`${url}/agents`, list));
   if (add) server.use(http.post(`${url}/agents`, add));
   if (remove) server.use(http.delete(`${url}/agents/:agentId`, remove));
 }

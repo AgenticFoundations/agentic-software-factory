@@ -7,7 +7,7 @@ import Container from "@mui/material/Container";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import { Link } from "@tanstack/react-router";
-import type { JSX } from "react";
+import { useId, type JSX } from "react";
 
 import factoryAssembly from "@/assets/factory-assembly.jpg";
 import { coverStyles } from "@/theme";
@@ -34,6 +34,7 @@ const workflow = [
 ];
 
 export function HomePage(): JSX.Element {
+  const workflowHeadingId = useId();
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <Container
@@ -74,9 +75,12 @@ export function HomePage(): JSX.Element {
             </Button>
           </div>
         </Paper>
-        <section aria-labelledby="workflow" className="flex flex-col gap-3">
+        <section
+          aria-labelledby={workflowHeadingId}
+          className="flex flex-col gap-3"
+        >
           <div>
-            <Typography id="workflow" component="h2" variant="h5">
+            <Typography id={workflowHeadingId} component="h2" variant="h5">
               Inside a project
             </Typography>
             <Typography color="textSecondary">

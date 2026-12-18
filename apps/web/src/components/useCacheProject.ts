@@ -1,11 +1,19 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import {
   getGetProjectQueryKey,
+  getListProjectsInfiniteQueryKey,
   getListProjectsQueryKey,
   type Project,
 } from "@/api/generated/controlPlane";
-import { throwIfOffline } from "@/components/throwIfOffline";
+
+// The infinite list starts with its own key prefix, so it is invalidated separately.
+export function invalidateProjectLists(client: QueryClient): void {
+  void client.invalidateQueries({
+    queryKey: getListProjectsInfiniteQueryKey(),
+  });
+  void client.invalidateQueries({ queryKey: getListProjectsQueryKey() });
+}
 
 export function useCacheProject(): (saved: Project) => Promise<void> {
   const client = useQueryClient();
@@ -14,32 +22,6 @@ export function useCacheProject(): (saved: Project) => Promise<void> {
     // Cancel first so an in-flight fetch started before the save can't overwrite the saved project.
     await client.cancelQueries({ queryKey, exact: true });
     client.setQueryData(queryKey, saved);
-    void client.invalidateQueries({ queryKey: getListProjectsQueryKey() });
-  };
-}
-
-export function useProjectLifecycleCallbacks(projectId: string): {
-  scope: { id: string };
-  networkMode: "always";
-  onMutate: () => void;
-  onSuccess: (saved: Project) => Promise<void>;
-  onError: () => void;
-} {
-  const client = useQueryClient();
-  const onSuccess = useCacheProject();
-  return {
-    // Each write returns a full snapshot. Apply them in submission order per project.
-    scope: { id: projectId },
-    // Never queue a destructive action for replay on reconnect.
-    networkMode: "always",
-    onMutate: throwIfOffline,
-    onSuccess,
-    onError: () => {
-      // A lost response can hide a successful write.
-      void client.invalidateQueries({
-        queryKey: getGetProjectQueryKey(projectId),
-      });
-      void client.invalidateQueries({ queryKey: getListProjectsQueryKey() });
-    },
+    invalidateProjectLists(client);
   };
 }

@@ -1,6 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import CheckCircleOutlined from "@mui/icons-material/CheckCircleOutlined";
-import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import type { JSX, ReactNode } from "react";
@@ -8,8 +7,9 @@ import { FormProvider, useForm } from "react-hook-form";
 import type { z } from "zod";
 
 import { type Project, useUpdateProject } from "@/api/generated/controlPlane";
+import { MutationError } from "@/components/MutationError";
 import { projectFieldError, projectSchema } from "@/components/projectSchema";
-import { useProjectLifecycleCallbacks } from "@/components/useCacheProject";
+import { useProjectSync } from "@/components/useProjectSync";
 
 type EditableField = "name" | "description" | "max_sandboxes";
 
@@ -71,7 +71,7 @@ export function ProjectSettingsForm({
     // A refetch updates untouched fields but keeps what the user is typing.
     resetOptions: { keepDirtyValues: true },
   });
-  const lifecycle = useProjectLifecycleCallbacks(project.id);
+  const lifecycle = useProjectSync(project.id);
   const update = useUpdateProject({
     mutation: {
       ...lifecycle,
@@ -85,8 +85,8 @@ export function ProjectSettingsForm({
   const { isDirty, dirtyFields } = form.formState;
   const submit = form.handleSubmit((values) => {
     const changes = Object.fromEntries(
-      Object.entries(values).filter(
-        ([field]) => dirtyFields[field as EditableField] === true,
+      (Object.keys(values) as EditableField[]).flatMap((field) =>
+        dirtyFields[field] === true ? [[field, values[field]]] : [],
       ),
     );
     update.mutate({ projectId: project.id, data: changes });
@@ -104,9 +104,7 @@ export function ProjectSettingsForm({
           className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-3 pb-2"
         >
           {children}
-          {update.isError && (
-            <Alert severity="error">{update.error.message}</Alert>
-          )}
+          <MutationError mutation={update} />
         </fieldset>
         <div className="flex flex-wrap items-center justify-end gap-1 px-3 pb-3">
           <SaveStatus dirty={isDirty} saved={update.isSuccess} />

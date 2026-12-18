@@ -8,15 +8,9 @@ import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
-import { type UseQueryResult } from "@tanstack/react-query";
-import { useRef, useState, type JSX } from "react";
+import { useId, useRef, useState, type JSX } from "react";
 
-import {
-  type ListProjectAgentsQueryError,
-  type Project,
-  type ProjectAgentList,
-  useListProjectAgents,
-} from "@/api/generated/controlPlane";
+import { useListProjectAgents } from "@/api/generated/controlPlane";
 import { AddAgentDialog } from "@/components/AddAgentDialog";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AgentRow } from "@/components/AgentRow";
@@ -30,19 +24,15 @@ import { useCurrentProject } from "@/components/useCurrentProject";
 const allAgentsParameters = { limit: 100 };
 
 function AgentList({
-  agents,
-  project,
+  projectId,
   canEdit,
   onRemoved,
 }: {
-  readonly agents: UseQueryResult<
-    ProjectAgentList,
-    ListProjectAgentsQueryError
-  >;
-  readonly project: Project;
+  readonly projectId: string;
   readonly canEdit: boolean;
   readonly onRemoved: () => void;
 }): JSX.Element {
+  const agents = useListProjectAgents(projectId, allAgentsParameters);
   if (agents.isPending) return <LinearProgress aria-label="Loading agents" />;
   if (agents.isError)
     return (
@@ -89,7 +79,7 @@ function AgentList({
               {canEdit && (
                 <TableCell>
                   <RemoveAgent
-                    project={project}
+                    projectId={projectId}
                     agent={agent}
                     onRemoved={onRemoved}
                   />
@@ -106,14 +96,17 @@ function AgentList({
 export function ProjectAgents(): JSX.Element {
   const project = useCurrentProject();
   const canEdit = isProjectEditable(project);
-  const agents = useListProjectAgents(project.id, allAgentsParameters);
   const [adding, setAdding] = useState(false);
+  const agentsHeadingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   return (
-    <section aria-labelledby="agents-heading" className="flex flex-col gap-1.5">
+    <section
+      aria-labelledby={agentsHeadingId}
+      className="flex flex-col gap-1.5"
+    >
       <div className="flex items-center justify-between gap-2">
         <Typography
-          id="agents-heading"
+          id={agentsHeadingId}
           ref={headingRef}
           component="h2"
           variant="subtitle1"
@@ -134,8 +127,7 @@ export function ProjectAgents(): JSX.Element {
         )}
       </div>
       <AgentList
-        agents={agents}
-        project={project}
+        projectId={project.id}
         canEdit={canEdit}
         // The removed row's button is gone with it, so focus moves to a stable spot.
         onRemoved={() => {
@@ -144,7 +136,7 @@ export function ProjectAgents(): JSX.Element {
       />
       {adding && (
         <AddAgentDialog
-          project={project}
+          projectId={project.id}
           onClose={() => {
             setAdding(false);
           }}
