@@ -20,9 +20,8 @@ from opensandbox.models import SandboxState
 from opensandbox.models.execd import Execution, RunCommandOpts
 from opensandbox.models.sandboxes import SandboxFilter
 from opensandbox.sandbox import Sandbox
-from pydantic_ai.workspaces import WorkspaceRef
+from pydantic_ai.workspaces import WorkspaceRef, WorkspaceUnavailableError
 from pydantic_ai_harness.opensandbox_sandbox import OpenSandbox, OpenSandboxBackend
-from pydantic_ai_harness.shell import MAX_FOREGROUND_WAIT
 
 from asf_project_runtime.errors import ProjectRuntimeError
 from asf_project_runtime.sandboxes.base import (
@@ -81,7 +80,8 @@ class OpenSandboxRunner(SandboxRunner):
 
     @asynccontextmanager
     async def workspace(self, sandbox_id: str | None) -> AsyncIterator[SandboxWorkspace]:
-        config, project_id = self._connection(MAX_FOREGROUND_WAIT)
+        # The workspace's own calls are short, so the connection needs only the pick's grace.
+        config, project_id = self._connection(GRACE_SECONDS)
         try:
             async with asyncio.timeout(GRACE_SECONDS):
                 picked = await self._project_sandbox(config, project_id, sandbox_id)
@@ -92,6 +92,11 @@ class OpenSandboxRunner(SandboxRunner):
         )
         try:
             yield SandboxWorkspace(sandbox_id=picked, backend=backend)
+        except SandboxException as exc:
+            raise self._failure(exc) from exc
+        except WorkspaceUnavailableError as exc:
+            # The sandbox went away under the caller.
+            raise SandboxNotReadyError from exc
         finally:
             await backend.aclose()
 

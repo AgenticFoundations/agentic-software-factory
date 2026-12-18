@@ -17,7 +17,7 @@ agents, then tools, then workgraph or sandboxes.
 - `chats/` (planned): user chats with the project's agents: starting background runs, streaming their events.
 - `loop/` (planned): the work loop: picks, claims and applies work items; never runs git itself.
 - `agents/`: the agents and the definitions they are loaded from; its `base.py` (the Runner) comes with the run backbone.
-- `tools/` (planned): the tools agents can call.
+- `tools/`: the tools agents can call; one capability bundle the Harness provides.
 - `workgraph/` (planned): the work graph the agents talk through; Beads today, in workgraph/beads.py (bd in server mode against the Dolt server beside the runtime).
 - `sandboxes/`: the SandboxRunner interface (base.py) and its OpenSandbox implementation (opensandbox.py).
 - `settings.py`: the runtime's configuration.

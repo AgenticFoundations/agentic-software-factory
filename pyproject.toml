@@ -103,12 +103,14 @@ ignore = [
 "kubernetes.stream".msg = "Exec into pods only from the project runtime's sandbox access; the control plane never execs into sandboxes."
 "os.environ".msg = "Read configuration through a pydantic-settings class in the app's settings.py, once at startup."
 "os.getenv".msg = "Read configuration through a pydantic-settings class in the app's settings.py, once at startup."
+"pydantic_ai_harness.opensandbox_sandbox".msg = "The project runtime's sandboxes adapter is the only place that talks to OpenSandbox, directly or through a wrapper; everywhere else goes through the SandboxRunner interface."
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S603", "S607", "TID251"]  # pytest uses assert; tests run bd, the project's own prerequisite, and set up the environment they run in
+"apps/project_runtime/src/asf_project_runtime/sandboxes/opensandbox.py" = ["TID251"]  # the sandbox adapter is where the OpenSandbox SDK is allowed in
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10

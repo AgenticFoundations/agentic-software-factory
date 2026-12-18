@@ -7,7 +7,15 @@ from asf_project_runtime.agents import service
 from asf_project_runtime.api import dependencies
 from asf_project_runtime.sandboxes.errors import SandboxNotReadyError
 from conftest import FakeSandboxRunner, Start, project_runtime_app
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -53,14 +61,28 @@ def test_the_agent_writes_runs_and_reports(tmp_path: Path, start: Start) -> None
     body = response.json()
     assert body["sandbox_id"] == "sandbox-1"
     assert (tmp_path / "hello.py").read_text() == 'print("hi")\n'
-    assert [(c["name"], c["result"]) for c in body["tool_calls"]] == [
-        ("write_file", "Wrote 12 chars (1 lines) to hello.py."),
-        ("shell", body["tool_calls"][1]["result"]),
-    ]
-    assert "hi" in body["tool_calls"][1]["result"]
+    assert len(body["tool_calls"]) == 2
+    assert [call["name"] for call in body["tool_calls"]] == ["write_file", "shell"]
+    assert body["tool_calls"][0]["result"].startswith("Wrote")
+    assert body["tool_calls"][1]["result"].splitlines()[0] == "hi"
 
 
-def test_a_run_past_its_budget_is_a_gateway_timeout(
+def test_a_named_sandbox_is_handed_to_the_workspace(tmp_path: Path, start: Start) -> None:
+    runner = FakeSandboxRunner(tmp_path)
+    app = project_runtime_app(
+        {
+            dependencies.model: lambda: scripted(),
+            dependencies.sandbox_runner: lambda: runner,
+        }
+    )
+    response = start(app).post(
+        ASK, json={"prompt": "Write and run hello.py.", "sandbox_id": "named-1"}
+    )
+    assert response.status_code == 200, response.text
+    assert runner.picked == ["named-1"]
+
+
+def test_a_run_past_its_budget_is_a_problem_details(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: Start
 ) -> None:
     monkeypatch.setattr(service, "RUN_SECONDS", 0.5)
@@ -94,3 +116,28 @@ def test_the_agent_gets_exactly_the_coding_tools_without_delegation(
         "shell",
         "write_file",
     ]
+
+
+def test_tool_records_pair_by_id_and_cut_long_results() -> None:
+    messages: list[ModelMessage] = [
+        ModelRequest(parts=[UserPromptPart("go")]),
+        ModelResponse(parts=[ToolCallPart("shell", {"command": "ls"}, tool_call_id="s1")]),
+        ModelRequest(
+            parts=[
+                ToolReturnPart("shell", "A" * 5000 + "END", tool_call_id="s1"),
+            ]
+        ),
+        ModelResponse(parts=[ToolCallPart("edit_file", {"path": "a.txt"}, tool_call_id="s2")]),
+        ModelRequest(
+            parts=[
+                ToolReturnPart("edit_file", "text not found", tool_call_id="s2", outcome="retried"),
+            ]
+        ),
+    ]
+    records = service._tool_calls(messages)
+    assert len(records) == 2
+    cut = records[0].result
+    assert len(cut) == service.TOOL_RESULT_CHARS
+    assert cut.startswith("A") and cut.endswith("END")
+    # A failed call's record holds the error text the model saw.
+    assert records[1].result == '{"error":"text not found"}'

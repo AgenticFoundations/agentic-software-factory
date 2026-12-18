@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 
 from asf_project_runtime.agents import service
 from asf_project_runtime.agents.errors import AgentNotFoundError, AgentRunTimedOutError
+from asf_project_runtime.agents.service import RUN_SECONDS
 from asf_project_runtime.api import schemas
 from asf_project_runtime.api.dependencies import AgentsPathDep, ModelDep, SandboxRunnerDep
 from asf_project_runtime.api.responses import error_responses
@@ -18,6 +19,7 @@ from asf_project_runtime.sandboxes.errors import (
     SandboxNotReadyError,
     SandboxServiceRejectedError,
     SandboxServiceUnreachableError,
+    SandboxStoppedAnsweringError,
     UnknownSandboxError,
 )
 
@@ -26,12 +28,12 @@ router = APIRouter()
 
 @router.post(
     "/ask-model",
-    summary="Ask the project's agent to do a task in a sandbox",
+    summary="Ask the model to do a task in one of the project's sandboxes",
     description="Runs one prompt as an agent with file and shell tools working in one of the "
     "project's sandboxes: it can create, read, edit and delete files and run commands there. "
     "Uses the project's oldest ready sandbox unless one is named; the files it leaves stay in "
-    "that sandbox. Answers when the run ends, within 270 seconds, and keeps no memory of the "
-    "conversation beyond its sandbox. Temporary, until agents can chat.",
+    f"that sandbox. Answers when the run ends, within {RUN_SECONDS} seconds, and keeps no "
+    "memory of the conversation beyond its sandbox. Temporary, until agents can chat.",
     responses={
         200: {"description": "The agent answered; `tool_calls` lists what it did."},
         **error_responses(
@@ -48,6 +50,7 @@ router = APIRouter()
             SandboxNotReadyError,
             SandboxServiceUnreachableError,
             SandboxServiceRejectedError,
+            SandboxStoppedAnsweringError,
         ),
     },
 )

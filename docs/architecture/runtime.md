@@ -20,14 +20,13 @@ The runtime talks to roles, not products. Each role has exactly one adapter file
 
 ```mermaid
 flowchart LR
-    cp["Control plane"] -->|"forwards users"| rt["Project runtime<br/>api + agents + tools"]
+    cp["Control plane"] -->|"forwards users"| rt["Project runtime<br/>api + agents"]
     subgraph pod["Runtime pod"]
-        rt -->|"agent run with Coder tools"| obs["OpenSandboxRunner<br/>workspace backend"]
-        rt -->|"commands via SandboxRunner"| obs
+        rt -->|"agent runs and commands via SandboxRunner"| obs["OpenSandboxRunner"]
         rt -.->|"bd, server mode (planned)"| dolt[("Dolt sidecar<br/>127.0.0.1<br/>runtime volume")]
     end
     rt -->|"model calls"| gw[(LLM gateway)]
-    obs -->|"SDK"| sbs["Sandbox service"]
+    obs -->|"SDK and workspace backend"| sbs["Sandbox service"]
     sbs --> sbx["Sandbox<br/>/workspace: the agent's files<br/>sandbox image"]
     sbx -.->|"clone, push (planned)"| gh[(GitHub)]
 ```
@@ -45,10 +44,11 @@ classDiagram
     }
     SandboxRunner <|.. OpenSandboxRunner : implements
     api --> SandboxRunner : depends on
+    agents --> SandboxRunner : depends on
     dependencies --> OpenSandboxRunner : creates
 ```
 
-The api talks to sandboxes only through the `SandboxRunner` interface; `api/dependencies.py` is the
+The runtime talks to sandboxes only through the `SandboxRunner` interface; `api/dependencies.py` is the
 only place that picks the implementation, so moving off OpenSandbox means adding one module and
 changing one line there.
 

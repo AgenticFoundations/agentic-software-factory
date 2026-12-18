@@ -1,7 +1,7 @@
 import os
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import ExitStack, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -122,23 +122,24 @@ def set_state(engine: Engine, project_id: UUID | str, state: ProjectState) -> No
         )
 
 
-class DirectRunError(AssertionError):
-    """The ask route must never reach a sandbox with a raw command."""
-
-
 @dataclass
 class FakeSandboxRunner:
-    """A sandbox runner handing every workspace to one local directory as a sandbox."""
-
     root: Path
     error: Exception | None = None
+    picked: list[str | None] = field(default_factory=list)
+    closed: list[bool] = field(default_factory=list)
 
     @asynccontextmanager
-    async def workspace(self, _sandbox_id: str | None) -> AsyncIterator[SandboxWorkspace]:
+    async def workspace(self, sandbox_id: str | None) -> AsyncIterator[SandboxWorkspace]:
         if self.error is not None:
             raise self.error
+        self.picked.append(sandbox_id)
         self.root.mkdir(parents=True, exist_ok=True)
-        yield SandboxWorkspace(sandbox_id="sandbox-1", backend=LocalWorkspaceBackend(self.root))
+        try:
+            yield SandboxWorkspace(sandbox_id="sandbox-1", backend=LocalWorkspaceBackend(self.root))
+        finally:
+            self.closed.append(True)
 
-    async def run(self, _sandbox_id: str | None, _command: str, _timeout_seconds: int) -> RunResult:
-        raise DirectRunError
+    async def run(self, sandbox_id: str | None, command: str, timeout_seconds: int) -> RunResult:
+        del sandbox_id, command, timeout_seconds
+        raise AssertionError

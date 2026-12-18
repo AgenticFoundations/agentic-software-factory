@@ -31,15 +31,15 @@ class AskRequest(RequestModel):
     max_tokens: int = Field(
         default=1024,
         gt=0,
-        le=4096,  # bounds what one call can generate on the shared gateway
-        description="Generation limit. Reasoning models spend tokens thinking, so small "
-        "values may leave none for the answer.",
+        le=4096,  # bounds what each response can generate on the shared gateway
+        description="Generation limit per model response. Reasoning models spend tokens "
+        "thinking, so small values may leave none for the answer.",
         examples=[1024],
     )
     agent_id: AgentId | None = Field(
         default=None,
         description="One of the project's agents: the model works with that agent's system "
-        "prompt. Omitted: no system prompt.",
+        "prompt on top of its coding guidance. Omitted: coding guidance only.",
     )
     sandbox_id: SandboxId | None = Field(
         default=None,
@@ -58,7 +58,9 @@ class ToolCallRecord(BaseModel):
         examples=['{"path":"hello.py","content":"print(\'hi\')\\n"}'],
     )
     result: str = Field(
-        description=f"What the tool returned, cut after {TOOL_RESULT_CHARS} characters.",
+        description=f"What the tool returned, cut after {TOOL_RESULT_CHARS} characters, keeping "
+        "both ends; the error text the model saw when the call failed, or empty when the call "
+        "has no result yet.",
         examples=["Wrote 12 chars (1 lines) to hello.py."],
     )
 
@@ -68,18 +70,16 @@ class AskResponse(BaseModel):
 
     output: str = Field(
         description="The agent's final answer.",
-        examples=["The file is gone."],
+        examples=["hello.py is written, ran and printed hi."],
     )
     model_alias: str = Field(
         description="Gateway alias of the model that answered.", examples=["local-coder"]
     )
     sandbox_id: SandboxId = Field(
         description="Id of the sandbox the agent worked in.",
-        examples=["6cbe5d2f-18e0-432d-acc5-78a844597e39"],
     )
     tool_calls: list[ToolCallRecord] = Field(
         description="The tools the agent called, in the order it called them.",
-        examples=[],
     )
 
 

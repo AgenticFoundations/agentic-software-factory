@@ -7,24 +7,25 @@ from uuid import UUID
 import structlog
 from asf_contracts.agents import PublishedAgent, load_agents
 from asf_model_client import translate_model_errors
-from pydantic_ai import Agent, UsageLimits
+from pydantic_ai import Agent
+from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import ModelMessage, ToolCallPart, ToolReturnPart
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
-from pydantic_ai.workspaces import WorkspaceUnavailableError
 
 from asf_project_runtime.agents.errors import AgentNotFoundError, AgentRunTimedOutError
 from asf_project_runtime.sandboxes.base import SandboxRunner
-from asf_project_runtime.sandboxes.errors import SandboxNotReadyError
 from asf_project_runtime.tools import agent_tools
 
 log = structlog.stdlib.get_logger(__name__)
 
 # The control plane forward closes a request after 300 seconds without response bytes, and this
-# route answers only when the run ends, so the run must end before that.
-RUN_SECONDS = 270
-REQUEST_LIMIT = 50
+# route answers only when the run ends, so the run must end before that, with room to clean up.
+RUN_SECONDS = 240
+# The default is one tool retry, and two malformed calls would end the whole run.
+TOOL_RETRIES = 3
 TOOL_RESULT_CHARS = 2_000
+CUT_MARKER = "\n[...cut...]\n"
 
 
 def read_agents(path: Path | None) -> list[PublishedAgent]:
@@ -45,16 +46,16 @@ def read_agents(path: Path | None) -> list[PublishedAgent]:
 @dataclass(frozen=True)
 class ToolCall:
     name: str
-    args: str  # the arguments as the model sent them, JSON text
+    args: str
     result: str
 
 
 @dataclass(frozen=True)
 class AskTask:
     prompt: str
+    max_tokens: int
     agent_id: UUID | None = None
     sandbox_id: str | None = None
-    max_tokens: int = 1024
 
 
 @dataclass(frozen=True)
@@ -81,20 +82,21 @@ async def ask(
         # One budget covers the workspace pick and the run together.
         async with asyncio.timeout(RUN_SECONDS):
             async with sandboxes.workspace(task.sandbox_id) as workspace:
-                try:
-                    with translate_model_errors():
-                        result = await Agent(
-                            model, system_prompt=system_prompt, capabilities=agent_tools()
-                        ).run(
-                            task.prompt,
-                            workspace=workspace.backend,
-                            model_settings=ModelSettings(max_tokens=task.max_tokens),
-                            usage_limits=UsageLimits(request_limit=REQUEST_LIMIT),
-                        )
-                except WorkspaceUnavailableError as exc:
-                    # The sandbox went away while the run was using it.
-                    raise SandboxNotReadyError from exc
-    except TimeoutError as exc:
+                with translate_model_errors():
+                    result = await Agent(
+                        model,
+                        system_prompt=system_prompt,
+                        capabilities=agent_tools(),
+                        retries={"tools": TOOL_RETRIES},
+                    ).run(
+                        task.prompt,
+                        workspace=workspace.backend,
+                        model_settings=ModelSettings(max_tokens=task.max_tokens),
+                        # The run ends itself 30 seconds before the outer budget, so the
+                        # last request can be a wrap-up answer rather than a cut.
+                        timeout=RUN_SECONDS - 30,
+                    )
+    except (UsageLimitExceeded, TimeoutError) as exc:
         raise AgentRunTimedOutError from exc
     calls = _tool_calls(result.all_messages())
     log.info(
@@ -112,7 +114,7 @@ async def ask(
 
 def _tool_calls(messages: list[ModelMessage]) -> list[ToolCall]:
     results = {
-        part.tool_call_id: str(part.content)[:TOOL_RESULT_CHARS]
+        part.tool_call_id: _cut(str(part.model_response_str()))
         for message in messages
         for part in message.parts
         if isinstance(part, ToolReturnPart)
@@ -127,3 +129,12 @@ def _tool_calls(messages: list[ModelMessage]) -> list[ToolCall]:
         for part in message.parts
         if isinstance(part, ToolCallPart)
     ]
+
+
+def _cut(text: str) -> str:
+    if len(text) <= TOOL_RESULT_CHARS:
+        return text
+    keep = TOOL_RESULT_CHARS - len(CUT_MARKER)
+    head = keep // 2
+    tail = text[len(text) - keep + head :]
+    return f"{text[:head]}{CUT_MARKER}{tail}"

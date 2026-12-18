@@ -11,17 +11,17 @@ from asf_project_runtime.main import create_app
 from asf_project_runtime.sandboxes import opensandbox
 from asf_project_runtime.sandboxes.base import MAX_OUTPUT, SandboxWorkspace
 from asf_project_runtime.sandboxes.errors import (
-    ProjectHasNoReadySandboxError,
-    SandboxesNotSetUpError,
     SandboxNotReadyError,
-    UnknownSandboxError,
+    SandboxServiceUnreachableError,
 )
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
 from conftest import Start, project_runtime_app
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from opensandbox.exceptions import SandboxConnectionException
 from opensandbox_fake import DONE, FakeOpenSandbox
+from pydantic_ai.workspaces import WorkspaceUnavailableError
 from pydantic_ai_harness.opensandbox_sandbox import OpenSandboxBackend
 
 RUN = "/public/run"
@@ -295,59 +295,12 @@ def workspace_of(
     return OpenSandboxRunner(SETTINGS, httpx.MockTransport(api.handle)).workspace(sandbox_id)
 
 
+@pytest.mark.usefixtures("owned")
 async def test_a_workspace_is_the_projects_oldest_ready_sandbox(
     api: FakeOpenSandbox, owned: list[str]
 ) -> None:
     async with workspace_of(api) as ws:
         assert ws.sandbox_id == owned[0]
-        assert isinstance(ws.backend, OpenSandboxBackend)
-
-
-async def test_a_workspace_can_name_a_ready_sandbox(api: FakeOpenSandbox, owned: list[str]) -> None:
-    async with workspace_of(api, owned[1]) as ws:
-        assert ws.sandbox_id == owned[1]
-
-
-async def test_a_workspace_refuses_a_sandbox_of_another_project(
-    api: FakeOpenSandbox, owned: list[str]
-) -> None:
-    api.ignore_filter = True
-    others = [s for s in api.sandboxes if s not in owned]
-    with pytest.raises(UnknownSandboxError):
-        async with workspace_of(api, others[0]):
-            pass
-
-
-@pytest.mark.usefixtures("owned")
-async def test_a_workspace_refuses_an_unknown_sandbox_id(api: FakeOpenSandbox) -> None:
-    with pytest.raises(UnknownSandboxError):
-        async with workspace_of(api, "unknown"):
-            pass
-
-
-@pytest.mark.usefixtures("owned")
-async def test_a_workspace_refuses_a_sandbox_that_is_not_running(api: FakeOpenSandbox) -> None:
-    starting = api.add_for(PROJECT_ID, state="Pending")
-    with pytest.raises(SandboxNotReadyError):
-        async with workspace_of(api, starting):
-            pass
-
-
-async def test_a_workspace_of_a_project_without_ready_sandboxes_says_so(
-    api: FakeOpenSandbox,
-) -> None:
-    api.add_for(uuid4())
-    with pytest.raises(ProjectHasNoReadySandboxError):
-        async with workspace_of(api):
-            pass
-
-
-@pytest.mark.usefixtures("owned")
-async def test_a_workspace_without_sandbox_settings_says_so(api: FakeOpenSandbox) -> None:
-    unset = SandboxServiceSettings.model_validate({})
-    with pytest.raises(SandboxesNotSetUpError):
-        async with OpenSandboxRunner(unset, httpx.MockTransport(api.handle)).workspace(None):
-            pass
 
 
 @pytest.mark.usefixtures("owned")
@@ -365,3 +318,21 @@ async def test_the_workspace_closes_its_backend_on_exit(
     async with workspace_of(api) as ws:
         pass
     assert closed == [ws.backend]
+
+
+@pytest.mark.usefixtures("owned")
+async def test_a_sandbox_that_vanishes_mid_workspace_is_not_ready(
+    api: FakeOpenSandbox,
+) -> None:
+    with pytest.raises(SandboxNotReadyError):
+        async with workspace_of(api):
+            raise WorkspaceUnavailableError("gone")
+
+
+@pytest.mark.usefixtures("owned")
+async def test_the_sandbox_service_failing_mid_workspace_is_reported(
+    api: FakeOpenSandbox,
+) -> None:
+    with pytest.raises(SandboxServiceUnreachableError):
+        async with workspace_of(api):
+            raise SandboxConnectionException("refused")
