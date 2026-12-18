@@ -4,6 +4,7 @@ from uuid import UUID
 from asf_http.api import RequestModel
 from pydantic import BaseModel, Field
 
+from asf_project_runtime.agents.service import TOOL_RESULT_CHARS
 from asf_project_runtime.sandboxes.base import MAX_OUTPUT
 
 AgentId = Annotated[UUID, Field(examples=["5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f"])]
@@ -19,13 +20,13 @@ class HealthResponse(BaseModel):
 
 
 class AskRequest(RequestModel):
-    """A question for the project's default model."""
+    """A task for the project's agent, running in one of the project's sandboxes."""
 
     prompt: str = Field(
         min_length=1,
-        max_length=4000,  # one question, not a conversation
-        description="Text sent to the model.",
-        examples=["Reply with one word: pong"],
+        max_length=4000,  # one task, not a conversation
+        description="Text the agent works on.",
+        examples=["Write hello.py that prints hi, run it and report the output."],
     )
     max_tokens: int = Field(
         default=1024,
@@ -37,17 +38,48 @@ class AskRequest(RequestModel):
     )
     agent_id: AgentId | None = Field(
         default=None,
-        description="One of the project's agents: the model answers with that agent's system "
+        description="One of the project's agents: the model works with that agent's system "
         "prompt. Omitted: no system prompt.",
+    )
+    sandbox_id: SandboxId | None = Field(
+        default=None,
+        max_length=64,
+        description="Id of the sandbox the agent works in, as listed for the project. Omitted: "
+        "the project's oldest ready sandbox.",
+    )
+
+
+class ToolCallRecord(BaseModel):
+    """One tool the agent called and what it got back."""
+
+    name: str = Field(description="Name of the tool called.", examples=["write_file"])
+    args: str = Field(
+        description="The tool's arguments as the model sent them, JSON text.",
+        examples=['{"path":"hello.py","content":"print(\'hi\')\\n"}'],
+    )
+    result: str = Field(
+        description=f"What the tool returned, cut after {TOOL_RESULT_CHARS} characters.",
+        examples=["Wrote 12 chars (1 lines) to hello.py."],
     )
 
 
 class AskResponse(BaseModel):
-    """The model's answer, and which gateway model gave it."""
+    """What the agent answered, where it worked, and the tools it called."""
 
-    output: str = Field(description="The model's answer.", examples=["pong"])
+    output: str = Field(
+        description="The agent's final answer.",
+        examples=["The file is gone."],
+    )
     model_alias: str = Field(
         description="Gateway alias of the model that answered.", examples=["local-coder"]
+    )
+    sandbox_id: SandboxId = Field(
+        description="Id of the sandbox the agent worked in.",
+        examples=["6cbe5d2f-18e0-432d-acc5-78a844597e39"],
+    )
+    tool_calls: list[ToolCallRecord] = Field(
+        description="The tools the agent called, in the order it called them.",
+        examples=[],
     )
 
 

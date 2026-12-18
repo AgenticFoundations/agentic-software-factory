@@ -6,6 +6,8 @@ The runtime runs one project's agents and owns the project's conversations and d
 
 The runtime reads its agents from the `agents` ConfigMap the control plane publishes. An agent whose permission policy this harness doesn't know is not served; the project's other agents are.
 
+An agent run is a PydanticAI `Agent` with the Harness `Coder` capability: file tools (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`) and a `shell` tool, all working in one of the project's sandboxes. The runtime picks the sandbox, attaches it as the run's workspace backend through the `SandboxRunner` interface, runs the agent, and reports the answer with the tool calls it made. The files the agent leaves stay in that sandbox; the conversation is not kept between calls.
+
 ## Roles and today's products
 
 The runtime talks to roles, not products. Each role has exactly one adapter file that imports its product, so swapping a product means adding one module and changing one line in `api/dependencies.py`:
@@ -18,14 +20,15 @@ The runtime talks to roles, not products. Each role has exactly one adapter file
 
 ```mermaid
 flowchart LR
-    cp["Control plane"] -->|"forwards users"| rt["Project runtime<br/>api + agents"]
+    cp["Control plane"] -->|"forwards users"| rt["Project runtime<br/>api + agents + tools"]
     subgraph pod["Runtime pod"]
-        rt -->|"commands via SandboxRunner"| obs["OpenSandboxRunner"]
+        rt -->|"agent run with Coder tools"| obs["OpenSandboxRunner<br/>workspace backend"]
+        rt -->|"commands via SandboxRunner"| obs
         rt -.->|"bd, server mode (planned)"| dolt[("Dolt sidecar<br/>127.0.0.1<br/>runtime volume")]
     end
     rt -->|"model calls"| gw[(LLM gateway)]
     obs -->|"SDK"| sbs["Sandbox service"]
-    sbs --> sbx["Sandbox<br/>sandbox image"]
+    sbs --> sbx["Sandbox<br/>/workspace: the agent's files<br/>sandbox image"]
     sbx -.->|"clone, push (planned)"| gh[(GitHub)]
 ```
 
@@ -34,9 +37,11 @@ classDiagram
     class SandboxRunner {
         <<interface>>
         +run(sandbox_id, command, timeout_seconds) RunResult
+        +workspace(sandbox_id) SandboxWorkspace
     }
     class OpenSandboxRunner {
         +run(sandbox_id, command, timeout_seconds) RunResult
+        +workspace(sandbox_id) SandboxWorkspace
     }
     SandboxRunner <|.. OpenSandboxRunner : implements
     api --> SandboxRunner : depends on

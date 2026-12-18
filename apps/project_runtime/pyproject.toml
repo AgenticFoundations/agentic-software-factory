@@ -11,7 +11,7 @@ dependencies = [
     "asf-http",
     "asf-logging",
     "pydantic-ai-slim==2.81.0",
-    "pydantic-ai-harness==0.81.0",
+    "pydantic-ai-harness[coder,opensandbox]==0.81.0",
     "logfire==6.2.0",
     "structlog",
     "httpx",
@@ -35,6 +35,5 @@ asf-logging = { workspace = true }
 [tool.deptry.per_rule_ignores]
 DEP002 = [
     "uvicorn",  # used from the command line, not imported
-    "pydantic-ai-harness",  # TODO(ASF-38): remove once the runtime imports pydantic-ai-harness
     "logfire",  # TODO(ASF-48): remove once the runtime imports logfire
 ]

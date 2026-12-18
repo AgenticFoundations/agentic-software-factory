@@ -1,6 +1,8 @@
 import os
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import ExitStack
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from contextlib import ExitStack, asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -14,8 +16,10 @@ from asf_control_plane.main import create_app, run_reconciler
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_project_runtime.api import dependencies as runtime_dependencies
 from asf_project_runtime.main import create_app as create_runtime_app
+from asf_project_runtime.sandboxes.base import RunResult, SandboxWorkspace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic_ai.workspaces import LocalWorkspaceBackend
 from sqlalchemy import Engine, text, update
 from sqlalchemy.orm import Session
 from testcontainers.community.postgres import PostgresContainer
@@ -116,3 +120,25 @@ def set_state(engine: Engine, project_id: UUID | str, state: ProjectState) -> No
         connection.execute(
             update(ProjectRecord).where(ProjectRecord.id == project_id).values(state=state)
         )
+
+
+class DirectRunError(AssertionError):
+    """The ask route must never reach a sandbox with a raw command."""
+
+
+@dataclass
+class FakeSandboxRunner:
+    """A sandbox runner handing every workspace to one local directory as a sandbox."""
+
+    root: Path
+    error: Exception | None = None
+
+    @asynccontextmanager
+    async def workspace(self, _sandbox_id: str | None) -> AsyncIterator[SandboxWorkspace]:
+        if self.error is not None:
+            raise self.error
+        self.root.mkdir(parents=True, exist_ok=True)
+        yield SandboxWorkspace(sandbox_id="sandbox-1", backend=LocalWorkspaceBackend(self.root))
+
+    async def run(self, _sandbox_id: str | None, _command: str, _timeout_seconds: int) -> RunResult:
+        raise DirectRunError

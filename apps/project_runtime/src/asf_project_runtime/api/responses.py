@@ -8,7 +8,7 @@ from asf_model_client import (
     ModelTemporarilyUnavailableError,
 )
 
-from asf_project_runtime.agents.errors import AgentNotFoundError
+from asf_project_runtime.agents.errors import AgentNotFoundError, AgentRunTimedOutError
 from asf_project_runtime.sandboxes.errors import (
     ProjectHasNoReadySandboxError,
     SandboxCommandFailedError,
@@ -22,6 +22,7 @@ from asf_project_runtime.sandboxes.errors import (
 
 STATUS_CODES: problems.StatusCodes = {
     AgentNotFoundError: 404,
+    AgentRunTimedOutError: 504,
     UnknownSandboxError: 404,
     ProjectHasNoReadySandboxError: 409,
     SandboxNotReadyError: 409,
