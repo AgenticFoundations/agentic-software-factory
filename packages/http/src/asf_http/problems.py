@@ -1,6 +1,6 @@
 from collections import defaultdict
 from collections.abc import Mapping
-from typing import Any, ClassVar
+from typing import Any, ClassVar, NamedTuple
 
 import fastapi_problem_details
 import structlog
@@ -31,9 +31,14 @@ def problem_example(status: int, detail: str, **extra: object) -> dict[str, Any]
     return Problem.from_status(status, detail=detail).model_dump(exclude_none=True) | extra
 
 
-# Raised by the framework rather than the app: (status, description, example).
-FRAMEWORK_ERRORS: dict[type[Exception], tuple[int, str, dict[str, Any]]] = {
-    RequestValidationError: (
+class ErrorDoc(NamedTuple):
+    status: int
+    description: str
+    example: dict[str, Any]
+
+
+STANDARD_ERRORS: dict[type[Exception], ErrorDoc] = {
+    RequestValidationError: ErrorDoc(
         422,
         "Invalid input. `errors` lists each invalid field.",
         problem_example(
@@ -49,7 +54,7 @@ FRAMEWORK_ERRORS: dict[type[Exception], tuple[int, str, dict[str, Any]]] = {
             ],
         ),
     ),
-    NotImplementedError: (
+    NotImplementedError: ErrorDoc(
         501,
         NOT_IMPLEMENTED_DETAIL,
         problem_example(501, NOT_IMPLEMENTED_DETAIL),
@@ -81,8 +86,8 @@ def error_responses(
             status = status_codes[error]
             cases[status].append((error.detail, problem_example(status, error.detail)))
         else:
-            status, description, example = FRAMEWORK_ERRORS[error]
-            cases[status].append((description, example))
+            doc = STANDARD_ERRORS[error]
+            cases[doc.status].append((doc.description, doc.example))
     return {status: problem_response(found) for status, found in sorted(cases.items())}
 
 

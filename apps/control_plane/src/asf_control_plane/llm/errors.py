@@ -10,8 +10,8 @@ class ModelAnswerUnusableError(ControlPlaneError):
 
 
 class GatewayRejectedError(ControlPlaneError):
-    detail = "The gateway rejected the request."
+    detail = "The gateway rejected the request: bad key, unknown model alias or prompt too long."
 
 
 class ModelTemporarilyUnavailableError(ControlPlaneError):
-    detail = "Model unavailable. Try again later."
+    detail = "The model is unreachable, overloaded or rate-limited. Try again later."
