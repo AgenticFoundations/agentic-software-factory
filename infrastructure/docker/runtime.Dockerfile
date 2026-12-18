@@ -10,10 +10,12 @@ COPY apps/sandbox_runtime/pyproject.toml apps/sandbox_runtime/
 COPY packages/contracts/pyproject.toml packages/contracts/
 COPY packages/model_client/pyproject.toml packages/model_client/
 COPY packages/http/pyproject.toml packages/http/
+COPY packages/logging/pyproject.toml packages/logging/
 RUN uv sync --frozen --no-dev --no-install-workspace --package asf-project-runtime
 COPY packages/contracts/src packages/contracts/src
 COPY packages/model_client/src packages/model_client/src
 COPY packages/http/src packages/http/src
+COPY packages/logging/src packages/logging/src
 COPY apps/project_runtime/src apps/project_runtime/src
 RUN uv sync --frozen --no-dev --no-editable --package asf-project-runtime
 

@@ -28,7 +28,12 @@ Two components, each with its shared packages bundled: control plane (`control-p
 ## Code rules
 - Prefer well-maintained standard libraries over custom code. Write our own only for the core problem (the harness itself).
 - KISS and YAGNI first. Apply SOLID and DRY where they reduce complexity, not add it.
-- `apps/` holds what we deploy, `packages/` only code more than one app imports. Both use `src/<name>/`. Start flat; group by feature (`<feature>/router.py`, `schemas.py`, ...) once an app has several features. Shared code never imports a feature; list new modules in the import-linter contracts.
+- `apps/` holds what we deploy, `packages/` only code more than one app imports. Both use `src/<name>/`. Start flat; group by feature (`<feature>/router.py`, `schemas.py`, `service.py`, `errors.py`, `entities.py`) once an app has several features; each app has one `dependencies.py` and one `settings.py`. Shared code never imports a feature; list new modules in the import-linter contracts.
+- Services return records or plain objects; routers convert them to API schemas.
+- Only an adapter imports its library (`kubernetes`, `opensandbox`), enforced by import-linter. PydanticAI is exempt: the harness is built on it.
+- Parse outside input once, at the edge, into Pydantic models: env only in each app's `settings.py` (ruff bans `os.environ` elsewhere), YAML and request bodies where they are read.
+- Both apps serve HTTP through `asf_http` (errors, request IDs and access log, strict request bodies) and log through `asf_logging`.
+- API examples go on each field (`Field(examples=...)`), never on a whole model; `tests/test_openapi_docs.py` enforces it.
 - Code comments and docstrings only where the code can't speak for itself: non-obvious business rules; architectural constraints and invariants; concurrency and transaction guarantees; security-sensitive logic; workarounds for external dependencies; non-obvious performance choices; magic values. Nowhere else: never restate names, types or signatures.
 - API descriptions (OpenAPI) are for readers who never see the code: concise but semantically complete for every endpoint, parameter, schema and field (meaning, format, constraints, behaviour). Never tautological.
 - Comments, docstrings and API descriptions never reference other functions, endpoints or files: changing one place must never require editing another.

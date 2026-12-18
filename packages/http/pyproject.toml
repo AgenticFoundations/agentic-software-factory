@@ -7,7 +7,6 @@ dependencies = [
   "fastapi-problem-details",
   "asgi-correlation-id",
   "pydantic",
-  "pydantic-settings",
   "starlette",
   "structlog",
 ]

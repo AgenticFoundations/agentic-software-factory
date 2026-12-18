@@ -36,11 +36,11 @@ router = APIRouter()
 async def ask_model(
     body: schemas.AskRequest, model: ModelDep, agents_path: AgentsPathDep
 ) -> schemas.AskResponse:
-    result = await service.ask(
+    output = await service.ask(
         model,
         body.prompt,
         agents_path=agents_path,
         agent_id=body.agent_id,
         max_tokens=body.max_tokens,
     )
-    return schemas.AskResponse(output=result.output, model_alias=result.model_alias)
+    return schemas.AskResponse(output=output, model_alias=model.model_name)

@@ -9,6 +9,7 @@ dependencies = [
     "asf-contracts",
     "asf-model-client",
     "asf-http",
+    "asf-logging",
     "pydantic-ai-slim",
     "fastapi-problem-details",
     "sqlalchemy",
@@ -38,6 +39,7 @@ packages = ["src/asf_control_plane"]
 asf-contracts = { workspace = true }
 asf-model-client = { workspace = true }
 asf-http = { workspace = true }
+asf-logging = { workspace = true }
 
 [tool.deptry.per_rule_ignores]
 DEP002 = [

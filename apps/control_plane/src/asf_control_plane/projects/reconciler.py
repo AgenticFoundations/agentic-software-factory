@@ -11,6 +11,7 @@ from asf_contracts.policies import POLICIES
 from sqlalchemy import Connection, Engine, Row, select, text, update
 
 from asf_control_plane.agents.service import published_agents
+from asf_control_plane.common import ProjectState
 from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_control_plane.resources.interface import ProjectRef, Resources, SandboxProvider
@@ -35,9 +36,9 @@ STOP_TIMEOUT_SECONDS = 15
 LEADER_LOCK_KEY = 4_252_033
 UNEXPECTED_ERROR = "An unexpected error occurred."
 # id, slug, harness_version, max_sandboxes, state and state_reason, as read at the start of a pass.
-type ProjectRow = Row[UUID, str, str, int, str, str | None]
+type ProjectRow = Row[UUID, str, str, int, ProjectState, str | None]
 # Where each state is heading once its resources are in line.
-TARGET = {
+TARGET: dict[ProjectState, ProjectState] = {
     "creating": "active",
     "starting": "active",
     "active": "active",
@@ -52,7 +53,7 @@ TARGET = {
 class Check:
     """When a project is due again; one whose state or wanted resources changed is due at once."""
 
-    state: str
+    state: ProjectState
     ref: ProjectRef
     due_at: float
     failures: int = 0
@@ -77,7 +78,7 @@ def lead(engine: Engine) -> Iterator[Connection | None]:
 
 
 def attempt(
-    project: ProjectRef, state: str, resources: Resources, sandboxes: SandboxProvider
+    project: ProjectRef, state: ProjectState, resources: Resources, sandboxes: SandboxProvider
 ) -> tuple[bool, str | None]:
     """Whether the state's target is reached, and why not when the attempt failed."""
     try:
@@ -97,7 +98,9 @@ def attempt(
     return running, None
 
 
-def save(connection: Connection, project: ProjectRow, state: str, reason: str | None) -> bool:
+def save(
+    connection: Connection, project: ProjectRow, state: ProjectState, reason: str | None
+) -> bool:
     """False when a user changed the state meanwhile: the result answers an older request."""
     result = connection.execute(
         update(ProjectRecord)

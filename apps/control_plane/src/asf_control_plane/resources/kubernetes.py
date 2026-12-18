@@ -1,9 +1,9 @@
 import base64
-import copy
 import hashlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from string import Template
 from typing import Any, cast
 
 import structlog
@@ -42,8 +42,8 @@ RUNTIME_PORT = 8000
 AGENTS_FILE = "agents.yaml"
 PERMISSION_POLICIES_FILE = "policies.yaml"
 
-MANIFEST_TEMPLATE = list(
-    yaml.safe_load_all((Path(__file__).parent / "kubernetes.yaml").read_text())
+MANIFEST_TEMPLATE = Template(
+    (Path(__file__).parent / "kubernetes.yaml").read_text(encoding="utf-8")
 )
 
 
@@ -69,7 +69,22 @@ def b64(value: str) -> str:
 def render_manifests(
     project: ProjectRef, gateway: RuntimeGatewaySettings, sandboxes: RuntimeSandboxSettings
 ) -> list[dict[str, Any]]:
-    manifests = copy.deepcopy(MANIFEST_TEMPLATE)
+    manifests = list(
+        yaml.safe_load_all(
+            # Placeholders take only validated identifiers, numbers and addresses: free text goes
+            # into the parsed manifests below, never into the YAML text.
+            MANIFEST_TEMPLATE.substitute(
+                namespace=namespace_name(project.slug),
+                image=f"{RUNTIME_IMAGE}:{project.harness_version}",
+                project_id=project.id,
+                runtime_port=RUNTIME_PORT,
+                gateway_cidr=gateway.cidr,
+                gateway_port=gateway.base_url.port,
+                agents_file=AGENTS_FILE,
+                policies_file=PERMISSION_POLICIES_FILE,
+            )
+        )
+    )
     labels = {MANAGED_BY_LABEL: "asf", PROJECT_ID_LABEL: str(project.id)}
     gateway_data = {
         "ASF_LLM_BASE_URL": b64(str(gateway.base_url)),
@@ -83,15 +98,10 @@ def render_manifests(
         manifest["metadata"].setdefault("labels", {}).update(labels)
         if manifest["kind"] == "Deployment":
             template = manifest["spec"]["template"]
-            template["spec"]["containers"][0]["image"] = (
-                f"{RUNTIME_IMAGE}:{project.harness_version}"
-            )
             # The Secrets are read only when the runtime starts; a new hash restarts it on a change.
             secrets = sorted({**gateway_data, **sandbox_data}.items())
             digest = hashlib.sha256(repr(secrets).encode()).hexdigest()[:16]
             template["metadata"].setdefault("annotations", {})[CONFIG_HASH_ANNOTATION] = digest
-            env = template["spec"]["containers"][0]["env"]
-            next(e for e in env if e["name"] == "ASF_PROJECT_ID")["value"] = str(project.id)
         if manifest["kind"] == "ConfigMap":
             manifest["data"] = {
                 AGENTS_FILE: dump_agents(project.agents),
@@ -103,11 +113,6 @@ def render_manifests(
             manifest["data"] = gateway_data
         if manifest["metadata"].get("name") == "sandbox-service":
             manifest["data"] = sandbox_data
-        if manifest["metadata"].get("name") == "runtime-to-gateway":
-            to_gateway = manifest["spec"]["egress"][1]
-            to_gateway["to"][0]["ipBlock"]["cidr"] = str(gateway.cidr)
-            to_gateway["ports"][0]["port"] = gateway.base_url.port
-    manifests[0]["metadata"]["name"] = namespace_name(project.slug)
     return manifests
 
 

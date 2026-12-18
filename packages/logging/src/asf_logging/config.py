@@ -1,18 +1,12 @@
 import logging
-import time
 from typing import Literal
 
 import structlog
-from asgi_correlation_id import CorrelationIdMiddleware, correlation_id
-from fastapi import FastAPI, Request
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from structlog.typing import EventDict, Processor, WrappedLogger
 
 HANDLER_NAME = "asf"
-
-log = structlog.stdlib.get_logger(__name__)
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
@@ -31,17 +25,13 @@ class LogSettings(BaseSettings):
 
 
 def configure_logging(service: str, settings: LogSettings) -> None:
-    def add_service_and_request_id(
-        _logger: WrappedLogger, _method: str, event_dict: EventDict
-    ) -> EventDict:
+    def add_service(_logger: WrappedLogger, _method: str, event_dict: EventDict) -> EventDict:
         event_dict["service"] = service
-        if request_id := correlation_id.get():
-            event_dict["request_id"] = request_id
         return event_dict
 
     shared: list[Processor] = [
         structlog.contextvars.merge_contextvars,
-        add_service_and_request_id,
+        add_service,
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt="iso", utc=True, key="timestamp"),
@@ -72,48 +62,3 @@ def configure_logging(service: str, settings: LogSettings) -> None:
     logging.getLogger("uvicorn").handlers = []
     logging.getLogger("uvicorn").propagate = True
     logging.getLogger("uvicorn.access").disabled = True
-
-
-def add_request_logging(app: FastAPI) -> None:
-    # Last added runs first: the request id is set before the access line is written.
-    app.add_middleware(AccessLogMiddleware)
-    app.add_middleware(CorrelationIdMiddleware)
-
-
-async def bind_path_params(request: Request) -> None:
-    # async: FastAPI runs sync dependencies on a copy of the context, which would drop this.
-    structlog.contextvars.bind_contextvars(**request.path_params)
-
-
-class AccessLogMiddleware:
-    def __init__(self, app: ASGIApp) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-        started = time.perf_counter()
-        status = 500
-
-        async def send_recording_status(message: Message) -> None:
-            nonlocal status
-            if message["type"] == "http.response.start":
-                status = message["status"]
-            await send(message)
-
-        try:
-            await self.app(scope, receive, send_recording_status)
-        except BaseException:
-            # Also when a stream breaks after its 200 headers were sent.
-            status = 500
-            raise
-        finally:
-            log.info(
-                "request_completed",
-                log_id="a8f980",
-                method=scope["method"],
-                path=scope["path"],
-                status=status,
-                duration_ms=round((time.perf_counter() - started) * 1000, 1),
-            )

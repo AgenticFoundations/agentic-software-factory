@@ -1,37 +1,20 @@
-from datetime import datetime
-from uuid import UUID
-
 from pydantic import BaseModel, Field
 
-from asf_control_plane.common import (
-    EXAMPLE_PROJECT_ID,
-    EXAMPLE_SANDBOX_ID,
-    EXAMPLE_TIME,
-    Page,
-    example,
-)
+from asf_control_plane.common import Page, ProjectId, SandboxId, Timestamp
 from asf_control_plane.sandbox_status import SandboxPhase
 
 
 class Sandbox(BaseModel):
     """An isolated environment where agents run commands."""
 
-    model_config = example(
-        {
-            "project_id": EXAMPLE_PROJECT_ID,
-            "id": EXAMPLE_SANDBOX_ID,
-            "phase": "ready",
-            "created_at": EXAMPLE_TIME,
-        }
-    )
-
-    project_id: UUID = Field(description="Id of the project the sandbox belongs to.")
-    id: str = Field(description="The sandbox's id, unique across all projects.")
+    project_id: ProjectId = Field(description="Id of the project the sandbox belongs to.")
+    id: SandboxId = Field(description="The sandbox's id, unique across all projects.")
     phase: SandboxPhase = Field(
         description="`starting`: not ready yet. `ready`: accepts commands. `stopped`: no longer "
-        "running. `failed`: stopped by an error. `unknown`: its state can't be read."
+        "running. `failed`: stopped by an error. `unknown`: its state can't be read.",
+        examples=["ready"],
     )
-    created_at: datetime = Field(description="When the sandbox was created (UTC).")
+    created_at: Timestamp = Field(description="When the sandbox was created (UTC).")
 
 
 class SandboxList(Page):

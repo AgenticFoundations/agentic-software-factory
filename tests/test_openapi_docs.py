@@ -4,13 +4,21 @@ from typing import Any
 
 import pytest
 from asf_control_plane.main import create_app
+from asf_project_runtime.main import create_app as create_runtime_app
+from jsonschema import Draft202012Validator
 
 Spec = dict[str, Any]
 
 
-@pytest.fixture(scope="module")
-def spec() -> Spec:
-    return create_app().openapi()
+@pytest.fixture(
+    scope="module",
+    params=[
+        pytest.param(create_app, id="control-plane"),
+        pytest.param(create_runtime_app, id="runtime"),
+    ],
+)
+def spec(request: pytest.FixtureRequest) -> Spec:
+    return request.param().openapi()
 
 
 def operations(spec: Spec) -> list[tuple[str, dict[str, Any]]]:
@@ -62,8 +70,48 @@ def test_every_schema_and_field_is_described(spec: Spec) -> None:
         assert schema.get("description"), f"{name} is not described"
         for field, prop in schema.get("properties", {}).items():
             assert prop.get("description"), f"{name}.{field} is not described"
-        if "next_cursor" not in schema.get("properties", {}):
-            assert schema.get("examples"), f"{name} has no example"
+
+
+def holds_objects(spec: Spec, prop: dict[str, Any]) -> bool:
+    ref = prop.get("$ref") or prop.get("items", {}).get("$ref", "")
+    name = ref.rsplit("/", 1)[-1]
+    return "properties" in spec["components"]["schemas"].get(name, {})
+
+
+def examples(prop: dict[str, Any]) -> list[tuple[dict[str, Any], Any]]:
+    branches = [prop, *prop.get("anyOf", [])]
+    return [(branch, example) for branch in branches for example in branch.get("examples", [])]
+
+
+def fields(spec: Spec) -> list[tuple[str, dict[str, Any]]]:
+    found = [
+        (f"{name}.{field}", prop)
+        for name, schema in spec["components"]["schemas"].items()
+        for field, prop in schema.get("properties", {}).items()
+        if not holds_objects(spec, prop)
+    ]
+    return found + [
+        (f"{where} {param['name']}", param["schema"])
+        for where, op in operations(spec)
+        for param in op.get("parameters", [])
+    ]
+
+
+def test_examples_are_on_fields_not_objects(spec: Spec) -> None:
+    for name, schema in spec["components"]["schemas"].items():
+        assert "examples" not in schema, f"{name} has an object example"
+    for where, prop in fields(spec):
+        assert examples(prop), f"{where} has no example"
+
+
+def test_every_example_is_valid_for_its_field(spec: Spec) -> None:
+    for where, prop in fields(spec):
+        for schema, example in examples(prop):
+            validator = Draft202012Validator(
+                {**schema, "components": spec["components"]},
+                format_checker=Draft202012Validator.FORMAT_CHECKER,
+            )
+            assert validator.is_valid(example), f"{where} example {example!r} is invalid"
 
 
 def test_request_bodies_reject_unknown_fields(spec: Spec) -> None:

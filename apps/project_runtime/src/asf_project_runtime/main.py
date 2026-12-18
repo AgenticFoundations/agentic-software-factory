@@ -1,5 +1,7 @@
-from asf_http.logs import add_request_logging, bind_path_params, configure_logging
+from asf_http.api import CONTACT, SERVERS
 from asf_http.problems import add_problem_handlers
+from asf_http.request_logging import add_request_logging, bind_path_params
+from asf_logging.config import configure_logging
 from fastapi import APIRouter, Depends, FastAPI
 
 from asf_project_runtime.api import agents, health, models, sandboxes
@@ -23,6 +25,11 @@ def create_app() -> FastAPI:
         description="A project's own API, reached through the control plane.",
         # Operation ids are handler names (`ask_model`), so generated clients get stable names.
         generate_unique_id_function=lambda route: route.name,
+        contact=CONTACT,
+        servers=SERVERS,
+        openapi_tags=[
+            {"name": "public", "description": "What any user of the project may call."},
+        ],
         dependencies=[Depends(bind_path_params)],
     )
     add_request_logging(app)

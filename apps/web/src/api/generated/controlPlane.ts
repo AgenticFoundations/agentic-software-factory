@@ -150,7 +150,7 @@ export interface Project {
   /** Unique id, assigned by the server. */
   id: string;
   /**
-     * Unique, URL-safe name: lowercase letters, digits and dashes, 1-40 characters, starting and ending alphanumeric; `system` is reserved. Immutable, and never reused by another project, even after it is deleted.
+     * Unique, URL-safe name. Lowercase letters, digits and dashes, 1-40 characters, starting and ending alphanumeric. `system` is reserved. Immutable, and never reused by another project, even after it is deleted.
      * @pattern ^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$
      */
   slug: string;
@@ -229,7 +229,7 @@ export interface ProjectAgentList {
  */
 export interface ProjectCreate {
   /**
-     * Unique, URL-safe name: lowercase letters, digits and dashes, 1-40 characters, starting and ending alphanumeric; `system` is reserved. Immutable, and never reused by another project, even after it is deleted.
+     * Unique, URL-safe name. Lowercase letters, digits and dashes, 1-40 characters, starting and ending alphanumeric. `system` is reserved. Immutable, and never reused by another project, even after it is deleted.
      * @pattern ^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$
      */
   slug: string;

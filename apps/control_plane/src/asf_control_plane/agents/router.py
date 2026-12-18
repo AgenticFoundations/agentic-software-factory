@@ -14,15 +14,14 @@ from asf_control_plane.agents.errors import (
     ProjectAgentNotFoundError,
 )
 from asf_control_plane.agents.schemas import (
-    KEY_FORMAT,
-    KEY_PATTERN,
+    EXAMPLE_KEY,
     AgentDefinition,
     AgentDefinitionList,
     ProjectAgent,
     ProjectAgentCreate,
     ProjectAgentList,
 )
-from asf_control_plane.common import EXAMPLE_AGENT_ID
+from asf_control_plane.common import EXAMPLE_AGENT_ID, SLUG_FORMAT, SLUG_PATTERN
 from asf_control_plane.dependencies import SessionDep
 from asf_control_plane.errors import InvalidCursorError
 from asf_control_plane.params import PageParams, ProjectIdPath
@@ -34,9 +33,9 @@ router = APIRouter(tags=["agents"])
 AgentKeyPath = Annotated[
     str,
     Path(
-        pattern=KEY_PATTERN,
-        description=f"Agent definition key, as listed by the catalog. {KEY_FORMAT}",
-        examples=["greeting"],
+        pattern=SLUG_PATTERN,
+        description=f"Agent definition key, as listed by the catalog. {SLUG_FORMAT}",
+        examples=[EXAMPLE_KEY],
     ),
 ]
 AgentIdPath = Annotated[
@@ -55,6 +54,10 @@ def to_agent(record: ProjectAgentRecord) -> ProjectAgent:
     return ProjectAgent.model_validate(record, from_attributes=True)
 
 
+def to_definition(definition: service.AgentDefinitionFile) -> AgentDefinition:
+    return AgentDefinition.model_validate(definition, from_attributes=True)
+
+
 @router.get(
     "/agents",
     summary="List agent definitions",
@@ -62,7 +65,7 @@ def to_agent(record: ProjectAgentRecord) -> ProjectAgent:
     responses={200: {"description": "All agent definitions."}},
 )
 def list_agent_definitions() -> AgentDefinitionList:
-    return AgentDefinitionList(items=service.list_definitions())
+    return AgentDefinitionList(items=[to_definition(d) for d in service.list_definitions()])
 
 
 @router.get(
@@ -76,7 +79,7 @@ def list_agent_definitions() -> AgentDefinitionList:
     },
 )
 def get_agent_definition(agent_key: AgentKeyPath) -> AgentDefinition:
-    return service.get_definition(agent_key)
+    return to_definition(service.get_definition(agent_key))
 
 
 @router.post(

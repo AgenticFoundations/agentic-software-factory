@@ -50,7 +50,7 @@ export const createProjectBodyMaxSandboxesMax = 10;
 
 
 export const CreateProjectBody = zod.object({
-  "slug": zod.string().regex(createProjectBodySlugRegExp).describe('Unique, URL-safe name: lowercase letters, digits and dashes, 1-40 characters, starting and ending alphanumeric; `system` is reserved. Immutable, and never reused by another project, even after it is deleted.'),
+  "slug": zod.string().regex(createProjectBodySlugRegExp).describe('Unique, URL-safe name. Lowercase letters, digits and dashes, 1-40 characters, starting and ending alphanumeric. `system` is reserved. Immutable, and never reused by another project, even after it is deleted.'),
   "name": zod.string().min(createProjectBodyNameMin).max(createProjectBodyNameMax).regex(createProjectBodyNameRegExp).describe('Human-readable name, shown in the UI.'),
   "description": zod.string().max(createProjectBodyDescriptionMax).regex(createProjectBodyDescriptionRegExp).default(createProjectBodyDescriptionDefault).describe('What the project is for.'),
   "max_sandboxes": zod.int().min(createProjectBodyMaxSandboxesMin).max(createProjectBodyMaxSandboxesMax).default(createProjectBodyMaxSandboxesDefault).describe('Maximum concurrent sandboxes for the project\'s agents.')
