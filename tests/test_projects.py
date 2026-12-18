@@ -9,8 +9,12 @@ from uuid import UUID, uuid4
 import pytest
 from asf_contracts.policies import POLICIES
 from asf_control_plane.dependencies import get_sandbox_status_reader
-from asf_control_plane.errors import ControlPlaneError
-from asf_control_plane.pagination import InvalidCursorError
+from asf_control_plane.errors import (
+    ControlPlaneError,
+    InvalidCursorError,
+    SandboxServiceRejectedError,
+    SandboxServiceUnavailableError,
+)
 from asf_control_plane.projects.reconciler import (
     FIRST_RETRY_SECONDS,
     MAX_RECHECKS_PER_PASS,
@@ -21,20 +25,14 @@ from asf_control_plane.projects.reconciler import (
     lead,
     retry_delay,
 )
-from asf_control_plane.resources.interface import (
-    ProjectRef,
-    Resources,
+from asf_control_plane.resources.errors import (
     ResourcesConflictError,
     ResourcesNotStartingError,
     ResourcesRejectedError,
     ResourcesUnavailableError,
-    SandboxProvider,
 )
-from asf_control_plane.sandbox_status import (
-    SandboxServiceRejectedError,
-    SandboxServiceUnavailableError,
-    SandboxStatus,
-)
+from asf_control_plane.resources.interface import ProjectRef, Resources, SandboxProvider
+from asf_control_plane.sandbox_status import SandboxStatus
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
@@ -112,11 +110,11 @@ def clock() -> Clock:
 
 def reconciler_pass(
     engine: Engine,
-    get_resources: Callable[[], Resources],
+    resources: Resources,
     clock: Clock,
-    get_sandboxes: Callable[[], SandboxProvider] | None = None,
+    sandboxes: SandboxProvider | None = None,
 ) -> Callable[[], None]:
-    reconciler = Reconciler(engine, get_resources, get_sandboxes or FakeResources, clock)
+    reconciler = Reconciler(engine, resources, sandboxes or FakeResources(), clock)
 
     def run() -> None:
         with engine.connect() as connection:
@@ -127,7 +125,7 @@ def reconciler_pass(
 
 @pytest.fixture
 def reconcile(engine: Engine, resources: FakeResources, clock: Clock) -> Callable[[], None]:
-    return reconciler_pass(engine, lambda: resources, clock, lambda: resources)
+    return reconciler_pass(engine, resources, clock, resources)
 
 
 def run_sql(engine: Engine, sql: str) -> None:
@@ -263,18 +261,6 @@ def test_a_settled_project_that_cant_be_repaired_stays_settled_with_a_reason(
     assert project_of(client, project)["state_reason"] is None
 
 
-def test_a_broken_resource_client_shows_on_the_project(
-    client: TestClient, engine: Engine, clock: Clock
-) -> None:
-    def unconfigured() -> Resources:
-        raise RuntimeError
-
-    project = create(client)
-    reconciler_pass(engine, unconfigured, clock)()
-    failed = project_of(client, project)
-    assert (failed["state"], failed["state_reason"]) == ("creating", UNEXPECTED_ERROR)
-
-
 @pytest.mark.parametrize(
     ("failures", "seconds"),
     [
@@ -398,7 +384,7 @@ def test_the_reconciler_thread_syncs_and_stops(
     client: TestClient, engine: Engine, resources: FakeResources
 ) -> None:
     project = create(client)
-    reconciler = Reconciler(engine, lambda: resources, lambda: resources)
+    reconciler = Reconciler(engine, resources, resources)
     reconciler.start()
     deadline = time.monotonic() + 5
     while project_of(client, project)["state"] != "active" and time.monotonic() < deadline:
@@ -802,20 +788,24 @@ def test_sandboxes_of_an_unknown_project_are_404(
 
 
 @pytest.mark.parametrize(
-    "error",
+    ("error", "status"),
     [
-        pytest.param(SandboxServiceRejectedError(), id="502"),
-        pytest.param(SandboxServiceUnavailableError(), id="503"),
-        pytest.param(InvalidCursorError(), id="400"),
+        pytest.param(SandboxServiceRejectedError(), 502, id="502"),
+        pytest.param(SandboxServiceUnavailableError(), 503, id="503"),
+        pytest.param(InvalidCursorError(), 400, id="400"),
     ],
 )
 @pytest.mark.parametrize(
     "admin", [pytest.param(True, id="admin"), pytest.param(False, id="project")]
 )
 def test_unreadable_sandboxes_are_reported(
-    client: TestClient, reader: FakeSandboxReader, error: ControlPlaneError, admin: bool
+    client: TestClient,
+    reader: FakeSandboxReader,
+    error: ControlPlaneError,
+    status: int,
+    admin: bool,
 ) -> None:
     reader.error = error
     url = "/api/v1/admin/sandboxes" if admin else f"{PROJECTS}/{create(client)['id']}/sandboxes"
     response = client.get(url)
-    assert (response.status_code, response.json()["detail"]) == (error.status, error.detail)
+    assert (response.status_code, response.json()["detail"]) == (status, error.detail)

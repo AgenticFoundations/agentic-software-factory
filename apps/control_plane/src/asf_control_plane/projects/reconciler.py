@@ -77,14 +77,10 @@ def lead(engine: Engine) -> Iterator[Connection | None]:
 
 
 def attempt(
-    project: ProjectRef,
-    state: str,
-    get_resources: Callable[[], Resources],
-    get_sandboxes: Callable[[], SandboxProvider],
+    project: ProjectRef, state: str, resources: Resources, sandboxes: SandboxProvider
 ) -> tuple[bool, str | None]:
     """Whether the state's target is reached, and why not when the attempt failed."""
     try:
-        resources, sandboxes = get_resources(), get_sandboxes()
         if TARGET[state] == "deleted":
             # Sandboxes first: they live outside the project's namespace and outlast it.
             sandboxes.ensure_sandboxes(project)
@@ -125,13 +121,13 @@ class Reconciler:
     def __init__(
         self,
         engine: Engine,
-        get_resources: Callable[[], Resources],
-        get_sandboxes: Callable[[], SandboxProvider],
+        resources: Resources,
+        sandboxes: SandboxProvider,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._engine = engine
-        self._get_resources = get_resources
-        self._get_sandboxes = get_sandboxes
+        self._resources = resources
+        self._sandboxes = sandboxes
         self._clock = clock
         self._checks: dict[UUID, Check] = {}
         self._failing: str | None = None
@@ -203,7 +199,7 @@ class Reconciler:
         )
 
     def _reconcile(self, connection: Connection, project: ProjectRow, ref: ProjectRef) -> None:
-        done, reason = attempt(ref, project.state, self._get_resources, self._get_sandboxes)
+        done, reason = attempt(ref, project.state, self._resources, self._sandboxes)
         state = TARGET[project.state] if done else project.state
         changed = (state, reason) != (project.state, project.state_reason)
         if changed and not save(connection, project, state, reason):

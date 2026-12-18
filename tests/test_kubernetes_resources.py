@@ -9,13 +9,13 @@ import pytest
 import yaml
 from asf_contracts.agents import PublishedAgent
 from asf_contracts.policies import PermissionPolicy
-from asf_control_plane.resources.interface import (
-    ProjectRef,
+from asf_control_plane.resources.errors import (
     ResourcesConflictError,
     ResourcesNotStartingError,
     ResourcesRejectedError,
     ResourcesUnavailableError,
 )
+from asf_control_plane.resources.interface import ProjectRef
 from asf_control_plane.resources.kubernetes import (
     KubernetesResources,
     RuntimeGatewaySettings,

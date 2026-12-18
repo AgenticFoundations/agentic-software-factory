@@ -11,6 +11,13 @@ from pydantic_ai.exceptions import ModelAPIError, OutputTokenLimitExceeded, Unex
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
+from asf_project_runtime.agents.errors import (
+    AgentNotFoundError,
+    ModelGatewayRejectedError,
+    ModelMaxTokensUsedUpError,
+    ModelNoAnswerError,
+    ModelUnreachableError,
+)
 from asf_project_runtime.settings import Settings
 
 log = structlog.stdlib.get_logger(__name__)
@@ -35,33 +42,6 @@ def read_agents() -> list[PublishedAgent]:
 
 def get_model() -> Model:
     return build_model(load_config(Settings().config_path))
-
-
-class ModelError(Exception):
-    message = "The model request failed."
-
-    def __init__(self) -> None:
-        super().__init__(self.message)
-
-
-class ModelGatewayRejectedError(ModelError):
-    message = "The gateway rejected the request."
-
-
-class ModelMaxTokensUsedUpError(ModelError):
-    message = "The model used all max_tokens before answering."
-
-
-class ModelNoAnswerError(ModelError):
-    message = "The model returned no usable answer."
-
-
-class ModelUnreachableError(ModelError):
-    message = "Model unavailable. Try again later."
-
-
-class AgentNotFoundError(ModelError):
-    message = "The project has no agent with this id."
 
 
 @dataclass(frozen=True)

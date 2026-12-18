@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Path, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 
 from asf_control_plane.agents import service
 from asf_control_plane.agents.entities import ProjectAgentRecord
@@ -23,15 +24,10 @@ from asf_control_plane.agents.schemas import (
 )
 from asf_control_plane.common import EXAMPLE_AGENT_ID
 from asf_control_plane.dependencies import SessionDep
-from asf_control_plane.pagination import InvalidCursorError
+from asf_control_plane.errors import InvalidCursorError
 from asf_control_plane.params import PageParams, ProjectIdPath
 from asf_control_plane.projects.errors import ProjectNotFoundError
-from asf_control_plane.responses import (
-    VALIDATION_ERROR_RESPONSE,
-    created_response,
-    error_cases,
-    error_responses,
-)
+from asf_control_plane.responses import created_response, error_responses
 
 router = APIRouter(tags=["agents"])
 
@@ -50,9 +46,6 @@ AgentIdPath = Annotated[
         examples=[EXAMPLE_AGENT_ID],
     ),
 ]
-AGENT_NOT_FOUND = error_cases(
-    "The project or its agent doesn't exist.", ProjectNotFoundError, ProjectAgentNotFoundError
-)
 PUBLISHED_WITHIN = (
     "while the project's runtime is running, it reflects the change within about a minute"
 )
@@ -79,9 +72,7 @@ def list_agent_definitions() -> AgentDefinitionList:
     "tools and capabilities.",
     responses={
         200: {"description": "The agent definition."},
-        **error_responses(
-            {404: AgentDefinitionNotFoundError.detail, 422: VALIDATION_ERROR_RESPONSE}
-        ),
+        **error_responses(AgentDefinitionNotFoundError, RequestValidationError),
     },
 )
 def get_agent_definition(agent_key: AgentKeyPath) -> AgentDefinition:
@@ -99,21 +90,12 @@ def get_agent_definition(agent_key: AgentKeyPath) -> AgentDefinition:
     responses={
         201: created_response("The new agent."),
         **error_responses(
-            {
-                404: error_cases(
-                    "The project or the agent definition doesn't exist.",
-                    ProjectNotFoundError,
-                    AgentDefinitionNotFoundError,
-                ),
-                409: error_cases(
-                    "The project's agents can't be changed, the name is taken, or the project "
-                    "has the maximum number of agents.",
-                    AgentsReadOnlyError,
-                    AgentNameTakenError,
-                    AgentLimitReachedError,
-                ),
-                422: VALIDATION_ERROR_RESPONSE,
-            }
+            ProjectNotFoundError,
+            AgentDefinitionNotFoundError,
+            AgentsReadOnlyError,
+            AgentNameTakenError,
+            AgentLimitReachedError,
+            RequestValidationError,
         ),
     },
 )
@@ -137,13 +119,7 @@ def add_project_agent(
     description="The project's agents, ordered by name. Deleted projects keep theirs.",
     responses={
         200: {"description": "A page of agents."},
-        **error_responses(
-            {
-                400: InvalidCursorError.detail,
-                404: ProjectNotFoundError.detail,
-                422: VALIDATION_ERROR_RESPONSE,
-            }
-        ),
+        **error_responses(InvalidCursorError, ProjectNotFoundError, RequestValidationError),
     },
 )
 def list_project_agents(
@@ -159,7 +135,7 @@ def list_project_agents(
     description="One of the project's agents.",
     responses={
         200: {"description": "The agent."},
-        **error_responses({404: AGENT_NOT_FOUND, 422: VALIDATION_ERROR_RESPONSE}),
+        **error_responses(ProjectNotFoundError, ProjectAgentNotFoundError, RequestValidationError),
     },
 )
 def get_project_agent(
@@ -176,7 +152,10 @@ def get_project_agent(
     responses={
         204: {"description": "Agent removed."},
         **error_responses(
-            {404: AGENT_NOT_FOUND, 409: AgentsReadOnlyError.detail, 422: VALIDATION_ERROR_RESPONSE}
+            ProjectNotFoundError,
+            ProjectAgentNotFoundError,
+            AgentsReadOnlyError,
+            RequestValidationError,
         ),
     },
 )

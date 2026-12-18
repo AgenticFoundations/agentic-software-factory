@@ -1,16 +1,19 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter
+from fastapi.exceptions import RequestValidationError
 
 from asf_project_runtime.agents import service
-from asf_project_runtime.agents.service import Model
+from asf_project_runtime.agents.errors import (
+    AgentNotFoundError,
+    ModelGatewayRejectedError,
+    ModelMaxTokensUsedUpError,
+    ModelNoAnswerError,
+    ModelUnreachableError,
+)
 from asf_project_runtime.api import schemas
+from asf_project_runtime.api.dependencies import ModelDep
+from asf_project_runtime.api.responses import error_responses
 
 router = APIRouter()
-
-
-def get_request_model(request: Request) -> Model:
-    return request.app.state.model
 
 
 @router.post(
@@ -20,17 +23,17 @@ def get_request_model(request: Request) -> Model:
     "Temporary, for testing model access until agents can chat.",
     responses={
         200: {"description": "The model answered."},
-        404: {"description": "The project has no agent with this `agent_id`."},
-        502: {
-            "description": "The gateway rejected the request (bad key, unknown model), or the "
-            "model gave no usable answer (e.g. `max_tokens` used up)."
-        },
-        503: {"description": "Model unreachable, overloaded or rate-limited; retry later."},
+        **error_responses(
+            AgentNotFoundError,
+            RequestValidationError,
+            ModelGatewayRejectedError,
+            ModelMaxTokensUsedUpError,
+            ModelNoAnswerError,
+            ModelUnreachableError,
+        ),
     },
 )
-async def ask_model(
-    body: schemas.AskRequest, model: Annotated[Model, Depends(get_request_model)]
-) -> schemas.AskResponse:
+async def ask_model(body: schemas.AskRequest, model: ModelDep) -> schemas.AskResponse:
     result = await service.ask(
         model, body.prompt, agent_id=body.agent_id, max_tokens=body.max_tokens
     )

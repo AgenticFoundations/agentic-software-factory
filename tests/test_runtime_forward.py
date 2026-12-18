@@ -1,16 +1,15 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from asf_control_plane import dependencies
 from asf_control_plane.dependencies import (
     RuntimeSettings,
     get_engine,
     get_runtime_access,
     get_runtime_http,
+    runtime_access,
 )
 from asf_control_plane.main import create_app
 from asf_control_plane.projects.entities import ProjectRecord
@@ -263,27 +262,19 @@ async def test_streams_each_chunk_as_it_arrives(engine: Engine) -> None:
 
 
 def test_development_sends_every_project_to_the_one_local_runtime(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.chdir(tmp_path)  # no developer .env
     monkeypatch.setenv("ASF_KUBE_CONTEXT", "k3d-asf-dev")
     monkeypatch.setenv("ASF_RUNTIME_URL", "http://127.0.0.1:8001/")
-    get_runtime_access.cache_clear()
-    access = get_runtime_access()
+    access = runtime_access(RuntimeSettings.model_validate({}), SharedRuntime("http://cluster"))
     assert access == SharedRuntime("http://127.0.0.1:8001")
     assert access.url("demo") == access.url("other") == "http://127.0.0.1:8001"
 
 
-def test_deployed_projects_are_reached_in_the_cluster(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)  # no developer .env
+def test_deployed_projects_are_reached_in_the_cluster(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ASF_RUNTIME_URL", raising=False)
-    cluster = object()
-    monkeypatch.setattr(dependencies, "get_kubernetes", lambda: cluster)
-    get_runtime_access.cache_clear()
-    assert get_runtime_access() is cluster
-    get_runtime_access.cache_clear()
+    cluster = SharedRuntime("http://cluster")
+    assert runtime_access(RuntimeSettings.model_validate({}), cluster) is cluster
 
 
 def test_one_shared_runtime_is_refused_inside_the_cluster(monkeypatch: pytest.MonkeyPatch) -> None:

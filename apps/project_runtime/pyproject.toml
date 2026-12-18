@@ -8,11 +8,11 @@ dependencies = [
     "pydantic",
     "asf-contracts",
     "asf-model-client",
+    "asf-http",
     "pydantic-ai-slim==2.81.0",
     "pydantic-ai-harness==0.81.0",
     "logfire==6.2.0",
     "structlog",
-    "fastapi-problem-details",
     "httpx",
     "opensandbox",
     "pydantic-settings",
@@ -28,6 +28,7 @@ packages = ["src/asf_project_runtime"]
 [tool.uv.sources]
 asf-contracts = { workspace = true }
 asf-model-client = { workspace = true }
+asf-http = { workspace = true }
 
 [tool.deptry.per_rule_ignores]
 DEP002 = [

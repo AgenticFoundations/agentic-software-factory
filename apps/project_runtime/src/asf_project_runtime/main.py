@@ -1,15 +1,14 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-import fastapi_problem_details
-from fastapi import APIRouter, FastAPI, Request
-from fastapi_problem_details import ProblemResponse
+from asf_http.problems import add_problem_handlers
+from fastapi import APIRouter, FastAPI
 
-from asf_project_runtime.agents.service import ModelError, get_model
-from asf_project_runtime.api import agents, errors, health, models, sandboxes
-from asf_project_runtime.sandboxes.base import SandboxError
+from asf_project_runtime.agents.service import get_model
+from asf_project_runtime.api import agents, health, models, sandboxes
+from asf_project_runtime.api.responses import STATUS_CODES
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
-from asf_project_runtime.settings import get_sandbox_settings
+from asf_project_runtime.settings import SandboxServiceSettings
 
 
 @asynccontextmanager
@@ -19,7 +18,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.model = get_model()
     # The only place that picks an implementation. Sandbox settings are checked per request, so
     # the runtime still starts without a sandbox service; malformed settings fail startup.
-    app.state.sandbox_runner = OpenSandboxRunner(get_sandbox_settings())
+    app.state.sandbox_runner = OpenSandboxRunner(SandboxServiceSettings.model_validate({}))
     yield
 
 
@@ -31,10 +30,6 @@ public.include_router(agents.router)
 public.include_router(sandboxes.router)
 
 
-async def handle_internal_error(_request: Request, _exc: Exception) -> ProblemResponse:
-    return ProblemResponse(500, detail="Internal error.")
-
-
 def create_app() -> FastAPI:
     app = FastAPI(
         title="ASF Project Runtime",
@@ -43,10 +38,6 @@ def create_app() -> FastAPI:
         generate_unique_id_function=lambda route: route.name,
         lifespan=lifespan,
     )
-    fastapi_problem_details.init_app(app)
-    # After init_app: replaces its catch-all, which returns the exception's text.
-    app.add_exception_handler(Exception, handle_internal_error)
-    app.add_exception_handler(SandboxError, errors.handle_role_error)
-    app.add_exception_handler(ModelError, errors.handle_role_error)
+    add_problem_handlers(app, STATUS_CODES)
     app.include_router(public)
     return app

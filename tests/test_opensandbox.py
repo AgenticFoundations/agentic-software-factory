@@ -4,13 +4,13 @@ from uuid import uuid4
 import httpx
 import pytest
 from asf_contracts.sandboxes import PROJECT_KEY
-from asf_control_plane.pagination import InvalidCursorError
-from asf_control_plane.resources.interface import ProjectRef
-from asf_control_plane.resources.opensandbox import MANAGED_BY, OpenSandbox, SandboxServiceSettings
-from asf_control_plane.sandbox_status import (
+from asf_control_plane.errors import (
+    InvalidCursorError,
     SandboxServiceRejectedError,
     SandboxServiceUnavailableError,
 )
+from asf_control_plane.resources.interface import ProjectRef
+from asf_control_plane.resources.opensandbox import MANAGED_BY, OpenSandbox, SandboxServiceSettings
 from opensandbox_fake import FakeOpenSandbox
 
 KEY = uuid4().hex

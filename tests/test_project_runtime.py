@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 import yaml
 from asf_project_runtime.agents.service import get_model
-from asf_project_runtime.api.models import get_request_model
+from asf_project_runtime.api.dependencies import get_request_model
 from asf_project_runtime.main import create_app
 from fastapi.testclient import TestClient
 from pydantic_ai.exceptions import ModelHTTPError, ModelServerError

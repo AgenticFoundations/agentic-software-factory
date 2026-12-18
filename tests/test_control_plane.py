@@ -1,14 +1,14 @@
 import os
-from collections.abc import Callable, Iterator
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock
 
 import pytest
-from asf_control_plane import main
-from asf_control_plane.dependencies import get_role_model_factory, get_runtime_gateway
+from asf_control_plane.dependencies import get_role_model_factory, load_asf_env, role_model_factory
 from asf_control_plane.main import create_app
 from fastapi.testclient import TestClient
+from kubernetes.config import kube_config
 from pydantic_ai.exceptions import ModelHTTPError, ModelRateLimitError, ModelServerError
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ThinkingPart
 from pydantic_ai.models import Model
@@ -16,6 +16,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.usage import RequestUsage
 from sqlalchemy import Engine
+from structlog.testing import capture_logs
 
 ModelFn = Callable[[list[ModelMessage], AgentInfo], ModelResponse]
 PING = "/api/v1/ping-model"
@@ -33,23 +34,46 @@ def client_with_fake_model(fn: ModelFn) -> TestClient:
     return TestClient(app, base_url=LOCAL)
 
 
+KUBECONFIG = """
+apiVersion: v1
+kind: Config
+clusters: [{name: test, cluster: {server: "https://127.0.0.1:1"}}]
+users: [{name: test, user: {}}]
+contexts: [{name: test, context: {cluster: test, user: test}}]
+"""
+
+
 @pytest.fixture
-def clear_factory_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """Yields an empty working directory, so no developer `.env` is read."""
+def empty_workdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty working directory, so no developer `.env` is read."""
     monkeypatch.chdir(tmp_path)
-    get_role_model_factory.cache_clear()
-    get_runtime_gateway.cache_clear()
-    yield tmp_path
-    get_role_model_factory.cache_clear()
-    get_runtime_gateway.cache_clear()
+    return tmp_path
 
 
 @pytest.fixture
-def config_env(clear_factory_cache: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    config = clear_factory_cache / "asf.yaml"
+def config_env(empty_workdir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    config = empty_workdir / "asf.yaml"
     config.write_text("role_models: {default: model-a, coder: model-b}\n")
     monkeypatch.setenv("ASF_CONFIG_PATH", str(config))
-    return clear_factory_cache
+    return empty_workdir
+
+
+@pytest.fixture
+def startup_env(config_env: Path, database_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Everything the control plane needs to start, with a cluster that is never called."""
+    kubeconfig = config_env / "kubeconfig"
+    kubeconfig.write_text(KUBECONFIG)
+    monkeypatch.setenv("ASF_LLM_BASE_URL", "http://gateway.invalid/v1")
+    monkeypatch.setenv("ASF_LLM_API_KEY", "test-key")
+    monkeypatch.setenv("ASF_RUNTIME_LLM_BASE_URL", "http://gateway.invalid:4080/v1")
+    monkeypatch.setenv("ASF_RUNTIME_LLM_CIDR", "192.0.2.10/32")
+    monkeypatch.setenv("ASF_SANDBOX_API_URL", "http://sandbox-api.invalid")
+    monkeypatch.setenv("ASF_SANDBOX_API_KEY", "test-key")
+    monkeypatch.setenv("ASF_RUNTIME_SANDBOX_API_URL", "http://sandbox-api.invalid")
+    monkeypatch.setenv("ASF_DATABASE_URL", database_url)
+    monkeypatch.setenv("ASF_KUBE_CONTEXT", "test")
+    # The Kubernetes client reads KUBECONFIG once, when imported.
+    monkeypatch.setattr(kube_config, "KUBE_CONFIG_DEFAULT_LOCATION", str(kubeconfig))
 
 
 def pong(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
@@ -135,7 +159,7 @@ def test_max_tokens_used_up_by_thinking_is_502_with_hint() -> None:
 def test_real_wiring_builds_model_from_config(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ASF_LLM_BASE_URL", "http://gateway.invalid/v1")
     monkeypatch.setenv("ASF_LLM_API_KEY", "test-key")
-    model_for = get_role_model_factory()
+    model_for = role_model_factory(os.environ["ASF_CONFIG_PATH"])
     assert isinstance(model_for("coder"), OpenAIChatModel)
     assert model_for("coder").model_name == "model-b"
     assert model_for("unknown").model_name == "model-a"
@@ -155,35 +179,41 @@ def test_dotenv_supplies_only_asf_keys_and_the_shell_wins(
         "ASF_LLM_API_KEY=from-dotenv\n"
         "UNRELATED_SECRET=leak\n"
     )
-    get_role_model_factory()
+    load_asf_env(".env")
     assert os.environ["ASF_LLM_BASE_URL"] == "http://from-dotenv.invalid/v1"
     assert os.environ["ASF_LLM_API_KEY"] == shell_value
     assert "UNRELATED_SECRET" not in os.environ
 
 
-@pytest.mark.usefixtures("clear_factory_cache")
+@pytest.mark.usefixtures("empty_workdir")
 def test_bad_config_fails_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ASF_CONFIG_PATH", "missing.yaml")
     with pytest.raises(FileNotFoundError), TestClient(create_app(), base_url=LOCAL):
         pass
 
 
-@pytest.mark.usefixtures("config_env")
-def test_startup_builds_the_engine_and_shutdown_disposes_it(
+# The database is migrated before startup_env changes directory: migrations use a relative path.
+@pytest.mark.usefixtures("engine", "startup_env")
+def test_startup_runs_the_reconciler_and_shutdown_disposes_the_engine(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("ASF_LLM_BASE_URL", "http://gateway.invalid/v1")
-    monkeypatch.setenv("ASF_LLM_API_KEY", "test-key")
-    monkeypatch.setenv("ASF_RUNTIME_LLM_BASE_URL", "http://gateway.invalid:4080/v1")
-    monkeypatch.setenv("ASF_RUNTIME_LLM_CIDR", "192.0.2.10/32")
-    monkeypatch.setenv("ASF_SANDBOX_API_URL", "http://sandbox-api.invalid")
-    monkeypatch.setenv("ASF_SANDBOX_API_KEY", "test-key")
-    monkeypatch.setenv("ASF_RUNTIME_SANDBOX_API_URL", "http://sandbox-api.invalid")
-    engine = Mock(spec=Engine)
-    monkeypatch.setattr(main, "get_engine", lambda: engine)
-    with TestClient(create_app(), base_url=LOCAL):
-        engine.dispose.assert_not_called()
-    engine.dispose.assert_called_once()
+    disposed: list[Engine] = []
+    dispose = Engine.dispose
+
+    def spy(engine: Engine, close: bool = True) -> None:
+        disposed.append(engine)
+        dispose(engine, close)
+
+    monkeypatch.setattr(Engine, "dispose", spy)
+    app = create_app()
+    with capture_logs() as logs, TestClient(app, base_url=LOCAL):
+        deadline = time.monotonic() + 5
+        while not any(log["event"] == "reconciler_leading" for log in logs):
+            assert time.monotonic() < deadline, "the reconciler never ran"
+            time.sleep(0.05)
+        assert not disposed
+    assert disposed == [app.state.engine]
+    assert not [log for log in logs if log["event"] == "reconciler_pass_failed"]
 
 
 @pytest.mark.usefixtures("config_env")

@@ -6,12 +6,7 @@ from sqlalchemy import Select
 from sqlalchemy.exc import DataError, ProgrammingError
 from sqlalchemy.orm import Session
 
-from asf_control_plane.errors import ControlPlaneError
-
-
-class InvalidCursorError(ControlPlaneError):
-    status = 400
-    detail = "The cursor is invalid."
+from asf_control_plane.errors import InvalidCursorError
 
 
 def decode_cursor(cursor: str) -> str:

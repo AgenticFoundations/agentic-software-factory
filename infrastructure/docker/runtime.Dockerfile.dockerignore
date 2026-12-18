@@ -10,5 +10,7 @@
 !packages/contracts/src
 !packages/model_client/pyproject.toml
 !packages/model_client/src
+!packages/http/pyproject.toml
+!packages/http/src
 !config/asf.yaml
 **/__pycache__

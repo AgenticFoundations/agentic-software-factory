@@ -1,52 +1,80 @@
 from typing import Any
 
-from fastapi_problem_details import Problem
+from asf_http import problems
 
-from asf_control_plane.errors import ControlPlaneError
+from asf_control_plane.agents.errors import (
+    AgentDefinitionNotFoundError,
+    AgentLimitReachedError,
+    AgentNameTakenError,
+    AgentsReadOnlyError,
+    ProjectAgentNotFoundError,
+)
+from asf_control_plane.errors import (
+    InvalidCursorError,
+    SandboxServiceRejectedError,
+    SandboxServiceUnavailableError,
+)
+from asf_control_plane.health.errors import DatabaseUnavailableError
+from asf_control_plane.llm.errors import (
+    GatewayRejectedError,
+    MaxTokensReachedError,
+    ModelAnswerUnusableError,
+    ModelTemporarilyUnavailableError,
+)
+from asf_control_plane.projects.errors import (
+    ProjectDeletedError,
+    ProjectNotActiveError,
+    ProjectNotDeletedError,
+    ProjectNotFoundError,
+    ProjectNotStoppedError,
+    SlugTakenError,
+)
+from asf_control_plane.resources.errors import (
+    ResourcesConflictError,
+    ResourcesNotStartingError,
+    ResourcesRejectedError,
+    ResourcesUnavailableError,
+)
+from asf_control_plane.runtime.errors import (
+    RuntimeDeletedError,
+    RuntimePathError,
+    RuntimeUnavailableError,
+)
+from asf_control_plane.sandboxes.errors import SandboxNotFoundError
 
-PROBLEM_SCHEMA = Problem.model_json_schema()
-NOT_IMPLEMENTED_DETAIL = "Not implemented yet."
+STATUS_CODES: problems.StatusCodes = {
+    InvalidCursorError: 400,
+    RuntimePathError: 400,
+    AgentDefinitionNotFoundError: 404,
+    ProjectAgentNotFoundError: 404,
+    ProjectNotFoundError: 404,
+    SandboxNotFoundError: 404,
+    AgentLimitReachedError: 409,
+    AgentNameTakenError: 409,
+    AgentsReadOnlyError: 409,
+    ProjectDeletedError: 409,
+    ProjectNotActiveError: 409,
+    ProjectNotDeletedError: 409,
+    ProjectNotStoppedError: 409,
+    ResourcesConflictError: 409,
+    RuntimeDeletedError: 409,
+    SlugTakenError: 409,
+    GatewayRejectedError: 502,
+    MaxTokensReachedError: 502,
+    ModelAnswerUnusableError: 502,
+    ResourcesNotStartingError: 502,
+    ResourcesRejectedError: 502,
+    SandboxServiceRejectedError: 502,
+    DatabaseUnavailableError: 503,
+    ModelTemporarilyUnavailableError: 503,
+    ResourcesUnavailableError: 503,
+    RuntimeUnavailableError: 503,
+    SandboxServiceUnavailableError: 503,
+}
 
 
-def error_response(
-    status: int,
-    description: str,
-    detail: str | None = None,
-    errors: list[dict[str, object]] | None = None,
-) -> dict[str, Any]:
-    example = Problem.from_status(status, detail=detail or description).model_dump(
-        exclude_none=True
-    )
-    if errors:
-        example["errors"] = errors
-    return {
-        "description": description,
-        "content": {"application/problem+json": {"schema": PROBLEM_SCHEMA, "example": example}},
-    }
-
-
-def error_responses(
-    described: dict[int, str | dict[str, Any]],
-) -> dict[int | str, dict[str, Any]]:
-    return {
-        status: error_response(status, value) if isinstance(value, str) else value
-        for status, value in sorted(described.items())
-    }
-
-
-def error_cases(description: str, *errors: type[ControlPlaneError]) -> dict[str, Any]:
-    examples = {
-        error.detail: {
-            "value": Problem.from_status(error.status, detail=error.detail).model_dump(
-                exclude_none=True
-            )
-        }
-        for error in errors
-    }
-    return {
-        "description": description,
-        "content": {"application/problem+json": {"schema": PROBLEM_SCHEMA, "examples": examples}},
-    }
+def error_responses(*errors: problems.DocumentedError) -> dict[int | str, dict[str, Any]]:
+    return problems.error_responses(STATUS_CODES, *errors)
 
 
 def created_response(description: str) -> dict[str, Any]:
@@ -59,18 +87,3 @@ def created_response(description: str) -> dict[str, Any]:
             }
         },
     }
-
-
-VALIDATION_ERROR_RESPONSE = error_response(
-    422,
-    "Invalid input. `errors` lists each invalid field.",
-    "Request validation failed",
-    errors=[
-        {
-            "type": "greater_than_equal",
-            "loc": ["query", "limit"],
-            "msg": "Input should be greater than or equal to 1",
-            "input": "0",
-        }
-    ],
-)

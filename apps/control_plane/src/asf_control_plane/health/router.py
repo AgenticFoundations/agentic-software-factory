@@ -28,7 +28,7 @@ async def healthz() -> HealthResponse:
     ),
     responses={
         200: {"description": "The control plane is ready."},
-        **error_responses({503: DatabaseUnavailableError.detail}),
+        **error_responses(DatabaseUnavailableError),
     },
 )
 def readyz(session: SessionDep) -> HealthResponse:

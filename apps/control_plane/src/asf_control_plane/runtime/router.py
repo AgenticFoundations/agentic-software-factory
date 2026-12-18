@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -8,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from asf_control_plane.dependencies import RuntimeAccessDep, RuntimeHttpDep, get_session
 from asf_control_plane.params import ProjectIdPath
 from asf_control_plane.projects.errors import ProjectNotFoundError
-from asf_control_plane.responses import VALIDATION_ERROR_RESPONSE, error_responses
+from asf_control_plane.responses import error_responses
 from asf_control_plane.runtime import service
 from asf_control_plane.runtime.errors import (
     RuntimeDeletedError,
@@ -70,13 +71,11 @@ for method in ["GET", "POST", "PUT", "PATCH", "DELETE"]:
                 "runtime itself; only the errors below are the control plane's."
             },
             **error_responses(
-                {
-                    400: RuntimePathError.detail,
-                    404: ProjectNotFoundError.detail,
-                    409: RuntimeDeletedError.detail,
-                    422: VALIDATION_ERROR_RESPONSE,
-                    503: RuntimeUnavailableError.detail,
-                }
+                RuntimePathError,
+                ProjectNotFoundError,
+                RuntimeDeletedError,
+                RequestValidationError,
+                RuntimeUnavailableError,
             ),
         },
     )

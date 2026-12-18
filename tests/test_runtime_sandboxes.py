@@ -5,7 +5,7 @@ from uuid import uuid4
 import httpx
 import httpx2
 import pytest
-from asf_project_runtime.api.sandboxes import get_sandbox_runner
+from asf_project_runtime.api.dependencies import get_sandbox_runner
 from asf_project_runtime.main import create_app
 from asf_project_runtime.sandboxes import opensandbox
 from asf_project_runtime.sandboxes.base import MAX_OUTPUT

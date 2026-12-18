@@ -18,13 +18,13 @@ from pydantic import Field, HttpUrl, IPvAnyNetwork, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from urllib3.exceptions import HTTPError
 
-from asf_control_plane.resources.interface import (
-    ProjectRef,
+from asf_control_plane.resources.errors import (
     ResourcesConflictError,
     ResourcesNotStartingError,
     ResourcesRejectedError,
     ResourcesUnavailableError,
 )
+from asf_control_plane.resources.interface import ProjectRef
 
 log = structlog.stdlib.get_logger(__name__)
 

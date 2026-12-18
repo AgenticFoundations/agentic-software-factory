@@ -4,8 +4,14 @@ from collections.abc import Iterator
 from uuid import uuid4
 
 import pytest
+from asf_control_plane import responses as control_plane_responses
 from asf_control_plane.dependencies import get_session
+from asf_control_plane.errors import ControlPlaneError
 from asf_control_plane.main import create_app
+from asf_http.problems import ServiceError, StatusCodes
+from asf_project_runtime.api import responses as runtime_responses
+from asf_project_runtime.errors import ProjectRuntimeError
+from asf_project_runtime.main import create_app as create_runtime_app
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -61,3 +67,21 @@ def test_unknown_body_field_is_a_422_problem(client: TestClient) -> None:
     assert [(e["loc"], e["type"]) for e in response.json()["errors"]] == [
         (["body", "nmae"], "extra_forbidden")
     ]
+
+
+def subclasses(base: type[ServiceError]) -> set[type[ServiceError]]:
+    found = set(base.__subclasses__())
+    return found.union(*(subclasses(error) for error in found))
+
+
+@pytest.mark.parametrize(
+    ("base", "status_codes"),
+    [
+        pytest.param(ControlPlaneError, control_plane_responses.STATUS_CODES, id="control-plane"),
+        pytest.param(ProjectRuntimeError, runtime_responses.STATUS_CODES, id="project-runtime"),
+    ],
+)
+def test_every_error_has_a_status(base: type[ServiceError], status_codes: StatusCodes) -> None:
+    create_app()
+    create_runtime_app()
+    assert subclasses(base) == set(status_codes)
