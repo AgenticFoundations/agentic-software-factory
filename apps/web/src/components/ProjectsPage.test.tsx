@@ -62,6 +62,7 @@ describe("project navigation", () => {
   });
 
   it("creates a project, refreshes the list, and opens it by ID", async () => {
+    stubViewport(false);
     const user = userEvent.setup();
     const items: Project[] = [];
     let submitted: unknown;
@@ -191,6 +192,7 @@ describe("project navigation", () => {
   });
 
   it("saves each section inline, retrying with the draft intact", async () => {
+    stubViewport(false);
     const url = `${projectsUrl}/${project.id}`;
     const payloads: unknown[] = [];
     let current = project;
@@ -325,6 +327,7 @@ describe("project navigation", () => {
   });
 
   it("keeps the projects link available when a bookmarked project is missing", async () => {
+    stubViewport(false);
     server.use(
       http.get(`${projectsUrl}/${project.id}`, () =>
         HttpResponse.json({ detail: "Project not found." }, { status: 404 }),

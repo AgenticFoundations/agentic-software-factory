@@ -1,8 +1,10 @@
 import { act } from "@testing-library/react";
 import { vi } from "vitest";
 
-export function stubViewport(): (isNextWide: boolean) => void {
-  let isWide = true;
+export function stubViewport(
+  isInitiallyWide = true,
+): (isNextWide: boolean) => void {
+  let isWide = isInitiallyWide;
   const listeners = new Set<() => void>();
   vi.stubGlobal("matchMedia", (media: string) => ({
     get matches() {
