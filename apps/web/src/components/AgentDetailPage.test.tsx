@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { agentDefinition, agentsUrl } from "@/test/fixtures";
 import { openPath } from "@/test/openPath";
 import { server } from "@/test/server";
+import { stubViewport } from "@/test/viewport";
 
 const detailUrl = `${agentsUrl}/${agentDefinition.key}`;
 const path = `/agents/${agentDefinition.key}`;
@@ -54,6 +55,7 @@ describe("agent detail page", () => {
   });
 
   it("explains a missing agent and offers the way back", async () => {
+    stubViewport(false);
     const user = userEvent.setup();
     server.use(
       http.get(agentsUrl, () => HttpResponse.json({ items: [] })),
