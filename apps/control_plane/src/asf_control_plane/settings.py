@@ -1,5 +1,3 @@
-"""The control plane's configuration: environment variables only, each read once at startup."""
-
 import asf_http.logs
 from pydantic import Field, HttpUrl, IPvAnyNetwork, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict

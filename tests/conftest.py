@@ -26,14 +26,10 @@ Start = Callable[[FastAPI], TestClient]
 
 
 def unused() -> None:
-    """Stands in for a shared object the test never reaches."""
+    pass
 
 
 def control_plane_app(overrides: Overrides | None = None) -> FastAPI:
-    """The control plane without a database, cluster, gateway, sandbox service or reconciler.
-
-    Start it with `with TestClient(app)`; `overrides` supplies what the test does reach.
-    """
     app = create_app()
     app.dependency_overrides = {
         run_reconciler: unused,
@@ -47,7 +43,6 @@ def control_plane_app(overrides: Overrides | None = None) -> FastAPI:
 
 
 def project_runtime_app(overrides: Overrides | None = None) -> FastAPI:
-    """The project runtime without a gateway; start it with `with TestClient(app)`."""
     app = create_runtime_app()
     app.dependency_overrides = {runtime_dependencies.model: unused, **(overrides or {})}
     return app
@@ -55,7 +50,6 @@ def project_runtime_app(overrides: Overrides | None = None) -> FastAPI:
 
 @pytest.fixture
 def start() -> Iterator[Start]:
-    """Starts an app until the test ends, building its lifespan dependencies."""
     with ExitStack() as stack:
         yield lambda app: stack.enter_context(TestClient(app, base_url=LOCAL))
 

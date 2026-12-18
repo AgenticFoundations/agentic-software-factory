@@ -1,5 +1,3 @@
-"""The runtime's configuration: environment variables only, each read once at startup."""
-
 from pathlib import Path
 from uuid import UUID
 

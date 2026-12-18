@@ -60,7 +60,6 @@ def app_with_runtimes(engine: Engine, runtimes: FakeRuntimes) -> FastAPI:
 
 @asynccontextmanager
 async def started(app: FastAPI) -> AsyncIterator[dict[str, Any]]:
-    """Runs the app's startup and shutdown around raw ASGI calls; the state goes in each scope."""
     async with app.router.lifespan_context(app) as state:
         yield dict(state or {})
 

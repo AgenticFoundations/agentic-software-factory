@@ -1,9 +1,3 @@
-"""Everything requests share, each built once at startup and closed at shutdown.
-
-Each is a lifespan dependency: FastAPI builds it before serving, so bad configuration fails
-startup, and tests replace it through `app.dependency_overrides` before starting the app.
-"""
-
 from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Annotated
 
@@ -50,7 +44,6 @@ RoleModelFactoryDep = Annotated[RoleModelFactory, Depends(role_models, scope="li
 
 
 def engine() -> Iterator[Engine]:
-    # Connects lazily: a database that is down doesn't fail startup.
     engine = create_db_engine(DatabaseSettings.model_validate({}).url.get_secret_value())
     yield engine
     engine.dispose()

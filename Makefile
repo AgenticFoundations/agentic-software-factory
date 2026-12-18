@@ -2,8 +2,7 @@ MEMBERS = apps/control_plane apps/project_runtime apps/sandbox_runtime packages/
 SKYLOS_RULES = SKY-U001,SKY-U002,SKY-U003,SKY-U004,SKY-Q302,SKY-Q306
 # Approved vulnerabilities: add `--ignore-vuln <ID>` here, each with a TODO linking its ticket.
 AUDIT_IGNORE =
-# The apps read only the environment; development takes it from .env, exporting only ASF_*
-# settings. Sourced in a subshell first, so values may refer to other keys of the file.
+# Exports only the ASF_* keys of .env, after sourcing it whole so ${...} references resolve.
 DEV_ENV = eval "$$(set -a; . ./.env; export -p | grep -E '^export ASF_')";
 ALEMBIC = $(DEV_ENV) uv run alembic -c apps/control_plane/alembic.ini
 WEB_DIR = apps/web

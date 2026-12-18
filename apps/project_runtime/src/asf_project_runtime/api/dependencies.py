@@ -1,9 +1,3 @@
-"""Everything requests share, each built once at startup; the only place that picks implementations.
-
-Each is a lifespan dependency: FastAPI builds it before serving, so bad configuration fails
-startup, and tests replace it through `app.dependency_overrides` before starting the app.
-"""
-
 from pathlib import Path
 from typing import Annotated
 

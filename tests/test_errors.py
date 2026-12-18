@@ -90,5 +90,4 @@ MODEL_ERRORS = {
 def test_every_error_has_a_status(base: type[ServiceError], status_codes: StatusCodes) -> None:
     create_app()
     create_runtime_app()
-    # Both apps call models, so both answer every model error.
     assert subclasses(base) | MODEL_ERRORS == set(status_codes)

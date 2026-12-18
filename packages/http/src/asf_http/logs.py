@@ -21,7 +21,6 @@ class LogSettings(BaseSettings):
 
     format: Literal["json", "console"] = "json"
     level: LogLevel = "INFO"
-    # Per logger name, overriding `level` for it and its children; JSON in ASF_LOG_LEVELS.
     levels: dict[str, LogLevel] = {}
 
 
@@ -70,7 +69,6 @@ def configure_logging(service: str, settings: LogSettings) -> None:
 
 
 def add_request_logging(app: FastAPI) -> None:
-    """Gives each request an id, taken from `X-Request-ID` when sent, and one access line."""
     # Last added runs first: the request id is set before the access line is written.
     app.add_middleware(AccessLogMiddleware)
     app.add_middleware(CorrelationIdMiddleware)
