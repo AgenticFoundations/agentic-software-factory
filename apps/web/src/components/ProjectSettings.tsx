@@ -15,18 +15,8 @@ import { StartProject, StopProject } from "@/components/ProjectLifecycleAction";
 import { ProjectSettingsForm } from "@/components/ProjectSettingsForm";
 import { ProjectStateChip } from "@/components/ProjectStateChip";
 import { SettingsSection } from "@/components/SettingsSection";
+import { Timestamp } from "@/components/Timestamp";
 import { useCurrentProject } from "@/components/useCurrentProject";
-
-const timestampFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-function Timestamp({ value }: { readonly value: string }): JSX.Element {
-  return (
-    <time dateTime={value}>{timestampFormat.format(new Date(value))}</time>
-  );
-}
 
 function ProjectDetails({
   project,

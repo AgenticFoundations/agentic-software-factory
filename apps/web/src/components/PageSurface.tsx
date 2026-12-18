@@ -1,8 +1,7 @@
 import Paper from "@mui/material/Paper";
-import useMediaQuery from "@mui/material/useMediaQuery";
 import type { JSX, ReactNode } from "react";
 
-import { theme } from "@/theme";
+import { useIsDesktop } from "@/components/useIsDesktop";
 
 // Pages share one surface, left edge and padding, so content doesn't shift between them.
 export function PageSurface({
@@ -10,7 +9,7 @@ export function PageSurface({
 }: {
   readonly children: ReactNode;
 }): JSX.Element {
-  const isDesktop = useMediaQuery(theme.breakpoints.up("md"));
+  const isDesktop = useIsDesktop();
   return (
     <Paper
       variant={isDesktop ? "outlined" : "elevation"}

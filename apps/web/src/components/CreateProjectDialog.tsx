@@ -1,15 +1,15 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import { useId, type JSX } from "react";
+import { type JSX } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 
 import { useCreateProject } from "@/api/generated/controlPlane";
 import { FormTextField } from "@/components/FormTextField";
+import { MutationError } from "@/components/MutationError";
 import {
   ProjectDescriptionInput,
   ProjectNameInput,
@@ -23,7 +23,6 @@ export function CreateProjectDialog({
 }: {
   readonly onClose: () => void;
 }): JSX.Element {
-  const titleId = useId();
   const form = useForm({
     resolver: zodResolver(projectSchema, { error: projectFieldError }),
     defaultValues: { name: "", slug: "", description: "", max_sandboxes: 1 },
@@ -46,7 +45,6 @@ export function CreateProjectDialog({
       open
       fullWidth
       maxWidth="sm"
-      aria-labelledby={titleId}
       onClose={create.isPending ? undefined : onClose}
     >
       <FormProvider {...form}>
@@ -55,7 +53,7 @@ export function CreateProjectDialog({
           onSubmit={(event) => void submit(event)}
           className="flex min-h-0 flex-col"
         >
-          <DialogTitle id={titleId}>New project</DialogTitle>
+          <DialogTitle>New project</DialogTitle>
           <DialogContent dividers>
             <fieldset
               disabled={create.isPending}
@@ -70,9 +68,7 @@ export function CreateProjectDialog({
               />
               <ProjectDescriptionInput minRows={2} />
               <SandboxLimitInput />
-              {create.isError && (
-                <Alert severity="error">{create.error.message}</Alert>
-              )}
+              <MutationError mutation={create} />
             </fieldset>
           </DialogContent>
           <DialogActions>

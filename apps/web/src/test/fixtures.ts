@@ -46,6 +46,41 @@ export function spyOnAgents(items: ProjectAgent[] = []): void {
   );
 }
 
+// Stubs the endpoints a project page touches: the project, the project list
+// and the agent catalog. Callers add project-agents handlers via server.use
+// when the tests exercise that data itself.
+export function serveProject({
+  current = project,
+  list,
+}: {
+  readonly current?: Project;
+  readonly list?: readonly Project[];
+} = {}): void {
+  let inList: readonly Project[];
+  if (list === undefined) {
+    inList = [current];
+  } else if (list.some((item) => item.id === current.id)) {
+    inList = list;
+  } else {
+    inList = [current, ...list];
+  }
+  server.use(
+    http.get(`${projectsUrl}/:projectId`, ({ params }) => {
+      const found = inList.find((item) => item.id === params["projectId"]);
+      return found === undefined
+        ? HttpResponse.json({ detail: "Project not found." }, { status: 404 })
+        : HttpResponse.json(found);
+    }),
+    http.get(projectsUrl, () =>
+      HttpResponse.json({ items: inList, next_cursor: null }),
+    ),
+    http.get(agentsUrl, () => HttpResponse.json({ items: [agentDefinition] })),
+    http.get(`${projectsUrl}/:projectId/agents`, () =>
+      HttpResponse.json({ items: [], next_cursor: null }),
+    ),
+  );
+}
+
 export const project: Project = {
   id: "5e694fc1-ecb5-4682-90ad-0efa94a94752",
   name: "Atlas",

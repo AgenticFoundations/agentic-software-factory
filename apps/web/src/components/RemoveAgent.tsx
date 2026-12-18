@@ -1,39 +1,33 @@
 import DeleteOutlined from "@mui/icons-material/DeleteOutlined";
-import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
-import Dialog from "@mui/material/Dialog";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogContentText from "@mui/material/DialogContentText";
-import DialogTitle from "@mui/material/DialogTitle";
-import { useState, useId, type JSX } from "react";
+import { useState, type JSX } from "react";
 
 import {
-  type Project,
   type ProjectAgent,
   useRemoveProjectAgent,
 } from "@/api/generated/controlPlane";
 import { ApiError } from "@/api/request";
-import { useProjectAgentCallbacks } from "@/components/useProjectAgents";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { MutationError } from "@/components/MutationError";
+import { useProjectAgentSync } from "@/components/useProjectAgentSync";
 
 export function RemoveAgent({
-  project,
+  projectId,
   agent,
   onRemoved,
 }: {
-  readonly project: Project;
+  readonly projectId: string;
   readonly agent: ProjectAgent;
-  readonly onRemoved?: () => void;
+  readonly onRemoved: () => void;
 }): JSX.Element {
-  const titleId = useId();
   const [open, setOpen] = useState(false);
-  const callbacks = useProjectAgentCallbacks(project.id);
+  const callbacks = useProjectAgentSync(projectId);
   const remove = useRemoveProjectAgent({
     mutation: {
       ...callbacks,
       onSuccess: () => {
         setOpen(false);
-        onRemoved?.();
+        onRemoved();
       },
       onError: (error) => {
         // Already gone server-side; close quietly rather than showing a dead error.
@@ -42,7 +36,7 @@ export function RemoveAgent({
         }
 
         setOpen(false);
-        onRemoved?.();
+        onRemoved();
       },
     },
   });
@@ -64,41 +58,20 @@ export function RemoveAgent({
       >
         Remove
       </Button>
-      <Dialog
+      <ConfirmDialog
         open={open}
-        onClose={remove.isPending ? undefined : close}
-        fullWidth
-        maxWidth="xs"
-        aria-labelledby={titleId}
+        title={`Remove ${agent.name}?`}
+        description="Removing takes the agent out of the project for good. Its name frees up for another agent."
+        confirmLabel="Remove agent"
+        confirmColor="error"
+        isPending={remove.isPending}
+        onConfirm={() => {
+          remove.mutate({ projectId, agentId: agent.id });
+        }}
+        onClose={close}
       >
-        <DialogTitle id={titleId}>Remove {agent.name}?</DialogTitle>
-        <DialogContent dividers>
-          <DialogContentText>
-            Removing takes the agent out of the project for good. Its name frees
-            up for another agent.
-          </DialogContentText>
-          {remove.isError && (
-            <Alert severity="error" className="mt-2">
-              {remove.error.message}
-            </Alert>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={close} disabled={remove.isPending}>
-            Cancel
-          </Button>
-          <Button
-            color="error"
-            variant="contained"
-            loading={remove.isPending}
-            onClick={() => {
-              remove.mutate({ projectId: project.id, agentId: agent.id });
-            }}
-          >
-            Remove agent
-          </Button>
-        </DialogActions>
-      </Dialog>
+        <MutationError mutation={remove} className="mt-2" />
+      </ConfirmDialog>
     </>
   );
 }

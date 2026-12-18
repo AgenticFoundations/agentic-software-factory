@@ -5,7 +5,6 @@ import {
   getListProjectsQueryKey,
   type Project,
 } from "@/api/generated/controlPlane";
-import { throwIfOffline } from "@/components/throwIfOffline";
 
 export function useCacheProject(): (saved: Project) => Promise<void> {
   const client = useQueryClient();
@@ -15,31 +14,5 @@ export function useCacheProject(): (saved: Project) => Promise<void> {
     await client.cancelQueries({ queryKey, exact: true });
     client.setQueryData(queryKey, saved);
     void client.invalidateQueries({ queryKey: getListProjectsQueryKey() });
-  };
-}
-
-export function useProjectLifecycleCallbacks(projectId: string): {
-  scope: { id: string };
-  networkMode: "always";
-  onMutate: () => void;
-  onSuccess: (saved: Project) => Promise<void>;
-  onError: () => void;
-} {
-  const client = useQueryClient();
-  const onSuccess = useCacheProject();
-  return {
-    // Each write returns a full snapshot. Apply them in submission order per project.
-    scope: { id: projectId },
-    // Never queue a destructive action for replay on reconnect.
-    networkMode: "always",
-    onMutate: throwIfOffline,
-    onSuccess,
-    onError: () => {
-      // A lost response can hide a successful write.
-      void client.invalidateQueries({
-        queryKey: getGetProjectQueryKey(projectId),
-      });
-      void client.invalidateQueries({ queryKey: getListProjectsQueryKey() });
-    },
   };
 }

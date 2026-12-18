@@ -2,19 +2,12 @@ import ChatBubbleOutlined from "@mui/icons-material/ChatBubbleOutlined";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Drawer from "@mui/material/Drawer";
-import LinearProgress from "@mui/material/LinearProgress";
 import Paper from "@mui/material/Paper";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import {
-  createLink,
-  type ErrorComponentProps,
-  Outlet,
-  useMatchRoute,
-  useRouter,
-} from "@tanstack/react-router";
+import { createLink, Outlet, useMatchRoute } from "@tanstack/react-router";
 import { useState, type JSX, type ReactNode } from "react";
 
 import { AgentPanel } from "@/components/AgentPanel";
@@ -23,7 +16,6 @@ import { PageHeading } from "@/components/PageHeading";
 import { PageSurface } from "@/components/PageSurface";
 import { ProjectStateChip } from "@/components/ProjectStateChip";
 import { ProjectSwitcher } from "@/components/ProjectSwitcher";
-import { RetryAlert } from "@/components/RetryAlert";
 import { useCurrentProject } from "@/components/useCurrentProject";
 import { theme } from "@/theme";
 
@@ -149,34 +141,5 @@ export function ProjectLayout(): JSX.Element {
         </Paper>
       )}
     </>
-  );
-}
-
-export function ProjectPending(): JSX.Element {
-  return (
-    <PageSurface>
-      <Typography component="h1" className="sr-only">
-        Loading project
-      </Typography>
-      <LinearProgress aria-label="Loading project" />
-    </PageSurface>
-  );
-}
-
-export function ProjectError({
-  error,
-}: Readonly<ErrorComponentProps>): JSX.Element {
-  const router = useRouter();
-  return (
-    <PageSurface>
-      <div className="flex flex-col gap-1">
-        <AppBreadcrumb root={{ label: "Projects", to: "/projects" }} />
-        <PageHeading title="Couldn't load project" />
-      </div>
-      <RetryAlert
-        message={error instanceof Error ? error.message : String(error)}
-        onRetry={() => void router.invalidate()}
-      />
-    </PageSurface>
   );
 }

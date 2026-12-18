@@ -6,6 +6,7 @@ import { RootLayout } from "@/components/RootLayout";
 
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient;
+  appChrome?: boolean;
 }>()({
   component: RootLayout,
   notFoundComponent: NotFoundPage,

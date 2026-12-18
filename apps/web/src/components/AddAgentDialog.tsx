@@ -1,5 +1,4 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
@@ -9,55 +8,36 @@ import LinearProgress from "@mui/material/LinearProgress";
 import MenuItem from "@mui/material/MenuItem";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import { useId, type JSX } from "react";
+import { type JSX } from "react";
 import { Controller, FormProvider, useForm } from "react-hook-form";
-import { z } from "zod";
 
 import {
-  type Project,
   useAddProjectAgent,
   useListAgentDefinitions,
 } from "@/api/generated/controlPlane";
-import * as agentApi from "@/api/generated/controlPlane.zod";
+import {
+  agentFieldError,
+  agentNameMaxLength,
+  newAgentSchema,
+} from "@/components/agentSchema";
 import { FormTextField } from "@/components/FormTextField";
+import { MutationError } from "@/components/MutationError";
 import { RetryAlert } from "@/components/RetryAlert";
-import { useProjectAgentCallbacks } from "@/components/useProjectAgents";
-
-const newAgentSchema = agentApi.AddProjectAgentBody.extend({
-  // The API keeps surrounding whitespace, so trim here; a blank name means "use the default".
-  name: z.preprocess((value) => {
-    if (typeof value !== "string") return value;
-    const trimmed = value.trim();
-    return trimmed === "" ? null : trimmed;
-  }, agentApi.AddProjectAgentBody.shape.name),
-});
-
-// Turns the generated schema's constraint failures into messages; the limits themselves come from the API.
-function agentFieldError(issue: z.core.$ZodRawIssue): string | undefined {
-  if (issue.code === "invalid_format")
-    // Zod reports a regex check's pattern as the regex literal, slashes included.
-    return issue.pattern === String(agentApi.addProjectAgentBodyAgentKeyRegExp)
-      ? "Pick an agent to add."
-      : "Remove control characters from the name.";
-  if (issue.code === "too_big" && issue.origin === "string")
-    return `Use at most ${String(issue.maximum)} characters.`;
-  return undefined;
-}
+import { useProjectAgentSync } from "@/components/useProjectAgentSync";
 
 export function AddAgentDialog({
-  project,
+  projectId,
   onClose,
 }: {
-  readonly project: Project;
+  readonly projectId: string;
   readonly onClose: () => void;
 }): JSX.Element {
-  const titleId = useId();
   const catalog = useListAgentDefinitions();
   const form = useForm({
     resolver: zodResolver(newAgentSchema, { error: agentFieldError }),
     defaultValues: { agent_key: "", name: "" },
   });
-  const callbacks = useProjectAgentCallbacks(project.id);
+  const callbacks = useProjectAgentSync(projectId);
   const add = useAddProjectAgent({
     mutation: {
       ...callbacks,
@@ -67,7 +47,7 @@ export function AddAgentDialog({
     },
   });
   const submit = form.handleSubmit((values) => {
-    add.mutate({ projectId: project.id, data: values });
+    add.mutate({ projectId, data: values });
   });
 
   return (
@@ -75,7 +55,6 @@ export function AddAgentDialog({
       open
       fullWidth
       maxWidth="xs"
-      aria-labelledby={titleId}
       onClose={add.isPending ? undefined : onClose}
     >
       <FormProvider {...form}>
@@ -84,7 +63,7 @@ export function AddAgentDialog({
           onSubmit={(event) => void submit(event)}
           className="flex min-h-0 flex-col"
         >
-          <DialogTitle id={titleId}>Add an agent</DialogTitle>
+          <DialogTitle>Add an agent</DialogTitle>
           <DialogContent dividers>
             {catalog.isPending && (
               <LinearProgress aria-label="Loading agent catalog" />
@@ -142,13 +121,11 @@ export function AddAgentDialog({
                   helperText="Optional. Left blank, the agent gets a unique name automatically."
                   slotProps={{
                     htmlInput: {
-                      maxLength: agentApi.addProjectAgentBodyNameOneMax,
+                      maxLength: agentNameMaxLength,
                     },
                   }}
                 />
-                {add.isError && (
-                  <Alert severity="error">{add.error.message}</Alert>
-                )}
+                <MutationError mutation={add} />
               </fieldset>
             )}
           </DialogContent>
