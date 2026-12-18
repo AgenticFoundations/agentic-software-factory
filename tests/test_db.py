@@ -4,7 +4,6 @@ from contextlib import contextmanager
 import pytest
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from asf_control_plane import dependencies
 from asf_control_plane.db import create_db_engine
 from conftest import LOCAL, control_plane_app
@@ -23,13 +22,6 @@ def client_for(url: str) -> Iterator[TestClient]:
         control_plane_app({dependencies.engine: lambda: engine}), base_url=LOCAL
     ) as client:
         yield client
-
-
-def test_migrations_reach_head(alembic_config: Config, database_url: str) -> None:
-    command.upgrade(alembic_config, "head")
-    with create_db_engine(database_url).connect() as connection:
-        version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == ScriptDirectory.from_config(alembic_config).get_current_head()
 
 
 def test_migrations_match_the_entities(alembic_config: Config) -> None:

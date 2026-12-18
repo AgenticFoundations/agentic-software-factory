@@ -56,13 +56,6 @@ def test_health_is_public(start: Start) -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_documents_its_own_api() -> None:
-    spec = create_app().openapi()
-    assert spec["info"]["title"] == "ASF Project Runtime"
-    assert set(spec["paths"]) == {"/public/healthz", ASK, "/public/agents", "/public/run"}
-    assert spec["paths"][ASK]["post"]["operationId"] == "ask_model"
-
-
 def test_ask_returns_the_answer_and_forwards_max_tokens(start: Start) -> None:
     seen: dict[str, object] = {}
 

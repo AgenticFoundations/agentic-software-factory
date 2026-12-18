@@ -240,17 +240,15 @@ class KubernetesResources:
                 "Service": self._core.patch_namespaced_service,
                 "Deployment": self._apps.patch_namespaced_deployment,
             }
-            applied = {
-                manifest["kind"]: self._apply(
-                    patches[manifest["kind"]],
-                    manifest["metadata"]["name"],
-                    name,
-                    manifest=manifest,
+            deployment: dict[str, Any] = {}
+            for manifest in namespaced_manifests:
+                applied = self._apply(
+                    patches[manifest["kind"]], manifest["metadata"]["name"], name, manifest=manifest
                 )
-                for manifest in namespaced_manifests
-            }
+                if manifest["kind"] == "Deployment":
+                    deployment = applied
         log.info("namespace_ensured", log_id="bc2498", namespace=name)
-        return runtime_running(applied["Deployment"])
+        return runtime_running(deployment)
 
     def remove(self, project: ProjectRef) -> bool:
         name = namespace_name(project.slug)

@@ -11,8 +11,7 @@ DONE = {"type": "execution_complete", "exit_code": 0}
 class FakeOpenSandbox:
     """OpenSandbox's lifecycle API and command proxy, in memory, as its SDK calls them.
 
-    Like the real service it lists newest first, and a deleted sandbox stays listed as `Stopping`
-    until `settle()`.
+    Like the real service it lists newest first, and a deleted sandbox stays listed as `Stopping`.
     """
 
     def __init__(self) -> None:
@@ -21,7 +20,6 @@ class FakeOpenSandbox:
         self.requests: list[httpx.Request] = []
         self.commands: list[dict[str, Any]] = []
         self.command_events: list[dict[str, Any]] = [DONE]
-        self.command_status = 200
         self.status = 0
         self.ignore_filter = False
         self._clock = 0
@@ -44,9 +42,6 @@ class FakeOpenSandbox:
 
     def live(self) -> set[str]:
         return {i for i, s in self.sandboxes.items() if s["status"]["state"] != "Stopping"}
-
-    def settle(self) -> None:
-        self.sandboxes = {i: s for i, s in self.sandboxes.items() if i in self.live()}
 
     def _list(self, request: httpx.Request) -> httpx.Response:
         key, _, value = request.url.params["metadata"].partition("=")
@@ -80,7 +75,7 @@ class FakeOpenSandbox:
             # Like execd: one bare JSON object per event, each followed by a blank line.
             lines = "".join(json.dumps({"timestamp": 1, **e}) + "\n\n" for e in self.command_events)
             return httpx.Response(
-                self.command_status,
+                200,
                 content=lines.encode(),
                 headers={"content-type": "text/event-stream"},
             )

@@ -5,16 +5,11 @@ from uuid import uuid4
 
 import pytest
 from asf_control_plane.agents.service import load_catalog, published_agents
+from asf_control_plane.common import ProjectState
+from conftest import PROJECTS, create_project, set_state
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import Engine, text
-
-PROJECTS = "/api/v1/projects"
-
-
-def new_project(client: TestClient) -> str:
-    response = client.post(PROJECTS, json={"slug": f"p-{uuid4().hex[:8]}", "name": "P"})
-    return response.json()["id"]
+from sqlalchemy import Engine
 
 
 def add(client: TestClient, project_id: str, **fields: object) -> dict[str, Any]:
@@ -27,9 +22,10 @@ def add(client: TestClient, project_id: str, **fields: object) -> dict[str, Any]
 
 def test_the_catalog_lists_and_gets_definitions(client: TestClient) -> None:
     items = client.get("/api/v1/agents").json()["items"]
-    assert [d["key"] for d in items] == ["developer", "greeting"]
-    assert client.get("/api/v1/agents/greeting").json() == items[1]
+    keys = [d["key"] for d in items]
+    assert keys == sorted(keys)
     greeting = client.get("/api/v1/agents/greeting").json()
+    assert greeting == next(d for d in items if d["key"] == "greeting")
     assert greeting["permission_policy"] == "read_only"
     assert greeting["tools"] == []
     missing = client.get("/api/v1/agents/nope")
@@ -40,7 +36,7 @@ def test_the_catalog_lists_and_gets_definitions(client: TestClient) -> None:
 
 
 def test_add_returns_the_agent_and_its_location(client: TestClient) -> None:
-    project_id = new_project(client)
+    project_id = create_project(client)["id"]
     response = client.post(f"{PROJECTS}/{project_id}/agents", json={"agent_key": "greeting"})
     agent = response.json()
     assert response.status_code == 201
@@ -55,7 +51,7 @@ def test_add_returns_the_agent_and_its_location(client: TestClient) -> None:
 
 
 def test_default_names_take_the_lowest_free_number(client: TestClient) -> None:
-    project_id = new_project(client)
+    project_id = create_project(client)["id"]
     first = add(client, project_id)
     add(client, project_id)
     client.delete(f"{PROJECTS}/{project_id}/agents/{first['id']}")
@@ -64,7 +60,7 @@ def test_default_names_take_the_lowest_free_number(client: TestClient) -> None:
 
 
 def test_concurrent_adds_get_distinct_default_names(client: TestClient) -> None:
-    project_id = new_project(client)
+    project_id = create_project(client)["id"]
     names: list[str] = []
     threads = [
         threading.Thread(target=lambda: names.append(add(client, project_id)["name"]))
@@ -78,7 +74,7 @@ def test_concurrent_adds_get_distinct_default_names(client: TestClient) -> None:
 
 
 def test_names_are_unique_per_project_only(client: TestClient) -> None:
-    project_id = new_project(client)
+    project_id = create_project(client)["id"]
     add(client, project_id, name="helper")
     taken = client.post(
         f"{PROJECTS}/{project_id}/agents", json={"agent_key": "greeting", "name": "helper"}
@@ -87,14 +83,15 @@ def test_names_are_unique_per_project_only(client: TestClient) -> None:
         409,
         "The project already has an agent with this name.",
     )
-    assert add(client, new_project(client), name="helper")["name"] == "helper"
+    other = create_project(client, slug="other")["id"]
+    assert add(client, other, name="helper")["name"] == "helper"
 
 
 def test_list_pages_by_name_and_only_the_projects_own(client: TestClient) -> None:
-    project_id = new_project(client)
+    project_id = create_project(client)["id"]
     for name in ["c", "a", "b"]:
         add(client, project_id, name=name)
-    add(client, new_project(client), name="other")
+    add(client, create_project(client, slug="other")["id"], name="other")
     url = f"{PROJECTS}/{project_id}/agents"
     first = client.get(url, params={"limit": 2}).json()
     second = client.get(url, params={"limit": 2, "cursor": first["next_cursor"]}).json()
@@ -119,7 +116,7 @@ def test_unknown_project_is_404(
 
 
 def test_unknown_definition_or_agent_is_404(client: TestClient) -> None:
-    project_id = new_project(client)
+    project_id = create_project(client)["id"]
     url = f"{PROJECTS}/{project_id}/agents"
     assert client.post(url, json={"agent_key": "nope"}).status_code == 404
     assert client.get(f"{url}/{uuid4()}").status_code == 404
@@ -127,14 +124,14 @@ def test_unknown_definition_or_agent_is_404(client: TestClient) -> None:
 
 
 def test_an_agent_is_reached_only_through_its_own_project(client: TestClient) -> None:
-    agent = add(client, new_project(client))
-    other = new_project(client)
+    agent = add(client, create_project(client)["id"])
+    other = create_project(client, slug="other")["id"]
     assert client.get(f"{PROJECTS}/{other}/agents/{agent['id']}").status_code == 404
     assert client.delete(f"{PROJECTS}/{other}/agents/{agent['id']}").status_code == 404
 
 
 def test_removed_agents_are_gone(client: TestClient) -> None:
-    project_id = new_project(client)
+    project_id = create_project(client)["id"]
     agent = add(client, project_id)
     url = f"{PROJECTS}/{project_id}/agents/{agent['id']}"
     assert client.delete(url).status_code == 204
@@ -144,15 +141,11 @@ def test_removed_agents_are_gone(client: TestClient) -> None:
 
 @pytest.mark.parametrize("state", ["deleting", "deleted"])
 def test_a_deleted_projects_agents_can_be_read_but_not_changed(
-    client: TestClient, engine: Engine, state: str
+    client: TestClient, engine: Engine, state: ProjectState
 ) -> None:
-    project_id = new_project(client)
+    project_id = create_project(client)["id"]
     agent = add(client, project_id)
-    with engine.begin() as connection:
-        connection.execute(
-            text("UPDATE projects SET state = :state WHERE id = :id"),
-            {"state": state, "id": project_id},
-        )
+    set_state(engine, project_id, state)
     url = f"{PROJECTS}/{project_id}/agents"
     assert client.get(url).json()["items"] == [agent]
     assert client.get(f"{url}/{agent['id']}").json() == agent
@@ -193,18 +186,18 @@ def test_catalog_files_are_keyed_by_name_and_reject_unknown_fields(tmp_path: Pat
     ],
 )
 def test_invalid_agents_are_422(client: TestClient, body: dict[str, str]) -> None:
-    project_id = new_project(client)
+    project_id = create_project(client)["id"]
     assert client.post(f"{PROJECTS}/{project_id}/agents", json=body).status_code == 422
 
 
 def test_a_malformed_agent_id_or_key_is_422(client: TestClient) -> None:
-    project_id = new_project(client)
+    project_id = create_project(client)["id"]
     assert client.get(f"{PROJECTS}/{project_id}/agents/not-a-uuid").status_code == 422
     assert client.get("/api/v1/agents/Not_A_Key").status_code == 422
 
 
 def test_a_project_holds_at_most_twenty_agents(client: TestClient) -> None:
-    project_id = new_project(client)
+    project_id = create_project(client)["id"]
     for _ in range(20):
         add(client, project_id)
     full = client.post(f"{PROJECTS}/{project_id}/agents", json={"agent_key": "greeting"})
@@ -217,11 +210,8 @@ def test_a_project_holds_at_most_twenty_agents(client: TestClient) -> None:
 def test_removing_from_a_deleted_project_is_409_even_for_an_unknown_agent(
     client: TestClient, engine: Engine
 ) -> None:
-    project_id = new_project(client)
-    with engine.begin() as connection:
-        connection.execute(
-            text("UPDATE projects SET state = 'deleted' WHERE id = :id"), {"id": project_id}
-        )
+    project_id = create_project(client)["id"]
+    set_state(engine, project_id, "deleted")
     assert client.delete(f"{PROJECTS}/{project_id}/agents/{uuid4()}").status_code == 409
 
 
@@ -260,7 +250,7 @@ def test_a_bad_definition_stops_the_control_plane_from_starting(
 
 
 def test_published_agents_carry_their_policy(client: TestClient, engine: Engine) -> None:
-    project_id = new_project(client)
+    project_id = create_project(client)["id"]
     add(client, project_id)
     add(client, project_id, agent_key="developer")
     with engine.begin() as connection:

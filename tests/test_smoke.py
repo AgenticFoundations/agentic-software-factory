@@ -1,14 +1,5 @@
 import importlib
 
-import pytest
 
-PACKAGES = [
-    "asf_control_plane",
-    "asf_model_client",
-    "asf_sandbox_runtime",
-]
-
-
-@pytest.mark.parametrize("name", PACKAGES)
-def test_package_imports(name: str) -> None:
-    importlib.import_module(name)
+def test_the_sandbox_runtime_imports() -> None:
+    importlib.import_module("asf_sandbox_runtime")

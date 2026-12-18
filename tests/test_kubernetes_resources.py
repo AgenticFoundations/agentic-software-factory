@@ -373,24 +373,19 @@ def test_a_new_gateway_key_restarts_the_runtime(
     assert gateway_hash(api_client, name) != before
 
 
-def read_agents(api_client: client.ApiClient, namespace: str) -> list[dict[str, str]]:
+def read_published(api_client: client.ApiClient, namespace: str, file: str) -> list[dict[str, str]]:
     config_map = client.CoreV1Api(api_client).read_namespaced_config_map("agents", namespace)
-    return yaml.safe_load(as_dict(api_client, config_map)["data"]["agents.yaml"])
+    return yaml.safe_load(as_dict(api_client, config_map)["data"][file])
 
 
-def read_policies(api_client: client.ApiClient, namespace: str) -> list[dict[str, str]]:
-    config_map = client.CoreV1Api(api_client).read_namespaced_config_map("agents", namespace)
-    return yaml.safe_load(as_dict(api_client, config_map)["data"]["policies.yaml"])
-
-
-def test_ensure_publishes_the_projects_agents_to_its_runtime(
+def test_ensure_publishes_the_projects_agents_and_policies_to_its_runtime(
     resources: KubernetesResources, api_client: client.ApiClient
 ) -> None:
     project = new_project()
     name = f"asf-{project.slug}"
     resources.ensure(project)
-    assert read_agents(api_client, name) == []
-    assert read_policies(api_client, name) == [
+    assert read_published(api_client, name, "agents.yaml") == []
+    assert read_published(api_client, name, "policies.yaml") == [
         {"name": "read_only", "description": "Reads files and fetches branches."},
         {"name": "code", "description": "Also edits code and pushes."},
     ]
@@ -405,6 +400,14 @@ def test_ensure_publishes_the_projects_agents_to_its_runtime(
         {"name": "agents", "mountPath": "/etc/asf/agents", "readOnly": True}
     ]
     assert pod_spec["volumes"][0]["configMap"]["name"] == "agents"
+
+
+def test_agent_changes_reach_the_runtime_without_a_restart(
+    resources: KubernetesResources, api_client: client.ApiClient
+) -> None:
+    project = new_project()
+    name = f"asf-{project.slug}"
+    resources.ensure(project)
     agent = PublishedAgent(
         id=uuid4(),
         agent_key="chat",
@@ -416,9 +419,8 @@ def test_ensure_publishes_the_projects_agents_to_its_runtime(
     )
     generation = read_runtime(api_client, "deployment", name)["metadata"]["generation"]
     resources.ensure(dataclasses.replace(project, agents=(agent,)))
-    # Agent changes reach the runtime through the mounted file, never by restarting it.
     assert read_runtime(api_client, "deployment", name)["metadata"]["generation"] == generation
-    assert read_agents(api_client, name) == [
+    assert read_published(api_client, name, "agents.yaml") == [
         {
             "id": str(agent.id),
             "agent_key": "chat",

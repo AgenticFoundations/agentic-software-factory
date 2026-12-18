@@ -21,7 +21,7 @@ INTERNALS = "secret internals"
 
 
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def problem_client() -> Iterator[TestClient]:
     with Session() as session:
         app = control_plane_app({get_session: lambda: session})
 
@@ -33,22 +33,22 @@ def client() -> Iterator[TestClient]:
             yield client
 
 
-def test_unbuilt_endpoint_is_a_501_problem(client: TestClient) -> None:
-    response = client.get("/api/v1/admin/projects")
+def test_unbuilt_endpoint_is_a_501_problem(problem_client: TestClient) -> None:
+    response = problem_client.get("/api/v1/admin/projects")
     assert response.status_code == 501
     assert response.headers["content-type"] == PROBLEM
     assert response.json()["detail"] == "Not implemented yet."
 
 
-def test_invalid_input_is_a_422_problem_listing_each_field(client: TestClient) -> None:
-    response = client.post(f"/api/v1/projects/{uuid4()}/agents", json={"agent_key": 1})
+def test_invalid_input_is_a_422_problem_listing_each_field(problem_client: TestClient) -> None:
+    response = problem_client.post(f"/api/v1/projects/{uuid4()}/agents", json={"agent_key": 1})
     assert response.status_code == 422
     assert response.headers["content-type"] == PROBLEM
     assert [error["loc"] for error in response.json()["errors"]] == [["body", "agent_key"]]
 
 
-def test_unexpected_error_hides_internals(client: TestClient) -> None:
-    response = client.get("/boom")
+def test_unexpected_error_hides_internals(problem_client: TestClient) -> None:
+    response = problem_client.get("/boom")
     assert response.status_code == 500
     assert INTERNALS not in response.text
     assert response.headers["content-type"] == PROBLEM
@@ -60,8 +60,8 @@ def test_unexpected_error_hides_internals(client: TestClient) -> None:
     }
 
 
-def test_unknown_body_field_is_a_422_problem(client: TestClient) -> None:
-    response = client.post(
+def test_unknown_body_field_is_a_422_problem(problem_client: TestClient) -> None:
+    response = problem_client.post(
         f"/api/v1/projects/{uuid4()}/agents", json={"agent_key": "coder", "nmae": "x"}
     )
     assert response.status_code == 422

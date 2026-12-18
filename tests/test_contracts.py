@@ -25,32 +25,31 @@ class HarnessV02Agent(BaseModel):
     capabilities: tuple[str, ...]
 
 
-def test_published_agents_round_trip_through_yaml() -> None:
-    agent = PublishedAgent(
-        id=uuid4(),
-        agent_key="chat",
-        name="chat-1",
-        system_prompt="Multi-line\nprompt: with a colon.",
-        tools=(),
-        capabilities=("chat",),
-        permission_policy="read_only",
+def agent(**overrides: object) -> PublishedAgent:
+    return PublishedAgent.model_validate(
+        {
+            "id": uuid4(),
+            "agent_key": "developer",
+            "name": "developer-1",
+            "system_prompt": "Implement one issue.",
+            "tools": (),
+            "capabilities": (),
+            "permission_policy": "code",
+            **overrides,
+        }
     )
-    assert load_agents(dump_agents([agent])) == ([agent], [])
+
+
+def test_published_agents_round_trip_through_yaml() -> None:
+    published = agent(system_prompt="Multi-line\nprompt: with a colon.")
+    assert load_agents(dump_agents([published])) == ([published], [])
 
 
 def test_non_ascii_agents_round_trip() -> None:
-    agent = PublishedAgent(
-        id=uuid4(),
-        agent_key="greeting",
-        name="greeting-1",
-        system_prompt="Start every reply with the 👋 emoji.",
-        tools=(),
-        capabilities=("chat",),
-        permission_policy="read_only",
-    )
-    dumped = dump_agents([agent])
+    published = agent(system_prompt="Start every reply with the 👋 emoji.")
+    dumped = dump_agents([published])
     assert dumped.isascii()
-    assert load_agents(dumped) == ([agent], [])
+    assert load_agents(dumped) == ([published], [])
 
 
 def test_an_empty_file_has_no_agents() -> None:
@@ -59,36 +58,13 @@ def test_an_empty_file_has_no_agents() -> None:
 
 
 def test_a_v02_runtime_still_reads_a_published_agent() -> None:
-    agent = PublishedAgent(
-        id=uuid4(),
-        agent_key="developer",
-        name="developer-1",
-        system_prompt="Implement one issue.",
-        tools=(),
-        capabilities=(),
-        permission_policy="code",
-    )
-    parsed = HarnessV02Agent.model_validate(yaml.safe_load(dump_agents([agent]))[0])
-    assert parsed == HarnessV02Agent(
-        id=agent.id,
-        agent_key="developer",
-        name="developer-1",
-        system_prompt="Implement one issue.",
-        tools=(),
-        capabilities=(),
-    )
+    published = agent()
+    parsed = HarnessV02Agent.model_validate(yaml.safe_load(dump_agents([published]))[0])
+    assert parsed == HarnessV02Agent(**published.model_dump(exclude={"permission_policy"}))
 
 
 def test_an_unknown_policy_refuses_only_that_agent() -> None:
-    known = PublishedAgent(
-        id=uuid4(),
-        agent_key="developer",
-        name="developer-1",
-        system_prompt="Implement one issue.",
-        tools=(),
-        capabilities=(),
-        permission_policy="code",
-    )
+    known = agent()
     unknown_id = str(uuid4())
     items = yaml.safe_load(dump_agents([known]))
     items.append(
@@ -108,16 +84,7 @@ def test_an_unknown_policy_refuses_only_that_agent() -> None:
 
 
 def test_a_bad_field_other_than_the_policy_still_raises() -> None:
-    agent = PublishedAgent(
-        id=uuid4(),
-        agent_key="developer",
-        name="developer-1",
-        system_prompt="Implement one issue.",
-        tools=(),
-        capabilities=(),
-        permission_policy="code",
-    )
-    items = yaml.safe_load(dump_agents([agent]))
+    items = yaml.safe_load(dump_agents([agent()]))
     items[0]["id"] = "not-a-uuid"
     with pytest.raises(ValidationError, match="id"):
         load_agents(yaml.safe_dump(items))
