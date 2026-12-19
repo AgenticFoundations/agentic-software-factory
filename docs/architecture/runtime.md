@@ -10,7 +10,7 @@ An agent run is a PydanticAI `Agent` with the Harness `Coder` capability: file t
 
 ## Roles and today's products
 
-The runtime talks to roles, not products. Each role has exactly one adapter file that imports its product, so swapping a product means adding one module and changing one line in `api/dependencies.py`:
+The runtime talks to roles, not products. Each role has exactly one adapter file that imports its product (the agent framework excepted: the runtime is built on it, so any layer may use it), so swapping a product means adding one module and changing one line in `api/dependencies.py`:
 
 | Role | Today's product |
 |---|---|

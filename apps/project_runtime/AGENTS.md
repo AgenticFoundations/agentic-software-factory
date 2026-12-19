@@ -7,7 +7,7 @@ One per project, released as the harness (`harness/vX.Y.Z`): runs the project's 
 - The forward passes no credentials or cookies, and only content headers come back: don't rely on cookies, `Set-Cookie`, redirects or custom response headers.
 - Each role folder has a `base.py`, a `Protocol` interface and the result types it returns, and an `errors.py`, the role's own errors (`ProjectRuntimeError` subclasses carrying only their `detail`). Neither imports a product or FastAPI.
 - One module per product implements that interface and is the only one that imports the product's package; implementations raise the role's errors, never HTTP errors.
-- `api/dependencies.py` is the only place that chooses an implementation; `api/`, and later `loop/` and `tools/`, depend only on the interface.
+- `api/dependencies.py` is the only place that chooses an implementation; `api/` and `agents/`, and later `loop/`, depend only on the interface.
 
 ## Layout
 One process, one event loop. Layers, highest first — a layer never imports one above it (the

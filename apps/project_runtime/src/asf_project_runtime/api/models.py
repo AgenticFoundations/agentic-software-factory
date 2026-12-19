@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from fastapi.exceptions import RequestValidationError
 
 from asf_project_runtime.agents import service
-from asf_project_runtime.agents.errors import AgentNotFoundError, AgentRunTimedOutError
+from asf_project_runtime.agents.errors import AgentNotFoundError, AgentRunTooLongError
 from asf_project_runtime.agents.service import RUN_SECONDS
 from asf_project_runtime.api import schemas
 from asf_project_runtime.api.dependencies import AgentsPathDep, ModelDep, SandboxRunnerDep
@@ -38,7 +38,7 @@ router = APIRouter()
         200: {"description": "The agent answered; `tool_calls` lists what it did."},
         **error_responses(
             AgentNotFoundError,
-            AgentRunTimedOutError,
+            AgentRunTooLongError,
             RequestValidationError,
             GatewayRejectedError,
             MaxTokensReachedError,
@@ -58,7 +58,7 @@ async def ask_model(
     body: schemas.AskRequest,
     model: ModelDep,
     agents_path: AgentsPathDep,
-    sandboxes: SandboxRunnerDep,
+    runner: SandboxRunnerDep,
 ) -> schemas.AskResponse:
     result = await service.ask(
         model,
@@ -68,7 +68,7 @@ async def ask_model(
             sandbox_id=body.sandbox_id,
             max_tokens=body.max_tokens,
         ),
-        sandboxes=sandboxes,
+        runner=runner,
         agents_path=agents_path,
     )
     return schemas.AskResponse(
@@ -76,7 +76,7 @@ async def ask_model(
         model_alias=model.model_name,
         sandbox_id=result.sandbox_id,
         tool_calls=[
-            schemas.ToolCallRecord(name=call.name, args=call.args, result=call.result)
+            schemas.ToolCall(name=call.name, args=call.args, result=call.result)
             for call in result.tool_calls
         ],
     )

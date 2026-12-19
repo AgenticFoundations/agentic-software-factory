@@ -29,17 +29,19 @@ class AskRequest(RequestModel):
         examples=["Write hello.py that prints hi, run it and report the output."],
     )
     max_tokens: int = Field(
-        default=1024,
+        default=4096,
         gt=0,
         le=4096,  # bounds what each response can generate on the shared gateway
-        description="Generation limit per model response. Reasoning models spend tokens "
-        "thinking, so small values may leave none for the answer.",
-        examples=[1024],
+        description="Generation limit per model response. A response that runs out while the "
+        "agent writes a tool call, such as a whole file, fails the whole request. Reasoning "
+        "models spend tokens thinking, so small values may leave none for the answer.",
+        examples=[4096],
     )
     agent_id: AgentId | None = Field(
         default=None,
         description="One of the project's agents: the model works with that agent's system "
-        "prompt on top of its coding guidance. Omitted: coding guidance only.",
+        "prompt on top of its coding guidance; the agent's tools and permission policy don't "
+        "apply. Omitted: coding guidance only.",
     )
     sandbox_id: SandboxId | None = Field(
         default=None,
@@ -49,18 +51,18 @@ class AskRequest(RequestModel):
     )
 
 
-class ToolCallRecord(BaseModel):
+class ToolCall(BaseModel):
     """One tool the agent called and what it got back."""
 
     name: str = Field(description="Name of the tool called.", examples=["write_file"])
     args: str = Field(
-        description="The tool's arguments as the model sent them, JSON text.",
+        description="The tool's arguments as JSON text, never cut.",
         examples=['{"path":"hello.py","content":"print(\'hi\')\\n"}'],
     )
     result: str = Field(
         description=f"What the tool returned, cut after {TOOL_RESULT_CHARS} characters, keeping "
         "both ends; the error text the model saw when the call failed, or empty when the call "
-        "has no result yet.",
+        "got no result.",
         examples=["Wrote 12 chars (1 lines) to hello.py."],
     )
 
@@ -69,7 +71,8 @@ class AskResponse(BaseModel):
     """What the agent answered, where it worked, and the tools it called."""
 
     output: str = Field(
-        description="The agent's final answer.",
+        description="The agent's final answer; when time runs short, a wrap-up saying what "
+        "is left unfinished.",
         examples=["hello.py is written, ran and printed hi."],
     )
     model_alias: str = Field(
@@ -78,7 +81,7 @@ class AskResponse(BaseModel):
     sandbox_id: SandboxId = Field(
         description="Id of the sandbox the agent worked in.",
     )
-    tool_calls: list[ToolCallRecord] = Field(
+    tool_calls: list[ToolCall] = Field(
         description="The tools the agent called, in the order it called them.",
     )
 

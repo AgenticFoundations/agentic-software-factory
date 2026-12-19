@@ -19,6 +19,8 @@ from asf_project_runtime.main import create_app as create_runtime_app
 from asf_project_runtime.sandboxes.base import RunResult, SandboxWorkspace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.workspaces import LocalWorkspaceBackend
 from sqlalchemy import Engine, text, update
 from sqlalchemy.orm import Session
@@ -120,6 +122,18 @@ def set_state(engine: Engine, project_id: UUID | str, state: ProjectState) -> No
         connection.execute(
             update(ProjectRecord).where(ProjectRecord.id == project_id).values(state=state)
         )
+
+
+def scripted(steps: list[ToolCallPart], final: str) -> FunctionModel:
+    def fn(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        made = [
+            part for message in messages for part in message.parts if isinstance(part, ToolCallPart)
+        ]
+        if len(made) < len(steps):
+            return ModelResponse(parts=[steps[len(made)]])
+        return ModelResponse(parts=[TextPart(final)])
+
+    return FunctionModel(fn, model_name="local-coder")
 
 
 @dataclass

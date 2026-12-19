@@ -1,8 +1,4 @@
-"""The ask route against the real sandbox service.
-
-The whole module skips unless the developer exports the sandbox service's address, its key and
-the project id in the environment.
-"""
+"""The agent's tools against the real sandbox service."""
 
 import os
 
@@ -10,8 +6,8 @@ import pytest
 from asf_project_runtime.agents import service
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from conftest import scripted
+from pydantic_ai.messages import ToolCallPart
 
 NEEDED = ("ASF_SANDBOX_API_URL", "ASF_SANDBOX_API_KEY", "ASF_PROJECT_ID")
 
@@ -23,18 +19,6 @@ pytestmark = pytest.mark.skipif(
 
 def runner() -> OpenSandboxRunner:
     return OpenSandboxRunner(SandboxServiceSettings.model_validate({}))
-
-
-def scripted(steps: list[ToolCallPart], final: str) -> FunctionModel:
-    def fn(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
-        made = [
-            part for message in messages for part in message.parts if isinstance(part, ToolCallPart)
-        ]
-        if len(made) < len(steps):
-            return ModelResponse(parts=[steps[len(made)]])
-        return ModelResponse(parts=[TextPart(final)])
-
-    return FunctionModel(fn, model_name="local-coder")
 
 
 async def test_the_agent_creates_runs_and_deletes_a_file() -> None:
@@ -53,16 +37,14 @@ async def test_the_agent_creates_runs_and_deletes_a_file() -> None:
             final="The file is gone.",
         ),
         service.AskTask(prompt="Create app/greet.py, run it, then delete it.", max_tokens=1024),
-        sandboxes=runner(),
+        runner=runner(),
         agents_path=None,
     )
     assert result.output == "The file is gone."
     assert result.sandbox_id
     assert len(result.tool_calls) == 4
     assert "from the sandbox: hello" in result.tool_calls[1].result
-    # The listing after the delete shows the file is gone.
-    listing = result.tool_calls[3].result
-    assert "greet.py" not in listing
+    assert "greet.py" not in result.tool_calls[3].result
 
 
 async def test_the_agent_installs_and_uses_an_npm_package() -> None:
@@ -83,11 +65,11 @@ async def test_the_agent_installs_and_uses_an_npm_package() -> None:
             final="The package works.",
         ),
         service.AskTask(prompt="Install a small npm package and use it.", max_tokens=1024),
-        sandboxes=runner(),
+        runner=runner(),
         agents_path=None,
     )
     assert result.output == "The package works."
     assert len(result.tool_calls) == 3
     install = result.tool_calls[1]
     assert "added 1 package" in install.result or "up to date" in install.result
-    assert "function" in result.tool_calls[2].result
+    assert result.tool_calls[2].result.splitlines()[0] == "number"

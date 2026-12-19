@@ -12,14 +12,16 @@ from asf_project_runtime.sandboxes import opensandbox
 from asf_project_runtime.sandboxes.base import MAX_OUTPUT, SandboxWorkspace
 from asf_project_runtime.sandboxes.errors import (
     SandboxNotReadyError,
+    SandboxServiceRejectedError,
     SandboxServiceUnreachableError,
+    UnknownSandboxError,
 )
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
 from conftest import Start, project_runtime_app
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from opensandbox.exceptions import SandboxConnectionException
+from opensandbox.exceptions import SandboxApiException, SandboxConnectionException
 from opensandbox_fake import DONE, FakeOpenSandbox
 from pydantic_ai.workspaces import WorkspaceUnavailableError
 from pydantic_ai_harness.opensandbox_sandbox import OpenSandboxBackend
@@ -295,12 +297,21 @@ def workspace_of(
     return OpenSandboxRunner(SETTINGS, httpx.MockTransport(api.handle)).workspace(sandbox_id)
 
 
-@pytest.mark.usefixtures("owned")
 async def test_a_workspace_is_the_projects_oldest_ready_sandbox(
     api: FakeOpenSandbox, owned: list[str]
 ) -> None:
     async with workspace_of(api) as ws:
         assert ws.sandbox_id == owned[0]
+
+
+async def test_a_workspace_never_attaches_another_projects_sandbox(
+    api: FakeOpenSandbox, owned: list[str]
+) -> None:
+    api.ignore_filter = True
+    other = next(s for s in api.sandboxes if s not in owned)
+    with pytest.raises(UnknownSandboxError):
+        async with workspace_of(api, other):
+            pass
 
 
 @pytest.mark.usefixtures("owned")
@@ -327,6 +338,15 @@ async def test_a_sandbox_that_vanishes_mid_workspace_is_not_ready(
     with pytest.raises(SandboxNotReadyError):
         async with workspace_of(api):
             raise WorkspaceUnavailableError("gone")
+
+
+@pytest.mark.usefixtures("owned")
+async def test_a_rejected_key_mid_workspace_is_reported_as_rejected(
+    api: FakeOpenSandbox,
+) -> None:
+    with pytest.raises(SandboxServiceRejectedError):
+        async with workspace_of(api):
+            raise WorkspaceUnavailableError("rejected") from SandboxApiException(status_code=401)
 
 
 @pytest.mark.usefixtures("owned")
