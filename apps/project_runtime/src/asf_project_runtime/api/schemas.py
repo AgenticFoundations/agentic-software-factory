@@ -4,6 +4,7 @@ from uuid import UUID
 from asf_http.api import RequestModel
 from pydantic import BaseModel, Field
 
+from asf_project_runtime.agents.service import TOOL_RESULT_CHARS
 from asf_project_runtime.sandboxes.base import MAX_OUTPUT
 
 AgentId = Annotated[UUID, Field(examples=["5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f"])]
@@ -19,35 +20,69 @@ class HealthResponse(BaseModel):
 
 
 class AskRequest(RequestModel):
-    """A question for the project's default model."""
+    """A task for the project's agent, running in one of the project's sandboxes."""
 
     prompt: str = Field(
         min_length=1,
-        max_length=4000,  # one question, not a conversation
-        description="Text sent to the model.",
-        examples=["Reply with one word: pong"],
+        max_length=4000,  # one task, not a conversation
+        description="Text the agent works on.",
+        examples=["Write hello.py that prints hi, run it and report the output."],
     )
     max_tokens: int = Field(
-        default=1024,
+        default=4096,
         gt=0,
-        le=4096,  # bounds what one call can generate on the shared gateway
-        description="Generation limit. Reasoning models spend tokens thinking, so small "
-        "values may leave none for the answer.",
-        examples=[1024],
+        le=4096,  # bounds what each response can generate on the shared gateway
+        description="Generation limit per model response. A response that runs out while the "
+        "agent writes a tool call, such as a whole file, fails the whole request. Reasoning "
+        "models spend tokens thinking, so small values may leave none for the answer.",
+        examples=[4096],
     )
     agent_id: AgentId | None = Field(
         default=None,
-        description="One of the project's agents: the model answers with that agent's system "
-        "prompt. Omitted: no system prompt.",
+        description="One of the project's agents: the model works with that agent's system "
+        "prompt on top of its coding guidance; the agent's tools and permission policy don't "
+        "apply. Omitted: coding guidance only.",
+    )
+    sandbox_id: SandboxId | None = Field(
+        default=None,
+        max_length=64,
+        description="Id of the sandbox the agent works in, as listed for the project. Omitted: "
+        "the project's oldest ready sandbox.",
+    )
+
+
+class ToolCall(BaseModel):
+    """One tool the agent called and what it got back."""
+
+    name: str = Field(description="Name of the tool called.", examples=["write_file"])
+    args: str = Field(
+        description="The tool's arguments as JSON text, never cut.",
+        examples=['{"path":"hello.py","content":"print(\'hi\')\\n"}'],
+    )
+    result: str = Field(
+        description=f"What the tool returned, cut after {TOOL_RESULT_CHARS} characters, keeping "
+        "both ends; the error text the model saw when the call failed, or empty when the call "
+        "got no result.",
+        examples=["Wrote 12 chars (1 lines) to hello.py."],
     )
 
 
 class AskResponse(BaseModel):
-    """The model's answer, and which gateway model gave it."""
+    """What the agent answered, where it worked, and the tools it called."""
 
-    output: str = Field(description="The model's answer.", examples=["pong"])
+    output: str = Field(
+        description="The agent's final answer; when time runs short, a wrap-up saying what "
+        "is left unfinished.",
+        examples=["hello.py is written, ran and printed hi."],
+    )
     model_alias: str = Field(
         description="Gateway alias of the model that answered.", examples=["local-coder"]
+    )
+    sandbox_id: SandboxId = Field(
+        description="Id of the sandbox the agent worked in.",
+    )
+    tool_calls: list[ToolCall] = Field(
+        description="The tools the agent called, in the order it called them.",
     )
 
 

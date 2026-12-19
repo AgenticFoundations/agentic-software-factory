@@ -60,7 +60,7 @@ Paths as the runtime serves them; through the proxy, drop `/public` (`/api/v1/pr
 | Method | Path | Does |
 |---|---|---|
 | `GET` | `/public/healthz` | Health check: the runtime is serving requests |
-| `POST` | `/public/ask-model` | Send one prompt to the project's default model, straight to the LLM gateway, optionally with one agent's system prompt (temporary, for testing) |
+| `POST` | `/public/ask-model` | Run one prompt as an agent with file and shell tools in one of the project's sandboxes; it writes, reads, deletes files and runs commands there, and the answer comes with the tool calls it made (temporary) |
 | `GET` | `/public/agents` | The project's agents: their id, key, name, system prompt, tools and capabilities; an agent whose permission policy the harness doesn't know is left out |
 | `POST` | `/public/run` | Run one bash command in one of the project's sandboxes, with a timeout: exit code, stdout, stderr (temporary, for testing) |
 | `POST` | `/public/agents/{agent_id}/chat` | Send a message; the reply streams back as server-sent events, with the agent's tool steps |

@@ -1,4 +1,6 @@
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from uuid import UUID
 
@@ -18,8 +20,16 @@ from opensandbox.models import SandboxState
 from opensandbox.models.execd import Execution, RunCommandOpts
 from opensandbox.models.sandboxes import SandboxFilter
 from opensandbox.sandbox import Sandbox
+from pydantic_ai.workspaces import WorkspaceRef, WorkspaceUnavailableError
+from pydantic_ai_harness.opensandbox_sandbox import OpenSandbox, OpenSandboxBackend
 
-from asf_project_runtime.sandboxes.base import MAX_OUTPUT, RunResult, SandboxRunner
+from asf_project_runtime.errors import ProjectRuntimeError
+from asf_project_runtime.sandboxes.base import (
+    MAX_OUTPUT,
+    RunResult,
+    SandboxRunner,
+    SandboxWorkspace,
+)
 from asf_project_runtime.sandboxes.errors import (
     ProjectHasNoReadySandboxError,
     SandboxCommandFailedError,
@@ -34,8 +44,8 @@ from asf_project_runtime.settings import SandboxServiceSettings
 
 log = structlog.stdlib.get_logger(__name__)
 
-# Seconds allowed on top of the command's timeout for each of the two stages: finding and
-# connecting to the sandbox, then streaming the command's result.
+# Seconds allowed for finding and connecting to a sandbox, and on top of a command's timeout for
+# streaming its result.
 GRACE_SECONDS = 10
 
 
@@ -64,25 +74,35 @@ class OpenSandboxRunner(SandboxRunner):
                     )
                 finally:
                     await sandbox.close()
-        except SandboxReadyTimeoutException as exc:
-            # The budget covers reaching the sandbox's endpoint as well as execd answering,
-            # so running out of it means the sandbox is still starting.
-            raise SandboxNotReadyError from exc
-        except (TimeoutError, SandboxTimeoutException) as exc:
-            raise SandboxStoppedAnsweringError from exc
-        except SandboxConnectionException as exc:
-            log.warning(
-                "sandbox_service_unreachable", log_id="9f2b73", error_type=type(exc).__name__
-            )
-            raise SandboxServiceUnreachableError from exc
-        except SandboxApiException as exc:
-            # The sandbox stopped between being listed and being reached.
-            if exc.status_code == httpx.codes.NOT_FOUND:
-                raise SandboxNotReadyError from exc
-            raise self._rejected(exc) from exc
-        except SandboxException as exc:
-            raise self._rejected(exc) from exc
+        except (TimeoutError, SandboxException) as exc:
+            raise self._failure(exc) from exc
         return self._to_result(sandbox_id, execution)
+
+    @asynccontextmanager
+    async def workspace(self, sandbox_id: str | None) -> AsyncIterator[SandboxWorkspace]:
+        # Bounds each file and status call; a command's stream instead has an idle read limit of at
+        # least 30 seconds.
+        config, project_id = self._connection(GRACE_SECONDS)
+        try:
+            async with asyncio.timeout(GRACE_SECONDS):
+                picked = await self._project_sandbox(config, project_id, sandbox_id)
+        except (TimeoutError, SandboxException) as exc:
+            raise self._failure(exc) from exc
+        backend: OpenSandboxBackend = OpenSandbox(connection=config).backend(
+            WorkspaceRef(provider="opensandbox", id=picked)
+        )
+        try:
+            yield SandboxWorkspace(sandbox_id=picked, backend=backend)
+        except SandboxException as exc:
+            raise self._failure(exc) from exc
+        except WorkspaceUnavailableError as exc:
+            # Also raised when the service rejects the key or the attach; the service error behind
+            # it says which.
+            if isinstance(exc.__cause__, SandboxException):
+                raise self._failure(exc.__cause__) from exc
+            raise SandboxNotReadyError from exc
+        finally:
+            await backend.aclose()
 
     def _connection(self, timeout_seconds: int) -> tuple[ConnectionConfig, UUID]:
         settings = self._settings
@@ -124,6 +144,23 @@ class OpenSandboxRunner(SandboxRunner):
         if wanted not in ready:
             raise SandboxNotReadyError
         return wanted
+
+    def _failure(self, exc: TimeoutError | SandboxException) -> ProjectRuntimeError:
+        if isinstance(exc, SandboxReadyTimeoutException):
+            # The budget covers reaching the sandbox's endpoint as well as execd answering,
+            # so running out of it means the sandbox is still starting.
+            return SandboxNotReadyError()
+        if isinstance(exc, (TimeoutError, SandboxTimeoutException)):
+            return SandboxStoppedAnsweringError()
+        if isinstance(exc, SandboxConnectionException):
+            log.warning(
+                "sandbox_service_unreachable", log_id="9f2b73", error_type=type(exc).__name__
+            )
+            return SandboxServiceUnreachableError()
+        if isinstance(exc, SandboxApiException) and exc.status_code == httpx.codes.NOT_FOUND:
+            # The sandbox stopped between being listed and being reached.
+            return SandboxNotReadyError()
+        return self._rejected(exc)
 
     def _rejected(self, exc: SandboxException) -> SandboxServiceRejectedError:
         # Type and status only: messages can echo the command.

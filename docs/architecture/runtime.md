@@ -6,9 +6,11 @@ The runtime runs one project's agents and owns the project's conversations and d
 
 The runtime reads its agents from the `agents` ConfigMap the control plane publishes. An agent whose permission policy this harness doesn't know is not served; the project's other agents are.
 
+An agent run is a PydanticAI `Agent` with the Harness `Coder` capability: file tools (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`) and a `shell` tool, all working in one of the project's sandboxes. The runtime picks the sandbox, attaches it as the run's workspace backend through the `SandboxRunner` interface, runs the agent, and reports the answer with the tool calls it made. The files the agent leaves stay in that sandbox; the conversation is not kept between calls.
+
 ## Roles and today's products
 
-The runtime talks to roles, not products. Each role has exactly one adapter file that imports its product, so swapping a product means adding one module and changing one line in `api/dependencies.py`:
+The runtime talks to roles, not products. Each role has exactly one adapter file that imports its product (the agent framework excepted: the runtime is built on it, so any layer may use it), so swapping a product means adding one module and changing one line in `api/dependencies.py`:
 
 | Role | Today's product |
 |---|---|
@@ -20,12 +22,12 @@ The runtime talks to roles, not products. Each role has exactly one adapter file
 flowchart LR
     cp["Control plane"] -->|"forwards users"| rt["Project runtime<br/>api + agents"]
     subgraph pod["Runtime pod"]
-        rt -->|"commands via SandboxRunner"| obs["OpenSandboxRunner"]
+        rt -->|"agent runs and commands via SandboxRunner"| obs["OpenSandboxRunner"]
         rt -.->|"bd, server mode (planned)"| dolt[("Dolt sidecar<br/>127.0.0.1<br/>runtime volume")]
     end
     rt -->|"model calls"| gw[(LLM gateway)]
-    obs -->|"SDK"| sbs["Sandbox service"]
-    sbs --> sbx["Sandbox<br/>sandbox image"]
+    obs -->|"SDK and workspace backend"| sbs["Sandbox service"]
+    sbs --> sbx["Sandbox<br/>/workspace: the agent's files<br/>sandbox image"]
     sbx -.->|"clone, push (planned)"| gh[(GitHub)]
 ```
 
@@ -34,16 +36,19 @@ classDiagram
     class SandboxRunner {
         <<interface>>
         +run(sandbox_id, command, timeout_seconds) RunResult
+        +workspace(sandbox_id) SandboxWorkspace
     }
     class OpenSandboxRunner {
         +run(sandbox_id, command, timeout_seconds) RunResult
+        +workspace(sandbox_id) SandboxWorkspace
     }
     SandboxRunner <|.. OpenSandboxRunner : implements
     api --> SandboxRunner : depends on
+    agents --> SandboxRunner : depends on
     dependencies --> OpenSandboxRunner : creates
 ```
 
-The api talks to sandboxes only through the `SandboxRunner` interface; `api/dependencies.py` is the
+The runtime talks to sandboxes only through the `SandboxRunner` interface; `api/dependencies.py` is the
 only place that picks the implementation, so moving off OpenSandbox means adding one module and
 changing one line there.
 
