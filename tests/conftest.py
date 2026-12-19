@@ -1,6 +1,8 @@
 import os
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import ExitStack
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from contextlib import ExitStack, asynccontextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -14,8 +16,12 @@ from asf_control_plane.main import create_app, run_reconciler
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_project_runtime.api import dependencies as runtime_dependencies
 from asf_project_runtime.main import create_app as create_runtime_app
+from asf_project_runtime.sandboxes.base import RunResult, SandboxWorkspace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.workspaces import LocalWorkspaceBackend
 from sqlalchemy import Engine, text, update
 from sqlalchemy.orm import Session
 from testcontainers.community.postgres import PostgresContainer
@@ -116,3 +122,38 @@ def set_state(engine: Engine, project_id: UUID | str, state: ProjectState) -> No
         connection.execute(
             update(ProjectRecord).where(ProjectRecord.id == project_id).values(state=state)
         )
+
+
+def scripted(steps: list[ToolCallPart], final: str) -> FunctionModel:
+    def fn(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        made = [
+            part for message in messages for part in message.parts if isinstance(part, ToolCallPart)
+        ]
+        if len(made) < len(steps):
+            return ModelResponse(parts=[steps[len(made)]])
+        return ModelResponse(parts=[TextPart(final)])
+
+    return FunctionModel(fn, model_name="local-coder")
+
+
+@dataclass
+class FakeSandboxRunner:
+    root: Path
+    error: Exception | None = None
+    picked: list[str | None] = field(default_factory=list)
+    closed: list[bool] = field(default_factory=list)
+
+    @asynccontextmanager
+    async def workspace(self, sandbox_id: str | None) -> AsyncIterator[SandboxWorkspace]:
+        if self.error is not None:
+            raise self.error
+        self.picked.append(sandbox_id)
+        self.root.mkdir(parents=True, exist_ok=True)
+        try:
+            yield SandboxWorkspace(sandbox_id="sandbox-1", backend=LocalWorkspaceBackend(self.root))
+        finally:
+            self.closed.append(True)
+
+    async def run(self, sandbox_id: str | None, command: str, timeout_seconds: int) -> RunResult:
+        del sandbox_id, command, timeout_seconds
+        raise AssertionError

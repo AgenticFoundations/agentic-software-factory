@@ -8,39 +8,73 @@ from fastapi import APIRouter
 from fastapi.exceptions import RequestValidationError
 
 from asf_project_runtime.agents import service
-from asf_project_runtime.agents.errors import AgentNotFoundError
+from asf_project_runtime.agents.errors import AgentNotFoundError, AgentRunTooLongError
+from asf_project_runtime.agents.service import RUN_SECONDS
 from asf_project_runtime.api import schemas
-from asf_project_runtime.api.dependencies import AgentsPathDep, ModelDep
+from asf_project_runtime.api.dependencies import AgentsPathDep, ModelDep, SandboxRunnerDep
 from asf_project_runtime.api.responses import error_responses
+from asf_project_runtime.sandboxes.errors import (
+    ProjectHasNoReadySandboxError,
+    SandboxesNotSetUpError,
+    SandboxNotReadyError,
+    SandboxServiceRejectedError,
+    SandboxServiceUnreachableError,
+    SandboxStoppedAnsweringError,
+    UnknownSandboxError,
+)
 
 router = APIRouter()
 
 
 @router.post(
     "/ask-model",
-    summary="Ask the model a question",
-    description="Sends one prompt to the project's default model and returns its answer. "
-    "Temporary, for testing model access until agents can chat.",
+    summary="Run a task as an agent in one of the project's sandboxes",
+    description="Runs one task as an agent in one of the project's sandboxes and responds within "
+    f"{RUN_SECONDS} seconds. Calls are independent; only the files in the sandbox persist. "
+    "Temporary.",
     responses={
-        200: {"description": "The model answered."},
+        200: {"description": "The agent's response."},
         **error_responses(
             AgentNotFoundError,
+            AgentRunTooLongError,
             RequestValidationError,
             GatewayRejectedError,
             MaxTokensReachedError,
             ModelAnswerUnusableError,
             ModelTemporarilyUnavailableError,
+            SandboxesNotSetUpError,
+            ProjectHasNoReadySandboxError,
+            UnknownSandboxError,
+            SandboxNotReadyError,
+            SandboxServiceUnreachableError,
+            SandboxServiceRejectedError,
+            SandboxStoppedAnsweringError,
         ),
     },
 )
 async def ask_model(
-    body: schemas.AskRequest, model: ModelDep, agents_path: AgentsPathDep
+    body: schemas.AskRequest,
+    model: ModelDep,
+    agents_path: AgentsPathDep,
+    runner: SandboxRunnerDep,
 ) -> schemas.AskResponse:
-    output = await service.ask(
+    result = await service.ask(
         model,
-        body.prompt,
+        service.AskTask(
+            prompt=body.prompt,
+            agent_id=body.agent_id,
+            sandbox_id=body.sandbox_id,
+            max_tokens=body.max_tokens,
+        ),
+        runner=runner,
         agents_path=agents_path,
-        agent_id=body.agent_id,
-        max_tokens=body.max_tokens,
     )
-    return schemas.AskResponse(output=output, model_alias=model.model_name)
+    return schemas.AskResponse(
+        output=result.output,
+        model_alias=model.model_name,
+        sandbox_id=result.sandbox_id,
+        tool_calls=[
+            schemas.ToolCall(name=call.name, args=call.args, result=call.result)
+            for call in result.tool_calls
+        ],
+    )

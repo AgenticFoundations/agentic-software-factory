@@ -7,7 +7,7 @@ One per project, released as the harness (`harness/vX.Y.Z`): runs the project's 
 - The forward passes no credentials or cookies, and only content headers come back: don't rely on cookies, `Set-Cookie`, redirects or custom response headers.
 - Each role folder has a `base.py`, a `Protocol` interface and the result types it returns, and an `errors.py`, the role's own errors (`ProjectRuntimeError` subclasses carrying only their `detail`). Neither imports a product or FastAPI.
 - One module per product implements that interface and is the only one that imports the product's package; implementations raise the role's errors, never HTTP errors.
-- `api/dependencies.py` is the only place that chooses an implementation; `api/`, and later `loop/` and `tools/`, depend only on the interface.
+- `api/dependencies.py` is the only place that chooses an implementation; `api/` and `agents/`, and later `loop/`, depend only on the interface.
 
 ## Layout
 One process, one event loop. Layers, highest first — a layer never imports one above it (the
@@ -17,7 +17,7 @@ agents, then tools, then workgraph or sandboxes.
 - `chats/` (planned): user chats with the project's agents: starting background runs, streaming their events.
 - `loop/` (planned): the work loop: picks, claims and applies work items; never runs git itself.
 - `agents/`: the agents and the definitions they are loaded from; its `base.py` (the Runner) comes with the run backbone.
-- `tools/` (planned): the tools agents can call.
+- `tools/`: the tools agents can call; one capability bundle the Harness provides.
 - `workgraph/` (planned): the work graph the agents talk through; Beads today, in workgraph/beads.py (bd in server mode against the Dolt server beside the runtime).
 - `sandboxes/`: the SandboxRunner interface (base.py) and its OpenSandbox implementation (opensandbox.py).
 - `settings.py`: the runtime's configuration.

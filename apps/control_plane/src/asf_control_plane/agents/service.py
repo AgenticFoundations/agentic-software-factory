@@ -5,6 +5,7 @@ import structlog
 import yaml
 from asf_contracts.agents import PublishedAgent
 from asf_contracts.policies import PolicyName
+from asf_contracts.tools import ToolName
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, func, select
 from sqlalchemy.orm import Session
@@ -40,8 +41,7 @@ class AgentDefinitionFile(BaseModel):
     description: str
     system_prompt: str
     permission_policy: PolicyName
-    # No tool exists yet; a definition that names one is refused at startup.
-    tools: list[str] = Field(max_length=0)
+    tools: list[ToolName]
     capabilities: list[str]
 
 
