@@ -1,5 +1,3 @@
-"""The agent's tools against the real sandbox service."""
-
 import os
 
 import pytest

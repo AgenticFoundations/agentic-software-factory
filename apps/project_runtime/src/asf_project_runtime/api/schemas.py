@@ -20,69 +20,65 @@ class HealthResponse(BaseModel):
 
 
 class AskRequest(RequestModel):
-    """A task for the project's agent, running in one of the project's sandboxes."""
+    """A task for an agent to do in one of the project's sandboxes."""
 
     prompt: str = Field(
         min_length=1,
         max_length=4000,  # one task, not a conversation
-        description="Text the agent works on.",
+        description="The task.",
         examples=["Write hello.py that prints hi, run it and report the output."],
     )
     max_tokens: int = Field(
         default=4096,
         gt=0,
         le=4096,  # bounds what each response can generate on the shared gateway
-        description="Generation limit per model response. A response that runs out while the "
-        "agent writes a tool call, such as a whole file, fails the whole request. Reasoning "
-        "models spend tokens thinking, so small values may leave none for the answer.",
+        description="Most tokens the model may generate in one response.",
         examples=[4096],
     )
     agent_id: AgentId | None = Field(
         default=None,
-        description="One of the project's agents: the model works with that agent's system "
-        "prompt on top of its coding guidance; the agent's tools and permission policy don't "
-        "apply. Omitted: coding guidance only.",
+        description="Id of one of the project's agents: the task gets its system prompt and "
+        "only its tools. Omitted: no system prompt, and every coding tool.",
     )
     sandbox_id: SandboxId | None = Field(
         default=None,
         max_length=64,
-        description="Id of the sandbox the agent works in, as listed for the project. Omitted: "
-        "the project's oldest ready sandbox.",
+        description="Id of one of the project's sandboxes to work in. Omitted: the project's "
+        "oldest ready sandbox.",
     )
 
 
 class ToolCall(BaseModel):
-    """One tool the agent called and what it got back."""
+    """One tool call the agent made, and its result."""
 
     name: str = Field(description="Name of the tool called.", examples=["write_file"])
     args: str = Field(
-        description="The tool's arguments as JSON text, never cut.",
+        description="The arguments as JSON text, never cut.",
         examples=['{"path":"hello.py","content":"print(\'hi\')\\n"}'],
     )
     result: str = Field(
-        description=f"What the tool returned, cut after {TOOL_RESULT_CHARS} characters, keeping "
-        "both ends; the error text the model saw when the call failed, or empty when the call "
-        "got no result.",
+        description="What the tool returned, or the error when the call failed; cut to "
+        f"{TOOL_RESULT_CHARS} characters, keeping its start and end. Empty when the tool never "
+        "ran.",
         examples=["Wrote 12 chars (1 lines) to hello.py."],
     )
 
 
 class AskResponse(BaseModel):
-    """What the agent answered, where it worked, and the tools it called."""
+    """The agent's response, the sandbox it worked in, and the tools it called."""
 
     output: str = Field(
-        description="The agent's final answer; when time runs short, a wrap-up saying what "
-        "is left unfinished.",
+        description="The agent's final response.",
         examples=["hello.py is written, ran and printed hi."],
     )
     model_alias: str = Field(
-        description="Gateway alias of the model that answered.", examples=["local-coder"]
+        description="Gateway alias of the model that responded.", examples=["local-coder"]
     )
     sandbox_id: SandboxId = Field(
         description="Id of the sandbox the agent worked in.",
     )
     tool_calls: list[ToolCall] = Field(
-        description="The tools the agent called, in the order it called them.",
+        description="Every tool call the agent made, in order.",
     )
 
 
@@ -98,7 +94,10 @@ class ProjectAgent(BaseModel):
         description="Instructions the agent starts every task with.",
         examples=["You are the greeting agent of a software project."],
     )
-    tools: list[str] = Field(description="Names of the tools the agent may call.", examples=[[]])
+    tools: list[str] = Field(
+        description="Names of the tools the agent may call.",
+        examples=[["read_file", "write_file", "shell"]],
+    )
     capabilities: list[str] = Field(
         description="How users interact with it. `chat`: direct messages.", examples=[["chat"]]
     )

@@ -6,6 +6,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from asf_contracts.policies import PolicyName
+from asf_contracts.tools import ToolName
 
 
 class PublishedAgent(BaseModel):
@@ -17,7 +18,7 @@ class PublishedAgent(BaseModel):
     agent_key: str
     name: str
     system_prompt: str
-    tools: tuple[str, ...]
+    tools: tuple[ToolName, ...]
     capabilities: tuple[str, ...]
     permission_policy: PolicyName
 
@@ -25,7 +26,7 @@ class PublishedAgent(BaseModel):
 @dataclass(frozen=True)
 class RefusedAgent:
     id: str
-    permission_policy: str
+    unknown: tuple[str, ...]
 
 
 def dump_agents(agents: Sequence[PublishedAgent]) -> str:
@@ -35,6 +36,9 @@ def dump_agents(agents: Sequence[PublishedAgent]) -> str:
     return yaml.safe_dump([agent.model_dump(mode="json") for agent in agents], sort_keys=False)
 
 
+EXTENSIBLE = ("permission_policy", "tools")
+
+
 def load_agents(text: str) -> tuple[list[PublishedAgent], list[RefusedAgent]]:
     agents: list[PublishedAgent] = []
     refused: list[RefusedAgent] = []
@@ -42,14 +46,14 @@ def load_agents(text: str) -> tuple[list[PublishedAgent], list[RefusedAgent]]:
         try:
             agents.append(PublishedAgent.model_validate(item))
         except ValidationError as exc:
-            # A newer control plane may publish a policy this harness doesn't know; it can't
-            # enforce that policy, so it refuses only that agent.
+            # A newer control plane may publish a policy or tool this harness doesn't know; it
+            # can't honour that, so it refuses only that agent.
             errors = exc.errors()
-            if (
-                len(errors) != 1
-                or errors[0]["type"] != "literal_error"
-                or errors[0]["loc"] != ("permission_policy",)
+            if not all(
+                error["type"] == "literal_error" and error["loc"][0] in EXTENSIBLE
+                for error in errors
             ):
                 raise
-            refused.append(RefusedAgent(id=item["id"], permission_policy=item["permission_policy"]))
+            unknown = tuple(str(error["input"]) for error in errors)
+            refused.append(RefusedAgent(id=item["id"], unknown=unknown))
     return agents, refused

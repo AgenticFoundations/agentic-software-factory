@@ -4,9 +4,9 @@ The runtime runs one project's agents and owns the project's conversations and d
 
 ## Agents
 
-The runtime reads its agents from the `agents` ConfigMap the control plane publishes. An agent whose permission policy this harness doesn't know is not served; the project's other agents are.
+The runtime reads its agents from the `agents` ConfigMap the control plane publishes. An agent whose permission policy or tools this harness doesn't know is not served; the project's other agents are.
 
-An agent run is a PydanticAI `Agent` with the Harness `Coder` capability: file tools (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`) and a `shell` tool, all working in one of the project's sandboxes. The runtime picks the sandbox, attaches it as the run's workspace backend through the `SandboxRunner` interface, runs the agent, and reports the answer with the tool calls it made. The files the agent leaves stay in that sandbox; the conversation is not kept between calls.
+An agent run is a PydanticAI `Agent` with the Harness `Coder` capability: file tools (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`) and a `shell` tool, all working in one of the project's sandboxes. A named agent gets only the tools its definition lists, and an agent without tools gets no coding capability at all. The runtime picks the sandbox, attaches it as the run's workspace backend through the `SandboxRunner` interface, runs the agent, and reports the answer with the tool calls it made. The files the agent leaves stay in that sandbox; the conversation is not kept between calls.
 
 ## Roles and today's products
 

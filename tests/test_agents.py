@@ -28,6 +28,15 @@ def test_the_catalog_lists_and_gets_definitions(client: TestClient) -> None:
     assert greeting == next(d for d in items if d["key"] == "greeting")
     assert greeting["permission_policy"] == "read_only"
     assert greeting["tools"] == []
+    developer = client.get("/api/v1/agents/developer").json()
+    assert developer["tools"] == [
+        "read_file",
+        "write_file",
+        "edit_file",
+        "list_files",
+        "grep",
+        "shell",
+    ]
     missing = client.get("/api/v1/agents/nope")
     assert (missing.status_code, missing.json()["detail"]) == (
         404,
@@ -234,8 +243,8 @@ LOAD_ERRORS = [
     pytest.param(
         "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: code\n"
         "tools: [run_command]\ncapabilities: []\n",
-        "at most 0 items",
-        id="a-definition-naming-a-tool",
+        "Input should be",
+        id="unknown-tool",
     ),
 ]
 

@@ -3,6 +3,8 @@ from pathlib import Path
 
 import httpx2
 import pytest
+import yaml
+from asf_contracts.tools import TOOL_NAMES
 from asf_project_runtime.agents import service
 from asf_project_runtime.agents.errors import AgentRunTooLongError
 from asf_project_runtime.api import dependencies
@@ -22,6 +24,15 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 ASK = "/public/ask-model"
+AGENT = {
+    "id": "5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f",
+    "agent_key": "developer",
+    "name": "developer-1",
+    "system_prompt": "Implement one issue.",
+    "tools": [],
+    "capabilities": [],
+    "permission_policy": "code",
+}
 
 SCRIPT = [
     ToolCallPart("write_file", {"path": "hello.py", "content": 'print("hi")\n'}, tool_call_id="w"),
@@ -108,20 +119,30 @@ def test_a_sandbox_that_is_not_ready_is_reported(tmp_path: Path, start: Start) -
     assert response.json()["detail"] == "The sandbox isn't ready yet."
 
 
-def test_the_agent_gets_exactly_the_coding_tools_without_delegation(
-    tmp_path: Path, start: Start
-) -> None:
+def test_without_an_agent_the_run_gets_every_coding_tool(tmp_path: Path, start: Start) -> None:
     names: list[str] = []
     response = ask(start, seen_tools(names), FakeSandboxRunner(tmp_path))
     assert response.status_code == 200
-    assert sorted(names) == [
-        "edit_file",
-        "grep",
-        "list_files",
-        "read_file",
-        "shell",
-        "write_file",
-    ]
+    assert sorted(names) == sorted(TOOL_NAMES)
+
+
+@pytest.mark.parametrize(
+    "tools",
+    [
+        pytest.param(["read_file", "grep"], id="only the agent's tools"),
+        pytest.param([], id="an agent without tools gets none"),
+    ],
+)
+def test_a_named_agent_gets_only_its_own_tools(
+    tools: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: Start
+) -> None:
+    agents = tmp_path / "agents.yaml"
+    agents.write_text(yaml.safe_dump([AGENT | {"tools": tools}]))
+    monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
+    names: list[str] = []
+    response = ask(start, seen_tools(names), FakeSandboxRunner(tmp_path), agent_id=AGENT["id"])
+    assert response.status_code == 200, response.text
+    assert sorted(names) == sorted(tools)
 
 
 @pytest.mark.parametrize(

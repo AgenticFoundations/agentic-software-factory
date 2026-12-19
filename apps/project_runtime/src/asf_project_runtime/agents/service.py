@@ -6,6 +6,7 @@ from uuid import UUID
 
 import structlog
 from asf_contracts.agents import PublishedAgent, load_agents
+from asf_contracts.tools import TOOL_NAMES, ToolName
 from asf_model_client import translate_model_errors
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UsageLimitExceeded
@@ -19,17 +20,15 @@ from asf_project_runtime.tools import TOOL_SECONDS, agent_tools
 
 log = structlog.stdlib.get_logger(__name__)
 
-# The control plane forward closes a request after 300 seconds without response bytes, and the
-# answer comes only once the run ends, so the run must end before that, with room to clean up.
+# Under the control plane forward's 300-second read timeout, with room to clean up.
 RUN_SECONDS = 240
-# Kept back from the run's own deadline for picking the sandbox before the run and closing it
-# after, so the run gives its wrap-up answer before the outer budget cuts it.
+# Time for the sandbox pick and close, so the run's own wrap-up ends it first.
 RUN_MARGIN_SECONDS = 30
-# Malformed shell arguments or an unknown tool name, more times in a row than this, end the whole
-# run; the default allows one retry.
+# The default of one lets two malformed shell calls end the run.
 TOOL_RETRIES = 3
-# Bounds the answer's size; only the answer's copy of each result is cut, not the agent's.
+# Enough to show a result's start and end while keeping the response small.
 TOOL_RESULT_CHARS = 2_000
+# Shows the reader where the middle of a long result was left out.
 CUT_MARKER = "\n[...cut...]\n"
 
 
@@ -43,7 +42,7 @@ def read_agents(path: Path | None) -> list[PublishedAgent]:
             "agent_refused",
             log_id="d41f8a",
             agent_id=agent.id,
-            permission_policy=agent.permission_policy,
+            unknown=agent.unknown,
         )
     return agents
 
@@ -78,11 +77,13 @@ async def ask(
     agents_path: Path | None,
 ) -> AskResult:
     system_prompt: Sequence[str] = []
+    tools: Sequence[ToolName] = TOOL_NAMES
     if task.agent_id is not None:
         agent = next((a for a in read_agents(agents_path) if a.id == task.agent_id), None)
         if agent is None:
             raise AgentNotFoundError
         system_prompt = [agent.system_prompt]
+        tools = agent.tools
     try:
         async with asyncio.timeout(RUN_SECONDS):
             async with runner.workspace(task.sandbox_id) as workspace:
@@ -90,7 +91,7 @@ async def ask(
                     result = await Agent(
                         model,
                         system_prompt=system_prompt,
-                        capabilities=agent_tools(),
+                        capabilities=agent_tools(tools),
                         retries={"tools": TOOL_RETRIES},
                         tool_timeout=TOOL_SECONDS,
                     ).run(

@@ -28,14 +28,12 @@ router = APIRouter()
 
 @router.post(
     "/ask-model",
-    summary="Ask the model to do a task in one of the project's sandboxes",
-    description="Runs one prompt as an agent with file and shell tools working in one of the "
-    "project's sandboxes: it can create, read, edit and delete files and run commands there. "
-    "Uses the project's oldest ready sandbox unless one is named; the files it leaves stay in "
-    f"that sandbox. Answers when the run ends, within {RUN_SECONDS} seconds, and keeps no "
-    "memory of the conversation beyond its sandbox. Temporary, until agents can chat.",
+    summary="Run a task as an agent in one of the project's sandboxes",
+    description="Runs one task as an agent in one of the project's sandboxes and responds within "
+    f"{RUN_SECONDS} seconds. Calls are independent; only the files in the sandbox persist. "
+    "Temporary.",
     responses={
-        200: {"description": "The agent answered; `tool_calls` lists what it did."},
+        200: {"description": "The agent's response."},
         **error_responses(
             AgentNotFoundError,
             AgentRunTooLongError,

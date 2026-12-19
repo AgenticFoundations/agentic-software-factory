@@ -63,8 +63,22 @@ def test_a_v02_runtime_still_reads_a_published_agent() -> None:
     assert parsed == HarnessV02Agent(**published.model_dump(exclude={"permission_policy"}))
 
 
-def test_an_unknown_policy_refuses_only_that_agent() -> None:
-    known = agent()
+@pytest.mark.parametrize(
+    ("fields", "unknown"),
+    [
+        pytest.param({"permission_policy": "reviewer"}, ("reviewer",), id="unknown policy"),
+        pytest.param({"tools": ["shell", "deploy"]}, ("deploy",), id="unknown tool"),
+        pytest.param(
+            {"permission_policy": "reviewer", "tools": ["deploy"]},
+            ("deploy", "reviewer"),
+            id="unknown policy and tool",
+        ),
+    ],
+)
+def test_an_unknown_policy_or_tool_refuses_only_that_agent(
+    fields: dict[str, object], unknown: tuple[str, ...]
+) -> None:
+    known = agent(tools=("read_file", "shell"))
     unknown_id = str(uuid4())
     items = yaml.safe_load(dump_agents([known]))
     items.append(
@@ -75,12 +89,13 @@ def test_an_unknown_policy_refuses_only_that_agent() -> None:
             "system_prompt": "Review the change.",
             "tools": [],
             "capabilities": [],
-            "permission_policy": "reviewer",
+            "permission_policy": "code",
+            **fields,
         }
     )
     loaded, refused = load_agents(yaml.safe_dump(items))
     assert loaded == [known]
-    assert refused == [RefusedAgent(id=unknown_id, permission_policy="reviewer")]
+    assert refused == [RefusedAgent(id=unknown_id, unknown=unknown)]
 
 
 def test_a_bad_field_other_than_the_policy_still_raises() -> None:

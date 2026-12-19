@@ -44,8 +44,7 @@ from asf_project_runtime.settings import SandboxServiceSettings
 
 log = structlog.stdlib.get_logger(__name__)
 
-# Seconds allowed for finding and connecting to a sandbox, and on top of a command's timeout for
-# streaming its result.
+# For finding a sandbox, and on top of a command's timeout for its result.
 GRACE_SECONDS = 10
 
 
@@ -80,8 +79,7 @@ class OpenSandboxRunner(SandboxRunner):
 
     @asynccontextmanager
     async def workspace(self, sandbox_id: str | None) -> AsyncIterator[SandboxWorkspace]:
-        # Bounds each file and status call; a command's stream instead has an idle read limit of at
-        # least 30 seconds.
+        # Bounds file and status calls only; command streams have their own idle limit.
         config, project_id = self._connection(GRACE_SECONDS)
         try:
             async with asyncio.timeout(GRACE_SECONDS):
@@ -96,8 +94,7 @@ class OpenSandboxRunner(SandboxRunner):
         except SandboxException as exc:
             raise self._failure(exc) from exc
         except WorkspaceUnavailableError as exc:
-            # Also raised when the service rejects the key or the attach; the service error behind
-            # it says which.
+            # Also raised for a rejected key or attach; the cause tells which.
             if isinstance(exc.__cause__, SandboxException):
                 raise self._failure(exc.__cause__) from exc
             raise SandboxNotReadyError from exc
