@@ -31,3 +31,10 @@ class SandboxServiceSettings(BaseSettings):
     # reached by another address (development).
     api_host: str | None = None
     project_id: UUID | None = Field(default=None, validation_alias="ASF_PROJECT_ID")
+
+
+class ChatSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="ASF_")
+
+    # Unset outside a project (locally): conversations then live in memory and end with the process.
+    data_path: Path | None = None

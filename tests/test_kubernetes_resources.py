@@ -396,10 +396,13 @@ def test_ensure_publishes_the_projects_agents_and_policies_to_its_runtime(
         "name": "ASF_PERMISSION_POLICIES_PATH",
         "value": "/etc/asf/agents/policies.yaml",
     } in container["env"]
+    assert {"name": "ASF_DATA_PATH", "value": "/var/lib/asf"} in container["env"]
     assert container["volumeMounts"] == [
-        {"name": "agents", "mountPath": "/etc/asf/agents", "readOnly": True}
+        {"name": "agents", "mountPath": "/etc/asf/agents", "readOnly": True},
+        {"name": "data", "mountPath": "/var/lib/asf"},
     ]
     assert pod_spec["volumes"][0]["configMap"]["name"] == "agents"
+    assert pod_spec["volumes"][1] == {"name": "data", "emptyDir": {}}
 
 
 def test_agent_changes_reach_the_runtime_without_a_restart(

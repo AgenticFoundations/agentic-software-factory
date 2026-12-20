@@ -166,10 +166,14 @@ spec:
             # The runtime's sandboxes are tagged with it.
             - name: ASF_PROJECT_ID
               value: "${project_id}"
+            - name: ASF_DATA_PATH
+              value: /var/lib/asf
           volumeMounts:
             - name: agents
               mountPath: /etc/asf/agents
               readOnly: true
+            - name: data
+              mountPath: /var/lib/asf
           ports:
             - containerPort: ${runtime_port}
           livenessProbe:
@@ -192,3 +196,6 @@ spec:
         - name: agents
           configMap:
             name: agents
+        # Survives container restarts, not the pod being replaced.
+        - name: data
+          emptyDir: {}

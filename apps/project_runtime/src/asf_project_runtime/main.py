@@ -4,7 +4,7 @@ from asf_http.request_logging import add_request_logging, bind_path_params
 from asf_logging.config import configure_logging
 from fastapi import APIRouter, Depends, FastAPI
 
-from asf_project_runtime.api import agents, health, models, sandboxes
+from asf_project_runtime.api import agents, chats, health
 from asf_project_runtime.api.responses import STATUS_CODES
 from asf_project_runtime.settings import LogSettings
 
@@ -13,9 +13,8 @@ SERVICE = "project-runtime"
 # Routes any user of the project may call; everything outside this prefix is internal.
 public = APIRouter(prefix="/public", tags=["public"])
 public.include_router(health.router)
-public.include_router(models.router)
 public.include_router(agents.router)
-public.include_router(sandboxes.router)
+public.include_router(chats.router)
 
 
 def create_app() -> FastAPI:
@@ -23,7 +22,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="ASF Project Runtime",
         description="A project's own API, reached through the control plane.",
-        # Operation ids are handler names (`ask_model`), so generated clients get stable names.
+        # Operation ids are the handler names, so generated clients get stable names.
         generate_unique_id_function=lambda route: route.name,
         contact=CONTACT,
         servers=SERVERS,

@@ -2,7 +2,7 @@
 name = "asf-contracts"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = ["pydantic", "pyyaml"]
+dependencies = ["pydantic", "pydantic-ai-slim", "pyyaml"]
 
 [build-system]
 requires = ["hatchling"]

@@ -81,13 +81,23 @@ MODEL_ERRORS = {
 
 
 @pytest.mark.parametrize(
-    ("base", "status_codes"),
+    ("base", "status_codes", "model_errors"),
     [
-        pytest.param(ControlPlaneError, control_plane_responses.STATUS_CODES, id="control-plane"),
-        pytest.param(ProjectRuntimeError, runtime_responses.STATUS_CODES, id="project-runtime"),
+        pytest.param(
+            ControlPlaneError,
+            control_plane_responses.STATUS_CODES,
+            MODEL_ERRORS,
+            id="control-plane",
+        ),
+        # The runtime calls the model only inside a chat stream, which reports its errors as events.
+        pytest.param(
+            ProjectRuntimeError, runtime_responses.STATUS_CODES, set(), id="project-runtime"
+        ),
     ],
 )
-def test_every_error_has_a_status(base: type[ServiceError], status_codes: StatusCodes) -> None:
+def test_every_error_has_a_status(
+    base: type[ServiceError], status_codes: StatusCodes, model_errors: set[type[ServiceError]]
+) -> None:
     create_app()
     create_runtime_app()
-    assert subclasses(base) | MODEL_ERRORS == set(status_codes)
+    assert subclasses(base) | model_errors == set(status_codes)

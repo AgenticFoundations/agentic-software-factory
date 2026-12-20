@@ -272,6 +272,13 @@ forbidden_modules = ["asf_project_runtime.sandboxes.opensandbox"]
 ignore_imports = ["asf_project_runtime.api.dependencies -> asf_project_runtime.sandboxes.opensandbox"]
 
 [[tool.importlinter.contracts]]
+name = "Only the tool registry gives agents sandboxes"
+type = "forbidden"
+source_modules = ["asf_project_runtime.chats", "asf_project_runtime.agents", "asf_project_runtime.api.chats"]
+forbidden_modules = ["asf_project_runtime.sandboxes"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
 name = "The HTTP edge imports no product"
 type = "forbidden"
 source_modules = ["asf_project_runtime.api"]

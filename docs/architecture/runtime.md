@@ -6,7 +6,42 @@ The runtime runs one project's agents and owns the project's conversations and d
 
 The runtime reads its agents from the `agents` ConfigMap the control plane publishes. An agent whose permission policy or tools this harness doesn't know is not served; the project's other agents are.
 
-An agent run is a PydanticAI `Agent` with the Harness `Coder` capability: file tools (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`) and a `shell` tool, all working in one of the project's sandboxes. A named agent gets only the tools its definition lists, and an agent without tools gets no coding capability at all. The runtime picks the sandbox, attaches it as the run's workspace backend through the `SandboxRunner` interface, runs the agent, and reports the answer with the tool calls it made. The files the agent leaves stay in that sandbox; the conversation is not kept between calls.
+An agent is a PydanticAI `Agent` built from its definition: its system prompt as instructions (sent with every request, never stored), and only the tools its definition lists. They come in two kinds:
+
+- **Coding tools** (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`, `shell`), from the Harness `Coder` capability, working in one of the project's sandboxes. The tool registry gives an agent with coding tools the project's sandbox as each run's workspace, through the `SandboxRunner` interface, and closes it when the run ends. The sandbox is found and attached on first use: a run continues in the sandbox its conversation last used while that one is ready, and otherwise takes the project's oldest ready one. A run that never touches it never asks the sandbox service, and a sandbox that is missing or fails fails only the tool call, which the agent reads like any other result. The agent loop and the routes never see sandboxes.
+- **Client tools** (`ask_user`), carried out by the user's client. They are defined in the backend only, one JSON file per tool in the contracts package; a client can't add its own. A call ends the run with the call open, and the client sends the user's answer as the tool's result in its next turn.
+
+## Chat
+
+The user talks to the Product Manager, the one agent that faces the user, in chat; it collects the business requirements and asks the user plain questions through `ask_user`. Only agents with the `chat` capability chat. Other agents work on issues through the supervisor, which does not use AG-UI.
+
+Chat is plain AG-UI over server-sent events through PydanticAI's AG-UI adapter: the stream is the run, and the conversation store is the only state. The store is the Harness `SqliteConversationStore` in the runtime's data folder (an emptyDir today, so history survives container restarts but not the pod being replaced). The client sends only its new turn; the history is loaded from the store, scoped to the agent, so a thread under another agent reads as missing. A turn is saved only when it finishes: one cut off by a closed connection or a failure leaves no trace, and the client sends it again. Two turns at once on one thread both run; the second to finish is refused when it saves. A keep-alive comment every 15 seconds holds the connection while the agent works. Failures arrive as a `RUN_ERROR` with a fixed message, never the gateway's response.
+
+```mermaid
+sequenceDiagram
+    participant UI as Web UI
+    participant CP as Control plane
+    participant RT as Runtime
+    participant DB as Conversation store
+    participant M as LLM gateway
+    UI->>CP: GET .../runtime/agents/{id}/chat/{thread_id}
+    CP->>RT: forwarded
+    RT->>DB: load thread
+    RT-->>UI: RUN_STARTED, MESSAGES_SNAPSHOT, RUN_FINISHED
+    UI->>RT: POST .../chat (the user's new message only)
+    RT->>DB: load thread
+    RT->>M: history + new message
+    M-->>RT: call ask_user
+    RT->>DB: save the turn
+    RT-->>UI: TOOL_CALL_START, TOOL_CALL_ARGS, TOOL_CALL_END, RUN_FINISHED
+    Note over UI: shows the question, the user answers
+    UI->>RT: POST .../chat (a tool message with the answer)
+    RT->>DB: load thread, check the call is open
+    RT->>M: history + answer
+    M-->>RT: text
+    RT->>DB: save the turn
+    RT-->>UI: TEXT_MESSAGE_*, RUN_FINISHED
+```
 
 ## Roles and today's products
 
@@ -22,7 +57,8 @@ The runtime talks to roles, not products. Each role has exactly one adapter file
 flowchart LR
     cp["Control plane"] -->|"forwards users"| rt["Project runtime<br/>api + agents"]
     subgraph pod["Runtime pod"]
-        rt -->|"agent runs and commands via SandboxRunner"| obs["OpenSandboxRunner"]
+        rt -->|"agent workspaces via SandboxRunner"| obs["OpenSandboxRunner"]
+        rt -->|"conversations"| conv[("SQLite<br/>data folder")]
         rt -.->|"bd, server mode (planned)"| dolt[("Dolt sidecar<br/>127.0.0.1<br/>runtime volume")]
     end
     rt -->|"model calls"| gw[(LLM gateway)]
@@ -35,16 +71,18 @@ flowchart LR
 classDiagram
     class SandboxRunner {
         <<interface>>
-        +run(sandbox_id, command, timeout_seconds) RunResult
-        +workspace(sandbox_id) SandboxWorkspace
+        +workspace(ref) SandboxWorkspace
     }
     class OpenSandboxRunner {
-        +run(sandbox_id, command, timeout_seconds) RunResult
-        +workspace(sandbox_id) SandboxWorkspace
+        +workspace(ref) ProjectSandbox
+    }
+    class ToolRegistry {
+        +capabilities(names)
+        +toolsets(names)
     }
     SandboxRunner <|.. OpenSandboxRunner : implements
-    api --> SandboxRunner : depends on
-    agents --> SandboxRunner : depends on
+    ToolRegistry --> SandboxRunner : depends on
+    dependencies --> ToolRegistry : creates
     dependencies --> OpenSandboxRunner : creates
 ```
 

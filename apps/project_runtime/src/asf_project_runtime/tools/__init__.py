@@ -1,11 +1,17 @@
 from collections.abc import Collection
+from dataclasses import dataclass, field
 from typing import Any
 
-from asf_contracts.tools import ToolName
+from asf_contracts.tools import CLIENT_TOOLS, CODING_TOOL_NAMES, ToolName
 from pydantic_ai import RunContext
-from pydantic_ai.capabilities import AbstractCapability, PrepareTools
+from pydantic_ai.capabilities import AbstractCapability, PrepareTools, WrapRunHandler
+from pydantic_ai.run import AgentRunResult
 from pydantic_ai.tools import ToolDefinition
+from pydantic_ai.toolsets import ExternalToolset
+from pydantic_ai.workspaces import WorkspaceBackend, WorkspaceRef
 from pydantic_ai_harness.coder import Coder
+
+from asf_project_runtime.sandboxes.base import SandboxRunner, SandboxWorkspace
 
 # The shell's own default wait, 270 seconds, outlasts the run.
 SHELL_WAIT_SECONDS = 60
@@ -13,24 +19,63 @@ SHELL_WAIT_SECONDS = 60
 TOOL_SECONDS = SHELL_WAIT_SECONDS + 30
 
 
-def agent_tools(names: Collection[ToolName]) -> list[AbstractCapability[Any]]:
-    # An agent without tools gets none of the coding instructions either.
-    if not names:
-        return []
+@dataclass(frozen=True)
+class ToolRegistry:
+    sandboxes: SandboxRunner
 
-    async def listed(_ctx: RunContext[Any], tools: list[ToolDefinition]) -> list[ToolDefinition]:
-        return [tool for tool in tools if tool.name in names]
+    def capabilities(self, names: Collection[ToolName]) -> list[AbstractCapability[Any]]:
+        # Coder adds its instructions even when every tool is filtered out, so it's left out
+        # entirely.
+        if not any(name in CODING_TOOL_NAMES for name in names):
+            return []
 
-    # No one answers mid-run, sub-runs would share its short budget, and there is no repository.
-    return [
-        Coder(
-            repo_context=False,
-            sub_agents=False,
-            autonomy="max",
-            instructions=(
-                f"Pass a timeout of at most {SHELL_WAIT_SECONDS} seconds to shell; run longer "
-                "commands in the background and check their status file."
+        async def listed(
+            _ctx: RunContext[Any], tools: list[ToolDefinition]
+        ) -> list[ToolDefinition]:
+            return [tool for tool in tools if tool.name in names]
+
+        # No one answers mid-run, sub-runs would share its short budget, and there is no repository.
+        return [
+            Coder(
+                repo_context=False,
+                sub_agents=False,
+                autonomy="max",
+                instructions=(
+                    f"Pass a timeout of at most {SHELL_WAIT_SECONDS} seconds to shell; run longer "
+                    "commands in the background and check their status file."
+                ),
             ),
-        ),
-        PrepareTools(listed),
-    ]
+            PrepareTools(listed),
+            ProjectSandbox(self.sandboxes),
+        ]
+
+    def toolsets(self, names: Collection[ToolName]) -> list[ExternalToolset[Any]]:
+        definitions = [tool for tool in CLIENT_TOOLS if tool.name in names]
+        return [ExternalToolset(definitions)] if definitions else []
+
+
+@dataclass
+class ProjectSandbox(AbstractCapability[Any]):
+    runner: SandboxRunner
+    _built: dict[str | None, list[SandboxWorkspace]] = field(
+        default_factory=dict[str | None, list[SandboxWorkspace]]
+    )
+
+    def get_workspace(
+        self, ctx: RunContext[Any], *, ref: WorkspaceRef | None
+    ) -> WorkspaceBackend | None:
+        # The ref is the sandbox the conversation last worked in. A run may ask more than once and
+        # use one; building costs nothing, and each is closed with the run.
+        workspace = self.runner.workspace(ref)
+        if workspace is not None:
+            self._built.setdefault(ctx.run_id, []).append(workspace)
+        return workspace
+
+    async def wrap_run(
+        self, ctx: RunContext[Any], *, handler: WrapRunHandler
+    ) -> AgentRunResult[Any]:
+        try:
+            return await handler()
+        finally:
+            for workspace in self._built.pop(ctx.run_id, []):
+                await workspace.aclose()
