@@ -336,14 +336,12 @@ version = "0.0.0"
 source = { editable = "packages/contracts" }
 dependencies = [
     { name = "pydantic" },
-    { name = "pydantic-ai-slim" },
     { name = "pyyaml" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "pydantic" },
-    { name = "pydantic-ai-slim" },
     { name = "pyyaml" },
 ]
 

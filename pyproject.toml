@@ -274,8 +274,14 @@ ignore_imports = ["asf_project_runtime.api.dependencies -> asf_project_runtime.s
 [[tool.importlinter.contracts]]
 name = "Only the tool registry gives agents sandboxes"
 type = "forbidden"
-source_modules = ["asf_project_runtime.chats", "asf_project_runtime.agents", "asf_project_runtime.api.chats"]
+source_modules = [
+  "asf_project_runtime.chats",
+  "asf_project_runtime.agents",
+  "asf_project_runtime.api.*",
+  "asf_project_runtime.main",
+]
 forbidden_modules = ["asf_project_runtime.sandboxes"]
+ignore_imports = ["asf_project_runtime.api.dependencies -> asf_project_runtime.sandboxes.opensandbox"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

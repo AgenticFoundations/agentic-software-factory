@@ -50,7 +50,6 @@ def build_agent(model: Model, tools: ToolRegistry, agent: PublishedAgent) -> Age
         output_type=[str, DeferredToolRequests],
         instructions=agent.system_prompt,
         capabilities=tools.capabilities(agent.tools),
-        toolsets=tools.toolsets(agent.tools),
         retries={"tools": TOOL_RETRIES},
         tool_timeout=TOOL_SECONDS,
         model_settings=ModelSettings(max_tokens=MAX_TOKENS),

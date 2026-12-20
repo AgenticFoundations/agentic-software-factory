@@ -61,7 +61,7 @@ Paths as the runtime serves them; through the proxy, drop `/public` (`/api/v1/pr
 |---|---|---|
 | `GET` | `/public/healthz` | Health check: the runtime is serving requests |
 | `GET` | `/public/agents` | The project's agents: their id, key, name, system prompt, tools and capabilities; an agent whose permission policy or tools the harness doesn't know is left out |
-| `POST` | `/public/agents/{agent_id}/chat` | One chat turn with an agent that has the `chat` capability, over AG-UI: a `RunAgentInput` with only the new turn in, the run's AG-UI events back as server-sent events. The runtime keeps the history; tools the client sends are ignored |
+| `POST` | `/public/agents/{agent_id}/chat` | One chat turn with an agent that has the `chat` capability, over AG-UI: a `RunAgentInput` with only the new turn in, the run's AG-UI events back as server-sent events. The body must be JSON. The runtime keeps the history; tools the client sends are ignored |
 | `GET` | `/public/agents/{agent_id}/chat/{thread_id}` | The thread's saved history as one AG-UI run (`RUN_STARTED`, `MESSAGES_SNAPSHOT`, `RUN_FINISHED`); never runs the agent |
 
 Each runtime serves its own OpenAPI document, matching the project's harness version.
@@ -70,7 +70,7 @@ Each runtime serves its own OpenAPI document, matching the project's harness ver
 
 - HTTP semantics per [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110); create returns `201` with `Location` and the created resource.
 - Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details; they never include internals. Unless a gateway in front validates hosts, a disallowed `Host` header is rejected earlier, with a plain-text `400`.
-- Request bodies with unknown fields are rejected with `422`.
+- Request bodies with unknown fields are rejected with `422`, except AG-UI's, which ignore fields from newer clients.
 - Everything under `/api/v1`, except `/healthz` and `/readyz`. Other paths outside `/api` serve the web UI from the same origin: its files, or its `index.html` for client-side routes.
 - Lists use cursor pagination: `limit` and `cursor` in, `items` and `next_cursor` out (`null` on the last page). Fixed lists defined in code (`GET /agents`, the runtime's `/public/agents`) return all `items` at once.
 - Within `/api/v1`, changes are additive only, and enum values may be added; breaking changes go to a new version.

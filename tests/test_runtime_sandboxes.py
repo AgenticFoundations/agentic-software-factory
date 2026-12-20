@@ -11,12 +11,12 @@ from asf_project_runtime.sandboxes import opensandbox
 from asf_project_runtime.sandboxes.errors import (
     ProjectHasNoReadySandboxError,
     SandboxesNotSetUpError,
-    SandboxNotReadyError,
     SandboxServiceRejectedError,
     SandboxServiceUnreachableError,
     SandboxStoppedAnsweringError,
+    SandboxStoppedError,
 )
-from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner, ProjectSandbox
+from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner, ProjectSandboxBackend
 from asf_project_runtime.settings import SandboxServiceSettings
 from fastapi.testclient import TestClient
 from opensandbox.exceptions import SandboxApiException, SandboxConnectionException
@@ -28,7 +28,7 @@ from pydantic_ai.workspaces import (
     WorkspaceTimeoutError,
     WorkspaceUnavailableError,
 )
-from pydantic_ai_harness.opensandbox_sandbox import OpenSandboxBackend
+from pydantic_ai_harness.opensandbox_sandbox import OpenSandbox, OpenSandboxBackend
 
 PROJECT_ID = uuid4()
 KEY = uuid4().hex
@@ -68,11 +68,11 @@ def owned(api: FakeOpenSandbox) -> list[str]:
 
 def workspace_of(
     api: FakeOpenSandbox | Handler,
-    previous: str | None = None,
+    last_used: str | None = None,
     settings: SandboxServiceSettings = SETTINGS,
-) -> ProjectSandbox:
+) -> ProjectSandboxBackend:
     handle = api.handle if isinstance(api, FakeOpenSandbox) else api
-    ref = WorkspaceRef(provider=opensandbox.PROVIDER, id=previous) if previous else None
+    ref = WorkspaceRef(provider=opensandbox.PROVIDER, id=last_used) if last_used else None
     workspace = OpenSandboxRunner(settings, httpx.MockTransport(handle)).workspace(ref)
     assert workspace is not None
     return workspace
@@ -91,7 +91,7 @@ def reachable(monkeypatch: pytest.MonkeyPatch) -> None:
     sandbox_answers(monkeypatch, lambda: True)
 
 
-async def picked(workspace: ProjectSandbox) -> str | None:
+async def picked(workspace: ProjectSandboxBackend) -> str | None:
     try:
         await Workspace(workspace).exists(".")
         return workspace.ref.id if workspace.ref else None
@@ -99,7 +99,7 @@ async def picked(workspace: ProjectSandbox) -> str | None:
         await workspace.aclose()
 
 
-async def failure(workspace: ProjectSandbox) -> WorkspaceError:
+async def failure(workspace: ProjectSandboxBackend) -> WorkspaceError:
     try:
         with pytest.raises(WorkspaceError) as caught:
             await Workspace(workspace).exists(".")
@@ -160,6 +160,20 @@ async def test_another_projects_sandbox_stays_out_of_reach_even_if_the_filter_is
     assert await picked(workspace_of(api, other)) == owned[0]
 
 
+@pytest.mark.usefixtures("reachable")
+async def test_the_oldest_ready_sandbox_is_found_past_the_first_page(
+    api: FakeOpenSandbox, owned: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(opensandbox, "PAGE_SIZE", 1)
+    assert await picked(workspace_of(api)) == owned[0]
+
+
+def test_the_provider_name_is_the_harness_backends() -> None:
+    sandbox = OpenSandbox(connection=None, working_dir=opensandbox.WORKING_DIR)
+    ref = WorkspaceRef(provider=opensandbox.PROVIDER, id="sandbox")
+    assert sandbox.backend(ref).ref == ref
+
+
 def test_another_kind_of_environment_is_not_the_runners() -> None:
     runner = OpenSandboxRunner(SETTINGS)
     assert runner.workspace(WorkspaceRef(provider="local", id="/work")) is None
@@ -178,7 +192,7 @@ async def test_an_unreachable_sandbox_service_is_reported() -> None:
 
 
 async def test_a_silent_sandbox_service_stopped_answering(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(opensandbox, "GRACE_SECONDS", 0.05)
+    monkeypatch.setattr(opensandbox, "FIND_SECONDS", 0.05)
 
     async def hang(_request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(5)
@@ -226,7 +240,7 @@ async def test_closing_the_workspace_closes_its_backend(
 @pytest.mark.parametrize(
     ("raised", "detail"),
     [
-        pytest.param(WorkspaceUnavailableError("gone"), SandboxNotReadyError.detail, id="gone"),
+        pytest.param(WorkspaceUnavailableError("gone"), SandboxStoppedError.detail, id="stopped"),
         pytest.param(
             caused(WorkspaceUnavailableError("rejected"), SandboxApiException(status_code=401)),
             SandboxServiceRejectedError.detail,
@@ -254,3 +268,20 @@ async def test_a_tools_own_workspace_error_passes_unchanged(
     slow = WorkspaceTimeoutError("slow")
     sandbox_answers(monkeypatch, fails_with(slow))
     assert await failure(workspace_of(api)) is slow
+
+
+@pytest.mark.usefixtures("owned")
+async def test_the_call_after_a_sandbox_stops_uses_another(
+    api: FakeOpenSandbox, owned: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers = iter([fails_with(WorkspaceUnavailableError("killed")), lambda: True])
+    sandbox_answers(monkeypatch, lambda: next(answers)())
+    workspace = workspace_of(api)
+    try:
+        with pytest.raises(WorkspaceError, match=SandboxStoppedError.detail):
+            await Workspace(workspace).exists(".")
+        api.sandboxes[owned[0]]["status"]["state"] = "Stopping"
+        assert await Workspace(workspace).exists(".")
+        assert workspace.ref == WorkspaceRef(provider=opensandbox.PROVIDER, id=owned[1])
+    finally:
+        await workspace.aclose()

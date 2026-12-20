@@ -14,15 +14,16 @@ from asf_contracts.agents import PublishedAgent
 from asf_project_runtime.agents.service import MAX_TOKENS
 from asf_project_runtime.api import dependencies
 from asf_project_runtime.chats import service
+from asf_project_runtime.chats.adapter import ANSWER_TOO_LONG, TURN_TOO_LONG
 from asf_project_runtime.sandboxes.base import SandboxRunner
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
-from asf_project_runtime.tools import ToolRegistry
+from asf_project_runtime.tools import ASK_USER, ToolRegistry
 from conftest import FakeSandboxRunner, Start, project_runtime_app, replying, scripted
 from fastapi import routing
 from fastapi.testclient import TestClient
 from opensandbox_fake import FakeOpenSandbox
-from pydantic_ai.exceptions import ModelHTTPError, ModelServerError
+from pydantic_ai.exceptions import ModelHTTPError, ModelServerError, OutputTokenLimitExceeded
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -36,6 +37,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 from pydantic_ai.workspaces import LocalWorkspaceBackend
+from pydantic_ai_harness.ask_user import TOOL_NAME
 from pydantic_ai_harness.conversation_store import SqliteConversationStore
 
 PM = {
@@ -43,7 +45,7 @@ PM = {
     "agent_key": "product_manager",
     "name": "product-manager-1",
     "system_prompt": "Collect the business requirements.",
-    "tools": ["ask_user"],
+    "tools": ["ask_user_question"],
     "capabilities": ["chat"],
     "permission_policy": "read_only",
 }
@@ -133,7 +135,8 @@ def test_a_turn_streams_the_reply_as_ag_ui_events(start: Start) -> None:
         "CUSTOM",
         "RUN_FINISHED",
     ]
-    assert seen == {"instructions": PM["system_prompt"], "max_tokens": MAX_TOKENS}
+    assert PM["system_prompt"] in str(seen["instructions"])
+    assert seen["max_tokens"] == MAX_TOKENS
 
 
 def test_the_second_turn_sees_the_first_from_the_store(start: Start) -> None:
@@ -158,8 +161,23 @@ def test_the_second_turn_sees_the_first_from_the_store(start: Start) -> None:
     ]
 
 
+QUESTIONS = {
+    "questions": [
+        {
+            "header": "Users",
+            "question": "Who uses it?",
+            "options": [{"label": "Bakers"}, {"label": "Shoppers"}],
+        }
+    ]
+}
+
+
+def test_the_registrys_ask_user_name_is_the_harness_tool() -> None:
+    assert ASK_USER == TOOL_NAME
+
+
 def test_ask_user_ends_the_turn_and_the_answer_continues_it(start: Start) -> None:
-    question = ToolCallPart("ask_user", {"question": "Who uses it?"}, tool_call_id="q1")
+    question = ToolCallPart(ASK_USER, QUESTIONS, tool_call_id="q1")
     answers: list[str] = []
 
     def reply(messages: list[ModelMessage], _info: AgentInfo) -> str | ToolCallPart:
@@ -178,7 +196,7 @@ def test_ask_user_ends_the_turn_and_the_answer_continues_it(start: Start) -> Non
     asked = events(client.post(chat_path(PM), json=turn(user("Build me a shop"))))
     assert [e["type"] for e in asked][-1] == "RUN_FINISHED"
     [args] = [e["delta"] for e in asked if e["type"] == "TOOL_CALL_ARGS"]
-    assert json.loads(args) == {"question": "Who uses it?"}
+    assert json.loads(args) == QUESTIONS
     assert not any(e["type"] == "TOOL_CALL_RESULT" for e in asked)
     resumed = client.post(chat_path(PM), json=turn(answer("q1", "Bakers")))
     assert "TEXT_MESSAGE_CONTENT" in types(resumed)
@@ -216,11 +234,35 @@ def test_invalid_turns_are_422(body: dict[str, object], start: Start) -> None:
     assert response.headers["content-type"] == "application/problem+json"
 
 
-def test_a_body_that_is_not_json_is_422(start: Start) -> None:
+@pytest.mark.parametrize(
+    ("content_type", "status"),
+    [
+        pytest.param("application/json", 422, id="json-that-does-not-parse"),
+        pytest.param("text/plain", 415, id="not-json"),
+        pytest.param(None, 415, id="no-content-type"),
+    ],
+)
+def test_a_body_must_be_json(content_type: str | None, status: int, start: Start) -> None:
+    headers = {"content-type": content_type} if content_type else {}
     response = runtime(start, replying(lambda _m, _i: "unused")).post(
-        chat_path(PM), content=b"not json"
+        chat_path(PM), content=b"not json", headers=headers
     )
+    assert response.status_code == status
+
+
+@pytest.mark.parametrize("thread", [pytest.param("", id="empty"), pytest.param("new", id="new")])
+def test_a_reserved_thread_id_is_422(thread: str, start: Start) -> None:
+    client = runtime(start, replying(lambda _m, _i: "unused"))
+    response = client.post(chat_path(PM), json=turn(user("Hi"), thread=thread))
     assert response.status_code == 422
+    assert response.json()["errors"][0]["loc"] == ["body", "threadId"]
+
+
+def test_an_agent_id_that_is_not_a_uuid_is_422(start: Start) -> None:
+    client = runtime(start, replying(lambda _m, _i: "unused"))
+    path = chat_path({"id": "not-a-uuid"})
+    for response in (client.post(path, json=turn(user("Hi"))), client.get(f"{path}/t1")):
+        assert response.status_code == 422
 
 
 def test_tools_the_client_sends_never_reach_the_model(start: Start) -> None:
@@ -232,7 +274,7 @@ def test_tools_the_client_sends_never_reach_the_model(start: Start) -> None:
 
     sent = {"name": "delete_everything", "description": "Deletes.", "parameters": {}}
     events(runtime(start, replying(reply)).post(chat_path(PM), json=turn(user("Hi"), tools=[sent])))
-    assert seen == ["ask_user"]
+    assert seen == ["ask_user_question"]
 
 
 def test_fields_from_a_newer_ag_ui_client_are_accepted(start: Start) -> None:
@@ -269,7 +311,7 @@ def test_only_the_projects_chat_agents_chat(
         assert (response.status_code, response.json()["detail"]) == (status, detail)
 
 
-def test_another_agents_thread_is_not_found(tmp_path: Path, start: Start) -> None:
+def test_another_agents_or_an_unknown_thread_is_not_found(tmp_path: Path, start: Start) -> None:
     other = PM | {"id": "8c4a1f6e-3d9b-4c5a-9e7f-0a2b4d8c6f3e", "name": "pm-2"}
     (tmp_path / "agents.yaml").write_text(yaml.safe_dump([PM, other]))
     client = runtime(start, replying(lambda _m, _i: "Hello."))
@@ -277,6 +319,7 @@ def test_another_agents_thread_is_not_found(tmp_path: Path, start: Start) -> Non
     for response in (
         client.post(chat_path(other), json=turn(user("Hi"))),
         client.get(f"{chat_path(other)}/t1"),
+        client.get(f"{chat_path(PM)}/never-started"),
     ):
         assert (response.status_code, response.json()["detail"]) == (
             404,
@@ -284,23 +327,18 @@ def test_another_agents_thread_is_not_found(tmp_path: Path, start: Start) -> Non
         )
 
 
-def test_loading_a_chat_never_runs_the_agent(start: Start) -> None:
+def test_loading_a_chat_after_a_restart_never_runs_the_agent(start: Start) -> None:
     def reply(_messages: list[ModelMessage], _info: AgentInfo) -> str:
         raise AssertionError
 
-    started, snapshot, finished = events(runtime(start, replying(reply)).get(f"{chat_path(PM)}/t1"))
-    assert (started["type"], started["threadId"]) == ("RUN_STARTED", "t1")
-    assert snapshot == {"type": "MESSAGES_SNAPSHOT", "messages": []}
-    assert (finished["type"], finished["runId"]) == ("RUN_FINISHED", started["runId"])
-
-
-def test_history_outlives_the_runtime(start: Start) -> None:
     events(
         runtime(start, replying(lambda _m, _i: "Hello.")).post(chat_path(PM), json=turn(user("Hi")))
     )
-    restarted = runtime(start, replying(lambda _m, _i: "unused"))
-    [_, snapshot, _] = events(restarted.get(f"{chat_path(PM)}/t1"))
-    assert len(snapshot["messages"]) == 2
+    restarted = runtime(start, replying(reply))
+    started, snapshot, finished = events(restarted.get(f"{chat_path(PM)}/t1"))
+    assert (started["type"], started["threadId"]) == ("RUN_STARTED", "t1")
+    assert (snapshot["type"], len(snapshot["messages"])) == ("MESSAGES_SNAPSHOT", 2)
+    assert (finished["type"], finished["runId"]) == ("RUN_FINISHED", started["runId"])
 
 
 def raising(status: int, *, temporary: bool) -> FunctionModel:
@@ -325,6 +363,11 @@ def raising(status: int, *, temporary: bool) -> FunctionModel:
             raising(401, temporary=False),
             "The gateway rejected the request: bad key, unknown model alias or prompt too long.",
             id="refused",
+        ),
+        pytest.param(
+            replying(lambda _m, _i: (_ for _ in ()).throw(OutputTokenLimitExceeded("cut off"))),
+            ANSWER_TOO_LONG,
+            id="past max tokens",
         ),
         pytest.param(
             replying(lambda _m, _i: (_ for _ in ()).throw(ValueError(UPSTREAM_BODY))),
@@ -355,8 +398,20 @@ def test_a_turn_out_of_time_ends_with_an_error(
     error = events(runtime(start, model).post(chat_path(PM), json=turn(user("Hi"))))[-1]
     assert (error["type"], error["message"]) == (
         "RUN_ERROR",
-        "The agent ran out of time on this turn; ask for a smaller step.",
+        TURN_TOO_LONG,
     )
+
+
+def test_each_turn_gets_its_own_step_budget(monkeypatch: pytest.MonkeyPatch, start: Start) -> None:
+    monkeypatch.setattr(service, "TURN_REQUESTS", 1)
+    client = runtime(start, replying(lambda _m, _i: "Hello."))
+    for number in range(3):
+        assert types(client.post(chat_path(PM), json=turn(user("Hi", f"u{number}"))))[-1] == (
+            "RUN_FINISHED"
+        )
+    looping = runtime(start, scripted([ToolCallPart(ASK_USER, {}, tool_call_id="bad")], "Late."))
+    error = events(looping.post(chat_path(PM), json=turn(user("Again", "u9"))))[-1]
+    assert (error["type"], error["message"]) == ("RUN_ERROR", TURN_TOO_LONG)
 
 
 def test_a_keep_alive_comes_while_the_agent_is_silent(
@@ -391,8 +446,8 @@ def test_coding_tools_work_in_the_sandbox_closed_with_the_turn(
     results = [e["content"] for e in events(response) if e["type"] == "TOOL_CALL_RESULT"]
     assert (tmp_path / "sandbox" / "hello.py").read_text() == 'print("hi")\n'
     assert results[1].splitlines()[0] == "hi"
-    assert set(runner.picked) == {None}
-    assert len(runner.closed) == len(runner.picked)
+    assert set(runner.asked) == {None}
+    assert len(runner.closed) == len(runner.asked)
 
 
 def test_the_next_turn_continues_in_the_conversations_sandbox(tmp_path: Path, start: Start) -> None:
@@ -400,9 +455,9 @@ def test_the_next_turn_continues_in_the_conversations_sandbox(tmp_path: Path, st
     steps = [ToolCallPart("shell", {"command": "true"}, tool_call_id="s")]
     client = runtime(start, scripted(steps, "Done."), runner)
     events(client.post(chat_path(CODER), json=turn(user("Go"))))
-    first = len(runner.picked)
+    first = len(runner.asked)
     events(client.post(chat_path(CODER), json=turn(user("Again", "u2"))))
-    assert set(runner.picked[first:]) == {LocalWorkspaceBackend(runner.root).ref}
+    assert set(runner.asked[first:]) == {LocalWorkspaceBackend(runner.root).ref}
 
 
 def sandbox_service(api: FakeOpenSandbox) -> OpenSandboxRunner:
@@ -410,6 +465,20 @@ def sandbox_service(api: FakeOpenSandbox) -> OpenSandboxRunner:
         {"api_url": "http://sandbox-api.test", "api_key": "key", "ASF_PROJECT_ID": str(uuid4())}
     )
     return OpenSandboxRunner(settings, httpx.MockTransport(api.handle))
+
+
+def test_a_failed_turn_still_closes_its_sandbox(tmp_path: Path, start: Start) -> None:
+    runner = FakeSandboxRunner(tmp_path / "sandbox")
+
+    def reply(messages: list[ModelMessage], _info: AgentInfo) -> ToolCallPart:
+        if any(isinstance(part, ToolReturnPart) for m in messages for part in m.parts):
+            raise ValueError(UPSTREAM_BODY)
+        return ToolCallPart("shell", {"command": "true"}, tool_call_id="s")
+
+    response = runtime(start, replying(reply), runner).post(chat_path(CODER), json=turn(user("Go")))
+    assert types(response)[-1] == "RUN_ERROR"
+    assert runner.asked
+    assert len(runner.closed) == len(runner.asked)
 
 
 def test_a_turn_that_uses_no_sandbox_never_asks_the_sandbox_service(start: Start) -> None:
@@ -489,7 +558,8 @@ async def test_two_turns_at_once_save_only_one(tmp_path: Path) -> None:
             )
         ]
 
-    first, second = await asyncio.gather(one("A"), one("B"))
+    async with asyncio.timeout(5):
+        first, second = await asyncio.gather(one("A"), one("B"))
     ends = sorted(events[-1].type for events in (first, second))
     assert ends == ["RUN_ERROR", "RUN_FINISHED"]
     conversation = await store.load("t1", scope=PM["id"])

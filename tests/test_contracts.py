@@ -1,5 +1,3 @@
-import json
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -11,10 +9,7 @@ from asf_contracts.policies import (
     load_policies,
     load_policy_catalog,
 )
-from asf_contracts.tools import CLIENT_TOOLS, load_client_tool_catalog
-from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, ValidationError
-from pydantic_ai.tools import ToolDefinition
 
 
 class HarnessV02Agent(BaseModel):
@@ -139,44 +134,5 @@ def test_an_empty_policy_file_has_no_policies() -> None:
     assert load_policies(dump_policies([])) == []
 
 
-def write_tools(directory: Path, tools: dict[str, dict[str, object]]) -> Path:
-    for file_name, tool in tools.items():
-        (directory / file_name).write_text(json.dumps(tool))
-    return directory
-
-
-def tool(name: str) -> dict[str, object]:
-    return {"name": name, "description": "Asks.", "parameters_json_schema": {"type": "object"}}
-
-
-@pytest.mark.parametrize(
-    ("tools", "message"),
-    [
-        pytest.param({}, "empty", id="empty"),
-        pytest.param({"ask.json": tool("ask_user")}, "named after", id="misnamed file"),
-        pytest.param({"Ask-User.json": tool("Ask-User")}, "invalid names", id="invalid name"),
-        pytest.param({"shell.json": tool("shell")}, "coding tool names", id="coding tool name"),
-    ],
-)
-def test_a_bad_client_tool_catalog_is_refused(
-    tmp_path: Path, tools: dict[str, dict[str, object]], message: str
-) -> None:
-    with pytest.raises(ValueError, match=message):
-        load_client_tool_catalog(write_tools(tmp_path, tools))
-
-
-def test_a_misspelled_client_tool_key_is_refused(tmp_path: Path) -> None:
-    misspelled = {"name": "x", "parameters": {"type": "object"}}
-    with pytest.raises(ValidationError, match="parameters"):
-        load_client_tool_catalog(write_tools(tmp_path, {"x.json": misspelled}))
-
-
-@pytest.mark.parametrize("client_tool", CLIENT_TOOLS, ids=lambda t: t.name)
-def test_each_client_tool_has_a_valid_object_schema(client_tool: ToolDefinition) -> None:
-    Draft202012Validator.check_schema(client_tool.parameters_json_schema)
-    assert client_tool.parameters_json_schema["type"] == "object"
-    assert client_tool.description
-
-
 def test_an_agent_may_list_a_client_tool() -> None:
-    assert agent(tools=("ask_user", "shell")).tools == ("ask_user", "shell")
+    assert agent(tools=("ask_user_question", "shell")).tools == ("ask_user_question", "shell")

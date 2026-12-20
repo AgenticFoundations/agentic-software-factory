@@ -27,7 +27,7 @@ def test_the_catalog_lists_and_gets_definitions(client: TestClient) -> None:
     greeting = client.get("/api/v1/agents/greeting").json()
     assert greeting == next(d for d in items if d["key"] == "greeting")
     assert greeting["permission_policy"] == "read_only"
-    assert greeting["tools"] == ["ask_user"]
+    assert greeting["tools"] == ["ask_user_question"]
     developer = client.get("/api/v1/agents/developer").json()
     assert developer["tools"] == [
         "read_file",

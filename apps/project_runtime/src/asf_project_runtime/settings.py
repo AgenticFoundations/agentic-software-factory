@@ -36,5 +36,5 @@ class SandboxServiceSettings(BaseSettings):
 class ChatSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ASF_")
 
-    # Unset outside a project (locally): conversations then live in memory and end with the process.
+    # Unset: conversations live in memory and end with the process.
     data_path: Path | None = None

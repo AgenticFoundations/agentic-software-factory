@@ -46,7 +46,6 @@ def conversation_store() -> ConversationStore:
         return SqliteConversationStore(
             connection=sqlite3.connect(":memory:", check_same_thread=False)
         )
-    data_path.mkdir(parents=True, exist_ok=True)
     return SqliteConversationStore(database=data_path / CONVERSATIONS_FILE)
 
 

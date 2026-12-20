@@ -15,7 +15,7 @@ from opensandbox.exceptions import (
 )
 from opensandbox.manager import SandboxManager
 from opensandbox.models import SandboxState
-from opensandbox.models.sandboxes import SandboxFilter
+from opensandbox.models.sandboxes import SandboxFilter, SandboxInfo
 from pydantic_ai.workspaces import (
     CommandResult,
     FileEntry,
@@ -38,13 +38,15 @@ from asf_project_runtime.sandboxes.errors import (
     SandboxServiceRejectedError,
     SandboxServiceUnreachableError,
     SandboxStoppedAnsweringError,
+    SandboxStoppedError,
 )
 from asf_project_runtime.settings import SandboxServiceSettings
 
 log = structlog.stdlib.get_logger(__name__)
 
 # Finding a sandbox takes a few small calls; a service slower than this has stopped answering.
-GRACE_SECONDS = 10
+FIND_SECONDS = 10
+PAGE_SIZE = 100
 WORKING_DIR = "/workspace"
 PROVIDER = "opensandbox"
 
@@ -58,30 +60,30 @@ class OpenSandboxRunner(SandboxRunner):
         self._settings = settings
         self._transport = transport
 
-    def workspace(self, ref: WorkspaceRef | None) -> "ProjectSandbox | None":
-        if ref is not None and ref.provider != PROVIDER:
+    def workspace(self, last_used: WorkspaceRef | None) -> "ProjectSandboxBackend | None":
+        if last_used is not None and last_used.provider != PROVIDER:
             return None
-        return ProjectSandbox(self._settings, ref, self._transport)
+        return ProjectSandboxBackend(self._settings, last_used, self._transport)
 
 
 # Found and attached on first use, so a run starts whatever state the sandboxes are in; a failure
 # reaches only the tool call that hit it, as an error the model reads.
-class ProjectSandbox(WorkspaceBackend, SupportsCommands, SupportsFilesystem):
+class ProjectSandboxBackend(WorkspaceBackend, SupportsCommands, SupportsFilesystem):
     def __init__(
         self,
         settings: SandboxServiceSettings,
-        continued: WorkspaceRef | None,
+        last_used: WorkspaceRef | None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._settings = settings
-        self._continued = continued
+        self._last_used = last_used
         self._transport = transport
         self._backend: OpenSandboxBackend | None = None
         self._lock = asyncio.Lock()
 
     @property
     def ref(self) -> WorkspaceRef | None:
-        return self._backend.ref if self._backend is not None else self._continued
+        return self._backend.ref if self._backend is not None else self._last_used
 
     async def working_dir(self) -> str:
         # Told to the model with its instructions, before any tool call, so it's known without a
@@ -127,19 +129,27 @@ class ProjectSandbox(WorkspaceBackend, SupportsCommands, SupportsFilesystem):
 
     async def _call[T](self, operation: Callable[[OpenSandboxBackend], Awaitable[T]]) -> T:
         try:
-            return await operation(await self._attached())
+            backend = await self._attached()
         except ProjectRuntimeError as exc:
             raise WorkspaceError(exc.detail) from exc
+        try:
+            return await operation(backend)
         except WorkspaceUnavailableError as exc:
-            # The library ends the run on this one; a sandbox gone fails only the tool call. Also
-            # raised for a rejected key or attach; the cause tells which.
+            # The library ends the run on this one; here only the call fails, and the next one
+            # looks for a sandbox again. Also raised for a rejected key or attach; the cause tells
+            # which.
+            await self._forget(backend)
             cause = exc.__cause__
-            failure = (
-                _failure(cause) if isinstance(cause, SandboxException) else SandboxNotReadyError()
-            )
+            failure = _failure(cause) if isinstance(cause, SandboxException) else _stopped(exc)
             raise WorkspaceError(failure.detail) from exc
         except SandboxException as exc:
             raise WorkspaceError(_failure(exc).detail) from exc
+
+    async def _forget(self, backend: OpenSandboxBackend) -> None:
+        async with self._lock:
+            if self._backend is backend:
+                self._backend = None
+        await backend.aclose()
 
     async def _attached(self) -> OpenSandboxBackend:
         # Tools may run at once; only the first looks for the sandbox.
@@ -147,9 +157,9 @@ class ProjectSandbox(WorkspaceBackend, SupportsCommands, SupportsFilesystem):
             if self._backend is None:
                 config, project_id = self._connection()
                 try:
-                    async with asyncio.timeout(GRACE_SECONDS):
+                    async with asyncio.timeout(FIND_SECONDS):
                         picked = await _project_sandbox(
-                            config, project_id, self._continued.id if self._continued else None
+                            config, project_id, self._last_used.id if self._last_used else None
                         )
                 except (TimeoutError, SandboxException) as exc:
                     raise _failure(exc) from exc
@@ -173,23 +183,34 @@ class ProjectSandbox(WorkspaceBackend, SupportsCommands, SupportsFilesystem):
         ), settings.project_id
 
 
-async def _project_sandbox(config: ConnectionConfig, project_id: UUID, previous: str | None) -> str:
+async def _project_sandbox(
+    config: ConnectionConfig, project_id: UUID, last_used: str | None
+) -> str:
+    infos: list[SandboxInfo] = []
     async with await SandboxManager.create(connection_config=config) as manager:
-        paged = await manager.list_sandbox_infos(
-            SandboxFilter(metadata={PROJECT_KEY: str(project_id)})
-        )
+        page = 1
+        while True:
+            paged = await manager.list_sandbox_infos(
+                SandboxFilter(
+                    metadata={PROJECT_KEY: str(project_id)}, page=page, page_size=PAGE_SIZE
+                )
+            )
+            infos += paged.sandbox_infos
+            if not paged.pagination.has_next_page:
+                break
+            page += 1
     # Every runtime shares one sandbox-service key, so this tag is the only thing keeping
     # projects apart; a server that ignores the filter would return every project's
     # sandboxes. Remove once projects have their own keys.
     owned = [
         info
-        for info in sorted(paged.sandbox_infos, key=lambda info: info.created_at)
+        for info in sorted(infos, key=lambda info: info.created_at)
         if (info.metadata or {}).get(PROJECT_KEY) == str(project_id)
     ]
     ready = [info.id for info in owned if info.status.state == SandboxState.RUNNING]
     # The conversation's own sandbox still has its files; once it's gone, any of the project's does.
-    if previous in ready:
-        return previous
+    if last_used in ready:
+        return last_used
     if not ready:
         raise ProjectHasNoReadySandboxError
     return ready[0]
@@ -209,6 +230,13 @@ def _failure(exc: TimeoutError | SandboxException) -> ProjectRuntimeError:
         # The sandbox stopped between being listed and being reached.
         return SandboxNotReadyError()
     return _rejected(exc)
+
+
+def _stopped(exc: WorkspaceUnavailableError) -> SandboxStoppedError:
+    # Killed or replaced while in use, or its execd is too old to use: logged, so a sandbox that
+    # never works shows up.
+    log.warning("sandbox_stopped", log_id="e3b8d1", error_type=type(exc).__name__)
+    return SandboxStoppedError()
 
 
 def _rejected(exc: SandboxException) -> SandboxServiceRejectedError:

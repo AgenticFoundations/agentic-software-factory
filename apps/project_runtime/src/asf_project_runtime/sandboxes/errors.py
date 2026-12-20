@@ -13,6 +13,10 @@ class SandboxNotReadyError(ProjectRuntimeError):
     detail = "The sandbox isn't ready yet."
 
 
+class SandboxStoppedError(ProjectRuntimeError):
+    detail = "The sandbox stopped; the next call uses another of the project's sandboxes."
+
+
 class SandboxServiceUnreachableError(ProjectRuntimeError):
     detail = "The sandbox service can't be reached; retry later."
 

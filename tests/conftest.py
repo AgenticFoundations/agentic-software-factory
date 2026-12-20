@@ -171,10 +171,10 @@ class ClosingLocalWorkspace(LocalWorkspaceBackend):
 @dataclass
 class FakeSandboxRunner:
     root: Path
-    picked: list[WorkspaceRef | None] = field(default_factory=list)
+    asked: list[WorkspaceRef | None] = field(default_factory=list)
     closed: list[bool] = field(default_factory=list)
 
-    def workspace(self, ref: WorkspaceRef | None) -> ClosingLocalWorkspace:
-        self.picked.append(ref)
+    def workspace(self, last_used: WorkspaceRef | None) -> ClosingLocalWorkspace:
+        self.asked.append(last_used)
         self.root.mkdir(parents=True, exist_ok=True)
         return ClosingLocalWorkspace(self.root, self.closed)

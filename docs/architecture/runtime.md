@@ -9,13 +9,13 @@ The runtime reads its agents from the `agents` ConfigMap the control plane publi
 An agent is a PydanticAI `Agent` built from its definition: its system prompt as instructions (sent with every request, never stored), and only the tools its definition lists. They come in two kinds:
 
 - **Coding tools** (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`, `shell`), from the Harness `Coder` capability, working in one of the project's sandboxes. The tool registry gives an agent with coding tools the project's sandbox as each run's workspace, through the `SandboxRunner` interface, and closes it when the run ends. The sandbox is found and attached on first use: a run continues in the sandbox its conversation last used while that one is ready, and otherwise takes the project's oldest ready one. A run that never touches it never asks the sandbox service, and a sandbox that is missing or fails fails only the tool call, which the agent reads like any other result. The agent loop and the routes never see sandboxes.
-- **Client tools** (`ask_user`), carried out by the user's client. They are defined in the backend only, one JSON file per tool in the contracts package; a client can't add its own. A call ends the run with the call open, and the client sends the user's answer as the tool's result in its next turn.
+- **Client tools** (`ask_user_question`), carried out by the user's client: the Harness `AskUser` capability, multiple-choice questions to the user. The backend defines them; a client can't add its own. A call ends the run with the call open, and the client sends the user's answer as the tool's result in its next turn. An agent with coding tools but no way to ask is told that no one answers.
 
 ## Chat
 
-The user talks to the Product Manager, the one agent that faces the user, in chat; it collects the business requirements and asks the user plain questions through `ask_user`. Only agents with the `chat` capability chat. Other agents work on issues through the supervisor, which does not use AG-UI.
+The user talks to the Product Manager (planned; the greeting agent stands in), the one agent that faces the user, in chat; it collects the business requirements and asks the user plain questions through `ask_user_question`. Only agents with the `chat` capability chat. Other agents work on issues through the supervisor, which does not use AG-UI.
 
-Chat is plain AG-UI over server-sent events through PydanticAI's AG-UI adapter: the stream is the run, and the conversation store is the only state. The store is the Harness `SqliteConversationStore` in the runtime's data folder (an emptyDir today, so history survives container restarts but not the pod being replaced). The client sends only its new turn; the history is loaded from the store, scoped to the agent, so a thread under another agent reads as missing. A turn is saved only when it finishes: one cut off by a closed connection or a failure leaves no trace, and the client sends it again. Two turns at once on one thread both run; the second to finish is refused when it saves. A keep-alive comment every 15 seconds holds the connection while the agent works. Failures arrive as a `RUN_ERROR` with a fixed message, never the gateway's response.
+Chat is plain AG-UI over server-sent events through PydanticAI's AG-UI adapter: the stream is the run, and the conversation store is the only state. The store is the Harness `SqliteConversationStore` in the runtime's data folder (an emptyDir today, so history survives container restarts but not the pod being replaced). The client sends only its new turn; the history is loaded from the store, scoped to the agent, so a thread under another agent is refused as not found, like one never started. A turn is saved only when it finishes: one cut off by a closed connection or a failure leaves no trace, and the client sends it again. Two turns at once on one thread both run; the second to finish is refused when it saves. Each turn has its own time and step budget. A keep-alive comment every 15 seconds holds the connection while the agent works. Failures arrive as a `RUN_ERROR` with a fixed message or PydanticAI's own refusal, never the gateway's response.
 
 ```mermaid
 sequenceDiagram
@@ -31,16 +31,18 @@ sequenceDiagram
     UI->>RT: POST .../chat (the user's new message only)
     RT->>DB: load thread
     RT->>M: history + new message
-    M-->>RT: call ask_user
+    M-->>RT: call ask_user_question
+    RT-->>UI: TOOL_CALL_START, TOOL_CALL_ARGS, TOOL_CALL_END
     RT->>DB: save the turn
-    RT-->>UI: TOOL_CALL_START, TOOL_CALL_ARGS, TOOL_CALL_END, RUN_FINISHED
+    RT-->>UI: RUN_FINISHED
     Note over UI: shows the question, the user answers
     UI->>RT: POST .../chat (a tool message with the answer)
     RT->>DB: load thread, check the call is open
     RT->>M: history + answer
     M-->>RT: text
+    RT-->>UI: TEXT_MESSAGE_*
     RT->>DB: save the turn
-    RT-->>UI: TEXT_MESSAGE_*, RUN_FINISHED
+    RT-->>UI: RUN_FINISHED
 ```
 
 ## Roles and today's products
@@ -71,17 +73,22 @@ flowchart LR
 classDiagram
     class SandboxRunner {
         <<interface>>
-        +workspace(ref) SandboxWorkspace
+        +workspace(last_used) SandboxWorkspace
     }
     class OpenSandboxRunner {
-        +workspace(ref) ProjectSandbox
+        +workspace(last_used) ProjectSandboxBackend
     }
     class ToolRegistry {
         +capabilities(names)
-        +toolsets(names)
+    }
+    class ProjectSandbox {
+        <<capability>>
+        +get_workspace(ref)
+        +wrap_run()
     }
     SandboxRunner <|.. OpenSandboxRunner : implements
-    ToolRegistry --> SandboxRunner : depends on
+    ToolRegistry --> ProjectSandbox : gives coding agents
+    ProjectSandbox --> SandboxRunner : depends on
     dependencies --> ToolRegistry : creates
     dependencies --> OpenSandboxRunner : creates
 ```
