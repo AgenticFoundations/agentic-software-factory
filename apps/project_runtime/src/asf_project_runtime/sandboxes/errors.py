@@ -13,8 +13,8 @@ class SandboxNotReadyError(ProjectRuntimeError):
     detail = "The sandbox isn't ready yet."
 
 
-class UnknownSandboxError(ProjectRuntimeError):
-    detail = "The project has no sandbox with this id."
+class SandboxStoppedError(ProjectRuntimeError):
+    detail = "The sandbox stopped; it can't be used again in this turn."
 
 
 class SandboxServiceUnreachableError(ProjectRuntimeError):
@@ -23,10 +23,6 @@ class SandboxServiceUnreachableError(ProjectRuntimeError):
 
 class SandboxServiceRejectedError(ProjectRuntimeError):
     detail = "The sandbox service rejected the request."
-
-
-class SandboxCommandFailedError(ProjectRuntimeError):
-    detail = "The sandbox could not run the command."
 
 
 class SandboxStoppedAnsweringError(ProjectRuntimeError):

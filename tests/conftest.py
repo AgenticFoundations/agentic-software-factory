@@ -1,6 +1,6 @@
 import os
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
-from contextlib import ExitStack, asynccontextmanager
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -16,12 +16,11 @@ from asf_control_plane.main import create_app, run_reconciler
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_project_runtime.api import dependencies as runtime_dependencies
 from asf_project_runtime.main import create_app as create_runtime_app
-from asf_project_runtime.sandboxes.base import RunResult, SandboxWorkspace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
-from pydantic_ai.models.function import AgentInfo, FunctionModel
-from pydantic_ai.workspaces import LocalWorkspaceBackend
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
+from pydantic_ai.workspaces import LocalWorkspaceBackend, WorkspaceRef
 from sqlalchemy import Engine, text, update
 from sqlalchemy.orm import Session
 from testcontainers.community.postgres import PostgresContainer
@@ -39,6 +38,11 @@ Start = Callable[[FastAPI], TestClient]
 
 def unused() -> None:
     pass
+
+
+@pytest.fixture(autouse=True)
+def runtime_data_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ASF_DATA_PATH", str(tmp_path))
 
 
 def control_plane_app(overrides: Overrides | None = None) -> FastAPI:
@@ -124,36 +128,58 @@ def set_state(engine: Engine, project_id: UUID | str, state: ProjectState) -> No
         )
 
 
+Reply = Callable[[list[ModelMessage], AgentInfo], str | ToolCallPart]
+
+
+def replying(reply: Reply) -> FunctionModel:
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        answer = reply(messages, info)
+        return ModelResponse(parts=[TextPart(answer) if isinstance(answer, str) else answer])
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        answer = reply(messages, info)
+        if isinstance(answer, str):
+            yield answer
+            return
+        yield {
+            0: DeltaToolCall(
+                name=answer.tool_name,
+                json_args=answer.args_as_json_str(),
+                tool_call_id=answer.tool_call_id,
+            )
+        }
+
+    return FunctionModel(respond, stream_function=stream, model_name="local-coder")
+
+
 def scripted(steps: list[ToolCallPart], final: str) -> FunctionModel:
-    def fn(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+    def reply(messages: list[ModelMessage], _info: AgentInfo) -> str | ToolCallPart:
         made = [
             part for message in messages for part in message.parts if isinstance(part, ToolCallPart)
         ]
-        if len(made) < len(steps):
-            return ModelResponse(parts=[steps[len(made)]])
-        return ModelResponse(parts=[TextPart(final)])
+        return steps[len(made)] if len(made) < len(steps) else final
 
-    return FunctionModel(fn, model_name="local-coder")
+    return replying(reply)
+
+
+class ClosingLocalWorkspace(LocalWorkspaceBackend):
+    def __init__(self, root: Path, closed: list[bool]) -> None:
+        super().__init__(root)
+        self._closed = closed
+
+    async def aclose(self) -> None:
+        self._closed.append(True)
 
 
 @dataclass
 class FakeSandboxRunner:
     root: Path
-    error: Exception | None = None
-    picked: list[str | None] = field(default_factory=list)
+    asked: list[WorkspaceRef | None] = field(default_factory=list)
     closed: list[bool] = field(default_factory=list)
 
-    @asynccontextmanager
-    async def workspace(self, sandbox_id: str | None) -> AsyncIterator[SandboxWorkspace]:
-        if self.error is not None:
-            raise self.error
-        self.picked.append(sandbox_id)
+    def workspace(self, last_used: WorkspaceRef | None) -> ClosingLocalWorkspace:
+        self.asked.append(last_used)
         self.root.mkdir(parents=True, exist_ok=True)
-        try:
-            yield SandboxWorkspace(sandbox_id="sandbox-1", backend=LocalWorkspaceBackend(self.root))
-        finally:
-            self.closed.append(True)
-
-    async def run(self, sandbox_id: str | None, command: str, timeout_seconds: int) -> RunResult:
-        del sandbox_id, command, timeout_seconds
-        raise AssertionError
+        return ClosingLocalWorkspace(self.root, self.closed)

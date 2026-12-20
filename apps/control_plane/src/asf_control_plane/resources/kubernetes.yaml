@@ -166,10 +166,17 @@ spec:
             # The runtime's sandboxes are tagged with it.
             - name: ASF_PROJECT_ID
               value: "${project_id}"
+            - name: ASF_DATA_PATH
+              value: /var/lib/asf
+            # SQLite's temporary files: the root filesystem is read-only.
+            - name: SQLITE_TMPDIR
+              value: /var/lib/asf
           volumeMounts:
             - name: agents
               mountPath: /etc/asf/agents
               readOnly: true
+            - name: data
+              mountPath: /var/lib/asf
           ports:
             - containerPort: ${runtime_port}
           livenessProbe:
@@ -185,10 +192,14 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
+          # Past its disk limits the pod is evicted, rather than the node's disk filling up.
           resources:
-            requests: {cpu: 50m, memory: 128Mi}
-            limits: {memory: 512Mi}
+            requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 64Mi}
+            limits: {memory: 512Mi, ephemeral-storage: 2Gi}
       volumes:
         - name: agents
           configMap:
             name: agents
+        # Survives container restarts, not the pod being replaced.
+        - name: data
+          emptyDir: {sizeLimit: 1Gi}

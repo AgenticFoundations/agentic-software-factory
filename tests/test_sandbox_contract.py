@@ -1,11 +1,14 @@
 import os
 
 import pytest
-from asf_project_runtime.agents import service
+from asf_contracts.agents import PublishedAgent
+from asf_contracts.tools import CODING_TOOL_NAMES
+from asf_project_runtime.agents.service import build_agent
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
+from asf_project_runtime.tools import ToolRegistry
 from conftest import scripted
-from pydantic_ai.messages import ToolCallPart
+from pydantic_ai.messages import ToolCallPart, ToolReturnPart
 
 NEEDED = ("ASF_SANDBOX_API_URL", "ASF_SANDBOX_API_KEY", "ASF_PROJECT_ID")
 
@@ -14,60 +17,64 @@ pytestmark = pytest.mark.skipif(
     reason="export ASF_SANDBOX_API_URL, ASF_SANDBOX_API_KEY and ASF_PROJECT_ID",
 )
 
+CODER = PublishedAgent.model_validate(
+    {
+        "id": "6a2e9d4c-1b7f-4a3e-9c5d-8e0f2b6a4d1c",
+        "agent_key": "developer",
+        "name": "developer-1",
+        "system_prompt": "Do what you are asked.",
+        "tools": list(CODING_TOOL_NAMES),
+        "capabilities": [],
+        "permission_policy": "code",
+    }
+)
 
-def runner() -> OpenSandboxRunner:
-    return OpenSandboxRunner(SandboxServiceSettings.model_validate({}))
+
+async def tool_results(steps: list[ToolCallPart]) -> list[str]:
+    tools = ToolRegistry(OpenSandboxRunner(SandboxServiceSettings.model_validate({})))
+    result = await build_agent(scripted(steps, "Done."), tools, CODER).run("Go.")
+    assert result.output == "Done."
+    return [
+        str(part.content)
+        for message in result.all_messages()
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+    ]
+
+
+def shell(command: str, call_id: str) -> ToolCallPart:
+    return ToolCallPart("shell", {"command": command}, tool_call_id=call_id)
 
 
 async def test_the_agent_creates_runs_and_deletes_a_file() -> None:
-    result = await service.ask(
-        scripted(
-            [
-                ToolCallPart(
-                    "write_file",
-                    {"path": "app/greet.py", "content": 'print("from the sandbox: hello")\n'},
-                    tool_call_id="w",
-                ),
-                ToolCallPart("shell", {"command": "python3 app/greet.py"}, tool_call_id="r"),
-                ToolCallPart("shell", {"command": "rm app/greet.py"}, tool_call_id="d"),
-                ToolCallPart("shell", {"command": "ls app"}, tool_call_id="l"),
-            ],
-            final="The file is gone.",
-        ),
-        service.AskTask(prompt="Create app/greet.py, run it, then delete it.", max_tokens=1024),
-        runner=runner(),
-        agents_path=None,
+    write = ToolCallPart(
+        "write_file",
+        {"path": "app/greet.py", "content": 'print("from the sandbox: hello")\n'},
+        tool_call_id="w",
     )
-    assert result.output == "The file is gone."
-    assert result.sandbox_id
-    assert len(result.tool_calls) == 4
-    assert "from the sandbox: hello" in result.tool_calls[1].result
-    assert "greet.py" not in result.tool_calls[3].result
+    results = await tool_results(
+        [
+            write,
+            shell("python3 app/greet.py", "r"),
+            shell("rm app/greet.py", "d"),
+            shell("ls app", "l"),
+        ]
+    )
+    assert len(results) == 4
+    assert "from the sandbox: hello" in results[1]
+    assert "greet.py" not in results[3]
 
 
 async def test_the_agent_installs_and_uses_an_npm_package() -> None:
-    ready = await runner().run(None, "command -v npm", 30)
-    if ready.exit_code != 0:
+    [npm] = await tool_results([shell("command -v npm || echo missing", "c")])
+    if "missing" in npm:
         pytest.skip("the sandbox image has no npm")
-    result = await service.ask(
-        scripted(
-            [
-                ToolCallPart("shell", {"command": "npm init -y"}, tool_call_id="i"),
-                ToolCallPart("shell", {"command": "npm install ms@2.1.3"}, tool_call_id="n"),
-                ToolCallPart(
-                    "shell",
-                    {"command": "node -e \"console.log(typeof require('ms')('5 min'))\""},
-                    tool_call_id="u",
-                ),
-            ],
-            final="The package works.",
-        ),
-        service.AskTask(prompt="Install a small npm package and use it.", max_tokens=1024),
-        runner=runner(),
-        agents_path=None,
+    results = await tool_results(
+        [
+            shell("npm init -y", "i"),
+            shell("npm install ms@2.1.3", "n"),
+            shell("node -e \"console.log(typeof require('ms')('5 min'))\"", "u"),
+        ]
     )
-    assert result.output == "The package works."
-    assert len(result.tool_calls) == 3
-    install = result.tool_calls[1]
-    assert "added 1 package" in install.result or "up to date" in install.result
-    assert result.tool_calls[2].result.splitlines()[0] == "number"
+    assert "added 1 package" in results[1] or "up to date" in results[1]
+    assert results[2].splitlines()[0] == "number"

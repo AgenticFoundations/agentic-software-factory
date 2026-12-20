@@ -75,19 +75,37 @@ def subclasses(base: type[ServiceError]) -> set[type[ServiceError]]:
     return found.union(*(subclasses(error) for error in found))
 
 
-MODEL_ERRORS = {
-    error for error in subclasses(ServiceError) if error.__module__.startswith("asf_model_client")
-}
+def errors_of(module: str) -> set[type[ServiceError]]:
+    return {error for error in subclasses(ServiceError) if error.__module__.startswith(module)}
 
 
 @pytest.mark.parametrize(
-    ("base", "status_codes"),
+    ("base", "status_codes", "served", "unserved"),
     [
-        pytest.param(ControlPlaneError, control_plane_responses.STATUS_CODES, id="control-plane"),
-        pytest.param(ProjectRuntimeError, runtime_responses.STATUS_CODES, id="project-runtime"),
+        pytest.param(
+            ControlPlaneError,
+            control_plane_responses.STATUS_CODES,
+            errors_of("asf_model_client"),
+            set[type[ServiceError]](),
+            id="control-plane",
+        ),
+        # The runtime uses the model and its sandboxes only inside a chat stream: their errors reach
+        # the client as events, or the model as failed tool calls.
+        pytest.param(
+            ProjectRuntimeError,
+            runtime_responses.STATUS_CODES,
+            set[type[ServiceError]](),
+            errors_of("asf_project_runtime.sandboxes"),
+            id="project-runtime",
+        ),
     ],
 )
-def test_every_error_has_a_status(base: type[ServiceError], status_codes: StatusCodes) -> None:
+def test_every_error_has_a_status(
+    base: type[ServiceError],
+    status_codes: StatusCodes,
+    served: set[type[ServiceError]],
+    unserved: set[type[ServiceError]],
+) -> None:
     create_app()
     create_runtime_app()
-    assert subclasses(base) | MODEL_ERRORS == set(status_codes)
+    assert (subclasses(base) - unserved) | served == set(status_codes)

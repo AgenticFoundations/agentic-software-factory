@@ -132,3 +132,7 @@ def test_a_policy_description_with_an_astral_character_survives_yaml() -> None:
 def test_an_empty_policy_file_has_no_policies() -> None:
     assert load_policies("") == []
     assert load_policies(dump_policies([])) == []
+
+
+def test_an_agent_may_list_a_client_tool() -> None:
+    assert agent(tools=("ask_user_question", "shell")).tools == ("ask_user_question", "shell")

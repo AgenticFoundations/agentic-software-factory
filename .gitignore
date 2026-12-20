@@ -23,6 +23,7 @@ htmlcov/
 # Local databases
 *.db
 *.sqlite*
+.asf-data/
 
 # Frontend
 node_modules/
