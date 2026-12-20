@@ -40,6 +40,11 @@ def unused() -> None:
     pass
 
 
+@pytest.fixture(autouse=True)
+def runtime_data_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ASF_DATA_PATH", str(tmp_path))
+
+
 def control_plane_app(overrides: Overrides | None = None) -> FastAPI:
     app = create_app()
     app.dependency_overrides = {

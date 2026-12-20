@@ -268,20 +268,3 @@ async def test_a_tools_own_workspace_error_passes_unchanged(
     slow = WorkspaceTimeoutError("slow")
     sandbox_answers(monkeypatch, fails_with(slow))
     assert await failure(workspace_of(api)) is slow
-
-
-@pytest.mark.usefixtures("owned")
-async def test_the_call_after_a_sandbox_stops_uses_another(
-    api: FakeOpenSandbox, owned: list[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    answers = iter([fails_with(WorkspaceUnavailableError("killed")), lambda: True])
-    sandbox_answers(monkeypatch, lambda: next(answers)())
-    workspace = workspace_of(api)
-    try:
-        with pytest.raises(WorkspaceError, match=SandboxStoppedError.detail):
-            await Workspace(workspace).exists(".")
-        api.sandboxes[owned[0]]["status"]["state"] = "Stopping"
-        assert await Workspace(workspace).exists(".")
-        assert workspace.ref == WorkspaceRef(provider=opensandbox.PROVIDER, id=owned[1])
-    finally:
-        await workspace.aclose()

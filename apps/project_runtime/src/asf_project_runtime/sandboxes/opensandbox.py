@@ -135,21 +135,13 @@ class ProjectSandboxBackend(WorkspaceBackend, SupportsCommands, SupportsFilesyst
         try:
             return await operation(backend)
         except WorkspaceUnavailableError as exc:
-            # The library ends the run on this one; here only the call fails, and the next one
-            # looks for a sandbox again. Also raised for a rejected key or attach; the cause tells
-            # which.
-            await self._forget(backend)
+            # The library ends the run on this one; here only the call fails. Also raised for a
+            # rejected key or attach; the cause tells which.
             cause = exc.__cause__
             failure = _failure(cause) if isinstance(cause, SandboxException) else _stopped(exc)
             raise WorkspaceError(failure.detail) from exc
         except SandboxException as exc:
             raise WorkspaceError(_failure(exc).detail) from exc
-
-    async def _forget(self, backend: OpenSandboxBackend) -> None:
-        async with self._lock:
-            if self._backend is backend:
-                self._backend = None
-        await backend.aclose()
 
     async def _attached(self) -> OpenSandboxBackend:
         # Tools may run at once; only the first looks for the sandbox.

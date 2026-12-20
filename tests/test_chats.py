@@ -102,7 +102,6 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     agents = tmp_path / "agents.yaml"
     agents.write_text(yaml.safe_dump([PM, CODER, SILENT]))
     monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
-    monkeypatch.setenv("ASF_DATA_PATH", str(tmp_path))
 
 
 def runtime(start: Start, model: Model, runner: SandboxRunner | None = None) -> TestClient:

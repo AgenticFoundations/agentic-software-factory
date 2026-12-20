@@ -72,6 +72,12 @@ def test_missing_gateway_settings_fail_startup_without_echoing_the_key(
     assert key not in str(raised.value)
 
 
+def test_a_missing_data_path_fails_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ASF_DATA_PATH")
+    with pytest.raises(ValueError, match="data_path"), TestClient(project_runtime_app()):
+        pass
+
+
 def test_agents_are_read_from_the_file_on_every_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: Start
 ) -> None:

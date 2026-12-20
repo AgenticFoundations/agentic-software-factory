@@ -1,4 +1,3 @@
-import sqlite3
 from pathlib import Path
 from typing import Annotated
 
@@ -40,13 +39,10 @@ AgentsPathDep = Annotated[Path | None, Depends(agents_path, scope="lifespan")]
 
 
 def conversation_store() -> ConversationStore:
-    data_path = ChatSettings.model_validate({}).data_path
-    if data_path is None:
-        # One connection for the process: an in-memory database lives as long as its connection.
-        return SqliteConversationStore(
-            connection=sqlite3.connect(":memory:", check_same_thread=False)
-        )
-    return SqliteConversationStore(database=data_path / CONVERSATIONS_FILE)
+    # A missing data path fails startup, rather than conversations being lost.
+    return SqliteConversationStore(
+        database=ChatSettings.model_validate({}).data_path / CONVERSATIONS_FILE
+    )
 
 
 ConversationStoreDep = Annotated[ConversationStore, Depends(conversation_store, scope="lifespan")]

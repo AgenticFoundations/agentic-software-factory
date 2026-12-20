@@ -36,5 +36,4 @@ class SandboxServiceSettings(BaseSettings):
 class ChatSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ASF_")
 
-    # Unset: conversations live in memory and end with the process.
-    data_path: Path | None = None
+    data_path: Path
