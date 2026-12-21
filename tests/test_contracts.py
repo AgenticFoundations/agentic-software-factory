@@ -41,7 +41,11 @@ def agent(**overrides: object) -> PublishedAgent:
 
 
 def test_published_agents_round_trip_through_yaml() -> None:
-    published = agent(system_prompt="Multi-line\nprompt: with a colon.")
+    published = agent(
+        system_prompt="Multi-line\nprompt: with a colon.",
+        tools=("get_current_time",),
+        tool_overrides={"get_current_time": {"name": "now", "description": "The time."}},
+    )
     assert load_agents(dump_agents([published])) == ([published], [])
 
 
@@ -69,6 +73,9 @@ def test_a_v02_runtime_still_reads_a_published_agent() -> None:
         pytest.param({"permission_policy": "reviewer"}, ("reviewer",), id="unknown policy"),
         pytest.param({"tools": ["get_current_time", "deploy"]}, ("deploy",), id="unknown tool"),
         pytest.param({"capabilities": ["chat", "review"]}, ("review",), id="unknown capability"),
+        pytest.param(
+            {"tool_overrides": {"deploy": {"name": "ship"}}}, ("deploy",), id="unknown override"
+        ),
         pytest.param(
             {"permission_policy": "reviewer", "tools": ["deploy"]},
             ("deploy", "reviewer"),

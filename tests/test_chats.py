@@ -112,7 +112,6 @@ def runtime(start: Start, model: Model, runner: SandboxRunner | None = None) -> 
         project_runtime_app(
             {
                 dependencies.model: lambda: model,
-                dependencies.tool_registry: lambda: project_tools(),
                 dependencies.capability_registry: lambda: project_capabilities(runner),
             }
         )

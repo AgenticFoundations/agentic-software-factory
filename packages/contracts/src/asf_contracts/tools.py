@@ -4,6 +4,7 @@ from pydantic import Field
 
 # Must match the names the runtime's tool registry holds.
 ToolName = Literal["get_current_time"]
+GET_CURRENT_TIME: ToolName = "get_current_time"
 
 ToolNames = Annotated[
     list[ToolName],

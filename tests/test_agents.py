@@ -239,6 +239,27 @@ LOAD_ERRORS = [
         "Input should be",
         id="unknown-tool",
     ),
+    pytest.param(
+        "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: code\n"
+        "tools: [get_current_time]\ncapabilities: []\n"
+        "tool_overrides: {get_current_time: {descripton: The time.}}\n",
+        "descripton",
+        id="override-typo",
+    ),
+    pytest.param(
+        "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: code\n"
+        "tools: []\ncapabilities: []\n"
+        "tool_overrides: {get_current_time: {name: now}}\n",
+        "not listed in tools",
+        id="override-for-unlisted-tool",
+    ),
+    pytest.param(
+        "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: code\n"
+        "tools: [get_current_time]\ncapabilities: []\n"
+        "tool_overrides: {get_current_time: {name: what time}}\n",
+        "should match pattern",
+        id="override-name-a-model-cannot-call",
+    ),
 ]
 
 

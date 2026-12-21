@@ -10,7 +10,7 @@ An agent is a PydanticAI `Agent` built from its definition: its system prompt as
 
 - **Capabilities** each bring a fixed set of tools under the tools' own names:
   - `chat` (`ask_user_question`): the Harness `AskUser`, multiple-choice questions to the user, carried out by the user's client. A call ends the run with the call open, and the client sends the user's answer as the tool's result in its next turn. A client can't add tools of its own.
-  - `code_write` (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`, `shell`): the Harness `Coder`, with its coding guidance and its safeguards for long runs (old tool results cleared as the context fills, malformed tool calls repaired, loops noticed, a final answer at the last allowed step). It works on its own and never asks the user: only the user-facing agent does. `code_read` (`read_file`, `list_files`, `grep`) is the read-only case, the Harness `FileSystem` alone; a definition lists one of the two. Both work in one of the project's sandboxes. The run's workspace comes through the `SandboxRunner` interface and is closed when the run ends. The sandbox is found and attached on first use: a run continues in the sandbox its conversation last used while that one is ready, and otherwise takes the project's oldest ready one. A run that never touches it never asks the sandbox service, and a sandbox that is missing or fails fails only the tool call, which the agent reads like any other result. The agent loop and the routes never see sandboxes.
+  - `code_write` (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`, `shell`): the Harness `Coder`, with its coding guidance and its safeguards for long runs (old tool results cleared at 70% of the model's context window, taken as 200,000 tokens for a model the Harness doesn't know, such as our gateway alias; malformed tool calls repaired, loops noticed, a final answer at the last allowed step). It is told to work on its own. `code_read` (`read_file`, `list_files`, `grep`) is the read-only case, the Harness `FileSystem` in read-only mode; a definition lists one of the two. Both work in one of the project's sandboxes. The run's workspace comes through the `SandboxRunner` interface and is closed when the run ends. The sandbox is found and attached on first use: a run continues in the sandbox its conversation last used while that one is ready, and otherwise takes the project's oldest ready one. A run that never touches it never asks the sandbox service, and a sandbox that is missing or fails fails only the tool call, which the agent reads like any other result. The agent loop and the routes never see sandboxes.
 - **Tools** (`get_current_time`) are single tools, one per registry entry, so a definition can pick them one by one. A definition may give a tool another name or description; the model sees those, and its calls still reach the tool.
 
 ## Chat
@@ -88,6 +88,10 @@ classDiagram
         +register(name, factory)
         +resolve(names) list
     }
+    class ChatCapability {
+        <<capability>>
+        +TOOL_NAMES
+    }
     class CodeReadCapability {
         <<capability>>
         +TOOL_NAMES
@@ -102,6 +106,7 @@ classDiagram
         +wrap_run()
     }
     SandboxRunner <|.. OpenSandboxRunner : implements
+    CapabilityRegistry --> ChatCapability : builds
     CapabilityRegistry --> CodeReadCapability : builds
     CapabilityRegistry --> CodeWriteCapability : builds
     CodeReadCapability --> ProjectSandbox : includes

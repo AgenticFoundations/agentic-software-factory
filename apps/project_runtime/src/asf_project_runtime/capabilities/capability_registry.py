@@ -17,8 +17,7 @@ class CapabilityRegistry:
         self._factories[name] = factory
 
     def resolve(self, names: Collection[str]) -> list[AbstractCapability[Any]]:
-        # A name listed twice yields one entry; the model is told each tool once.
         unique = dict.fromkeys(names)
-        if missing := next((name for name in unique if name not in self._factories), None):
+        if (missing := next((n for n in unique if n not in self._factories), None)) is not None:
             raise ValueError(UNKNOWN.format(name=missing))
         return [self._factories[name]() for name in unique]

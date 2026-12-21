@@ -8,10 +8,10 @@ from asf_contracts.agents import PublishedAgent, load_agents
 from pydantic_ai import Agent, DeferredToolRequests
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
+from pydantic_ai_harness.shell import MAX_FOREGROUND_WAIT
 
 from asf_project_runtime.agents.errors import AgentNotFoundError
 from asf_project_runtime.capabilities.capability_registry import CapabilityRegistry
-from asf_project_runtime.capabilities.code_write_capability import SHELL_WAIT_SECONDS
 from asf_project_runtime.tools.tool_registry import ToolRegistry
 
 log = structlog.stdlib.get_logger(__name__)
@@ -20,8 +20,8 @@ log = structlog.stdlib.get_logger(__name__)
 MAX_TOKENS = 4096
 # The default of one lets two malformed shell calls end the run.
 TOOL_RETRIES = 3
-# Above the shell's told wait, so only a call that ignores it is cut.
-TOOL_SECONDS = SHELL_WAIT_SECONDS + 30
+# Above the shell's longest wait, so the shell times out first and returns the process's handles.
+TOOL_SECONDS = MAX_FOREGROUND_WAIT + 30
 
 
 def read_agents(path: Path | None) -> list[PublishedAgent]:

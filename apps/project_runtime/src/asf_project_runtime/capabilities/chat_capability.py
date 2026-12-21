@@ -8,6 +8,5 @@ class ChatCapability(CombinedCapability[Any]):
     TOOL_NAMES: ClassVar[tuple[str, ...]] = (TOOL_NAME,)
 
     def __init__(self) -> None:
-        # No answerer: the run ends with the question open, and the user's client answers it in the
-        # next turn.
+        # No answerer: the turn ends with the question open; the client answers in the next turn.
         super().__init__([AskUser(answerer=None)])

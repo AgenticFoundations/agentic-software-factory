@@ -10,10 +10,7 @@ from asf_project_runtime.capabilities.capability_registry import CapabilityRegis
 from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.capabilities.chat_capability import ChatCapability
 from asf_project_runtime.capabilities.code_read_capability import CodeReadCapability
-from asf_project_runtime.capabilities.code_write_capability import (
-    SHELL_WAIT_SECONDS,
-    CodeWriteCapability,
-)
+from asf_project_runtime.capabilities.code_write_capability import CodeWriteCapability
 from asf_project_runtime.tools.catalog import project_tools
 from conftest import FakeSandboxRunner, replying
 from pydantic_ai.messages import ModelMessage
@@ -23,7 +20,12 @@ READ = ["grep", "list_files", "read_file"]
 WRITE = sorted([*READ, "edit_file", "shell", "write_file"])
 
 
-async def seen_by_model(tmp_path: Path, capabilities: list[str], tools: list[str]) -> AgentInfo:
+async def seen_by_model(
+    tmp_path: Path,
+    capabilities: list[str],
+    tools: list[str],
+    tool_overrides: dict[str, dict[str, str]] | None = None,
+) -> AgentInfo:
     seen: list[AgentInfo] = []
 
     def reply(_messages: list[ModelMessage], info: AgentInfo) -> str:
@@ -37,6 +39,7 @@ async def seen_by_model(tmp_path: Path, capabilities: list[str], tools: list[str
             "name": "developer-1",
             "system_prompt": "Do what you are asked.",
             "tools": tools,
+            "tool_overrides": tool_overrides or {},
             "capabilities": capabilities,
             "permission_policy": "code",
         }
@@ -89,9 +92,11 @@ async def test_a_capability_names_the_tools_it_brings(
     assert sorted(capability.TOOL_NAMES) == await offered(tmp_path, [name], [])
 
 
-async def test_a_coding_agent_is_told_how_long_shell_may_wait(tmp_path: Path) -> None:
-    info = await seen_by_model(tmp_path, ["code_write"], [])
-    assert f"at most {SHELL_WAIT_SECONDS} seconds" in str(info.instructions)
+async def test_a_definitions_override_reaches_the_model(tmp_path: Path) -> None:
+    override = {"name": "current_time", "description": "Today's date and time."}
+    info = await seen_by_model(tmp_path, [], ["get_current_time"], {"get_current_time": override})
+    [tool] = info.function_tools
+    assert (tool.name, tool.description) == (override["name"], override["description"])
 
 
 def test_every_name_the_contract_allows_is_registered(tmp_path: Path) -> None:

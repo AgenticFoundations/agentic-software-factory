@@ -8,7 +8,8 @@ from pydantic_ai.toolsets import AbstractToolset, CombinedToolset
 DUPLICATE = "A tool is already registered as {name!r}."
 UNKNOWN = "No tool is registered as {names}."
 
-# Builds a toolset holding exactly one tool, so any mix of entries combines without filtering.
+# Builds a toolset of exactly one tool, named as registered: entries combine without filtering,
+# and an override reaches only that tool.
 ToolFactory = Callable[[], AbstractToolset[Any]]
 
 

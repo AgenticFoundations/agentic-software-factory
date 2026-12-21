@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -17,14 +17,15 @@ class ToolOverride(BaseModel):
 
     name: str | None = Field(
         default=None,
-        min_length=1,
+        pattern=r"^[A-Za-z0-9_-]{1,64}$",
         description="The name the model calls the tool under, in place of the tool's own.",
-        examples=["run_command"],
+        examples=["current_time"],
     )
     description: str | None = Field(
         default=None,
+        min_length=1,
         description="What the tool is for, in place of the tool's own description.",
-        examples=["Runs a shell command in the project's sandbox."],
+        examples=["Today's date and time in UTC."],
     )
 
 
@@ -38,10 +39,7 @@ class PublishedAgent(BaseModel):
     name: str
     system_prompt: str
     tools: tuple[ToolName, ...]
-    tool_overrides: dict[ToolName, ToolOverride] = Field(
-        default_factory=dict,
-        description="Per-tool name and description overrides, keyed by the tool's name.",
-    )
+    tool_overrides: Mapping[ToolName, ToolOverride] = Field(default_factory=dict)
     capabilities: tuple[CapabilityName, ...]
     permission_policy: PolicyName
 

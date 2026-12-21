@@ -10,13 +10,13 @@ from ag_ui.core import (
     RunStartedEvent,
 )
 from asf_contracts.agents import PublishedAgent
+from asf_contracts.capabilities import CHAT
 from asf_model_client import translate_model_errors
 from pydantic_ai.conversation_store import ConversationStore
 from pydantic_ai.ui import NativeEvent
 from pydantic_ai.usage import UsageLimits
 
 from asf_project_runtime.agents.service import AgentBuilder, get_agent
-from asf_project_runtime.capabilities.catalog import CHAT
 from asf_project_runtime.chats.adapter import ChatAdapter
 from asf_project_runtime.chats.errors import AgentCannotChatError, ConversationNotFoundError
 

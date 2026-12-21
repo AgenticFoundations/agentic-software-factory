@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -112,4 +112,4 @@ async def test_the_current_time_tool_answers_in_utc() -> None:
         for part in message.parts
         if isinstance(part, ToolReturnPart)
     ]
-    assert datetime.fromisoformat(str(returned.content)).utcoffset() is not None
+    assert datetime.fromisoformat(str(returned.content)).utcoffset() == timedelta(0)
