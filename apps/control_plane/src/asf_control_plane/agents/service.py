@@ -3,10 +3,11 @@ from uuid import UUID
 
 import structlog
 import yaml
-from asf_contracts.agents import PublishedAgent
+from asf_contracts.agents import PublishedAgent, ToolOverride
+from asf_contracts.capabilities import CapabilityName
 from asf_contracts.policies import PolicyName
 from asf_contracts.tools import ToolName
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, func, select
 from sqlalchemy.orm import Session
 
@@ -32,6 +33,14 @@ log = structlog.stdlib.get_logger(__name__)
 DEFINITIONS_DIR = Path(__file__).parent / "definitions"
 
 
+UNLISTED_OVERRIDE = "tool_overrides names tools not listed in tools: {names}"
+
+
+# Strict only here: a runtime must still read overrides a newer control plane writes.
+class DefinitionToolOverride(ToolOverride):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
 class AgentDefinitionFile(BaseModel):
     # A typo in a file must fail at startup instead of silently dropping the field.
     model_config = ConfigDict(extra="forbid")
@@ -42,7 +51,14 @@ class AgentDefinitionFile(BaseModel):
     system_prompt: str
     permission_policy: PolicyName
     tools: list[ToolName]
-    capabilities: list[str]
+    tool_overrides: dict[ToolName, DefinitionToolOverride] = Field(default_factory=dict)
+    capabilities: list[CapabilityName]
+
+    @model_validator(mode="after")
+    def _overrides_name_listed_tools(self) -> "AgentDefinitionFile":
+        if unlisted := sorted(self.tool_overrides.keys() - set(self.tools)):
+            raise ValueError(UNLISTED_OVERRIDE.format(names=unlisted))
+        return self
 
 
 def load_catalog(directory: Path) -> dict[str, AgentDefinitionFile]:
@@ -168,6 +184,7 @@ def published_agents(connection: Connection) -> dict[UUID, tuple[PublishedAgent,
                 name=row.name,
                 system_prompt=definition.system_prompt,
                 tools=tuple(definition.tools),
+                tool_overrides=definition.tool_overrides,
                 capabilities=tuple(definition.capabilities),
                 permission_policy=definition.permission_policy,
             )

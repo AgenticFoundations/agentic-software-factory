@@ -2,11 +2,11 @@ import os
 
 import pytest
 from asf_contracts.agents import PublishedAgent
-from asf_contracts.tools import CODING_TOOL_NAMES
 from asf_project_runtime.agents.service import build_agent
+from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
-from asf_project_runtime.tools import ToolRegistry
+from asf_project_runtime.tools.catalog import project_tools
 from conftest import scripted
 from pydantic_ai.messages import ToolCallPart, ToolReturnPart
 
@@ -23,16 +23,19 @@ CODER = PublishedAgent.model_validate(
         "agent_key": "developer",
         "name": "developer-1",
         "system_prompt": "Do what you are asked.",
-        "tools": list(CODING_TOOL_NAMES),
-        "capabilities": [],
+        "tools": [],
+        "capabilities": ["code_write"],
         "permission_policy": "code",
     }
 )
 
 
 async def tool_results(steps: list[ToolCallPart]) -> list[str]:
-    tools = ToolRegistry(OpenSandboxRunner(SandboxServiceSettings.model_validate({})))
-    result = await build_agent(scripted(steps, "Done."), tools, CODER).run("Go.")
+    capabilities = project_capabilities(
+        OpenSandboxRunner(SandboxServiceSettings.model_validate({}))
+    )
+    agent = build_agent(scripted(steps, "Done."), project_tools(), capabilities, CODER)
+    result = await agent.run("Go.")
     assert result.output == "Done."
     return [
         str(part.content)

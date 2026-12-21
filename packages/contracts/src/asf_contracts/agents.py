@@ -1,12 +1,32 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
 import yaml
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from asf_contracts.capabilities import CapabilityName
 from asf_contracts.policies import PolicyName
 from asf_contracts.tools import ToolName
+
+
+class ToolOverride(BaseModel):
+    """How a definition renames one of its tools or rewrites what it's for."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str | None = Field(
+        default=None,
+        pattern=r"^[A-Za-z0-9_-]{1,64}$",
+        description="The name the model calls the tool under, in place of the tool's own.",
+        examples=["current_time"],
+    )
+    description: str | None = Field(
+        default=None,
+        min_length=1,
+        description="What the tool is for, in place of the tool's own description.",
+        examples=["Today's date and time in UTC."],
+    )
 
 
 class PublishedAgent(BaseModel):
@@ -19,7 +39,8 @@ class PublishedAgent(BaseModel):
     name: str
     system_prompt: str
     tools: tuple[ToolName, ...]
-    capabilities: tuple[str, ...]
+    tool_overrides: Mapping[ToolName, ToolOverride] = Field(default_factory=dict)
+    capabilities: tuple[CapabilityName, ...]
     permission_policy: PolicyName
 
 
@@ -36,7 +57,7 @@ def dump_agents(agents: Sequence[PublishedAgent]) -> str:
     return yaml.safe_dump([agent.model_dump(mode="json") for agent in agents], sort_keys=False)
 
 
-EXTENSIBLE = ("permission_policy", "tools")
+EXTENSIBLE = ("permission_policy", "tools", "tool_overrides", "capabilities")
 
 
 def load_agents(text: str) -> tuple[list[PublishedAgent], list[RefusedAgent]]:
@@ -46,8 +67,8 @@ def load_agents(text: str) -> tuple[list[PublishedAgent], list[RefusedAgent]]:
         try:
             agents.append(PublishedAgent.model_validate(item))
         except ValidationError as exc:
-            # A newer control plane may publish a policy or tool this harness doesn't know; it
-            # can't honour that, so it refuses only that agent.
+            # A newer control plane may publish a policy, tool or capability this harness doesn't
+            # know; it can't honour that, so it refuses only that agent.
             errors = exc.errors()
             if not all(
                 error["type"] == "literal_error" and error["loc"][0] in EXTENSIBLE

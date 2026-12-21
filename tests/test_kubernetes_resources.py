@@ -432,6 +432,7 @@ def test_agent_changes_reach_the_runtime_without_a_restart(
             "name": "chat-1",
             "system_prompt": "Be brief.",
             "tools": [],
+            "tool_overrides": {},
             "capabilities": ["chat"],
             "permission_policy": "code",
         }

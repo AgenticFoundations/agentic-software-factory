@@ -26,6 +26,7 @@ classDiagram
         str system_prompt
         str permission_policy
         list~str~ tools
+        map tool_overrides
         list~str~ capabilities
     }
 
@@ -63,7 +64,7 @@ classDiagram
 | Entity | Stored in | Description |
 |---|---|---|
 | **Project** | Control plane (Postgres) | A unit of work with its own namespace. `slug` names the namespace (`asf-<slug>`). |
-| **AgentDefinition** | YAML files (control plane) | A kind of agent: its system prompt, the permission policy it runs under, the tools it may call, and its capabilities (such as `chat`). One file per definition; the file name is its key. Published to the runtime with each agent of that kind. |
+| **AgentDefinition** | YAML files (control plane) | A kind of agent: its system prompt, the permission policy it runs under, its capabilities (`chat`, `code_read`, `code_write`), each bringing its own tools, and the single tools it may call besides, each with an optional new name or description. One file per definition; the file name is its key. Published to the runtime with each agent of that kind. |
 | **PermissionPolicy** | YAML file in the shared contracts package | What an agent may do in the repository. The file lists each policy by name with a one-line description; it ships with both the control plane and the harness. The runtime receives the policies with its agents and will enforce them; the control plane never does. |
 | **ProjectAgent** | Control plane (Postgres) | An agent added to a project. Projects and agent definitions are many-to-many; each pairing is an instance with its own name, at most 20 per project. The control plane publishes a project's agents to its runtime. Deleted projects keep their agents, read-only. |
 | **Runtime** | Kubernetes | The project's runtime pod, running the project's pinned harness version. |

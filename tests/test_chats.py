@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -11,14 +12,15 @@ import pytest
 import yaml
 from ag_ui.core import RunAgentInput
 from asf_contracts.agents import PublishedAgent
-from asf_project_runtime.agents.service import MAX_TOKENS
+from asf_project_runtime.agents.service import MAX_TOKENS, AgentBuilder, build_agent
 from asf_project_runtime.api import dependencies
+from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.chats import service
 from asf_project_runtime.chats.adapter import ANSWER_TOO_LONG, TURN_TOO_LONG
 from asf_project_runtime.sandboxes.base import SandboxRunner
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
-from asf_project_runtime.tools import ASK_USER, ToolRegistry
+from asf_project_runtime.tools.catalog import project_tools
 from conftest import FakeSandboxRunner, Start, project_runtime_app, replying, scripted
 from fastapi import routing
 from fastapi.testclient import TestClient
@@ -45,14 +47,14 @@ PM = {
     "agent_key": "product_manager",
     "name": "product-manager-1",
     "system_prompt": "Collect the business requirements.",
-    "tools": ["ask_user_question"],
+    "tools": [],
     "capabilities": ["chat"],
     "permission_policy": "read_only",
 }
 CODER = PM | {
     "id": "6a2e9d4c-1b7f-4a3e-9c5d-8e0f2b6a4d1c",
     "name": "coder-1",
-    "tools": ["write_file", "shell"],
+    "capabilities": ["chat", "code_write"],
     "permission_policy": "code",
 }
 SILENT = PM | {"id": "7b3f0e5d-2c8a-4b4f-8d6e-9f1a3c7b5e2d", "name": "silent-1", "capabilities": []}
@@ -110,7 +112,7 @@ def runtime(start: Start, model: Model, runner: SandboxRunner | None = None) -> 
         project_runtime_app(
             {
                 dependencies.model: lambda: model,
-                dependencies.tool_registry: lambda: ToolRegistry(runner),
+                dependencies.capability_registry: lambda: project_capabilities(runner),
             }
         )
     )
@@ -171,12 +173,8 @@ QUESTIONS = {
 }
 
 
-def test_the_registrys_ask_user_name_is_the_harness_tool() -> None:
-    assert ASK_USER == TOOL_NAME
-
-
 def test_ask_user_ends_the_turn_and_the_answer_continues_it(start: Start) -> None:
-    question = ToolCallPart(ASK_USER, QUESTIONS, tool_call_id="q1")
+    question = ToolCallPart(TOOL_NAME, QUESTIONS, tool_call_id="q1")
     answers: list[str] = []
 
     def reply(messages: list[ModelMessage], _info: AgentInfo) -> str | ToolCallPart:
@@ -408,7 +406,7 @@ def test_each_turn_gets_its_own_step_budget(monkeypatch: pytest.MonkeyPatch, sta
         assert types(client.post(chat_path(PM), json=turn(user("Hi", f"u{number}"))))[-1] == (
             "RUN_FINISHED"
         )
-    looping = runtime(start, scripted([ToolCallPart(ASK_USER, {}, tool_call_id="bad")], "Late."))
+    looping = runtime(start, scripted([ToolCallPart(TOOL_NAME, {}, tool_call_id="bad")], "Late."))
     error = events(looping.post(chat_path(PM), json=turn(user("Again", "u9"))))[-1]
     assert (error["type"], error["message"]) == ("RUN_ERROR", TURN_TOO_LONG)
 
@@ -499,7 +497,10 @@ def test_a_missing_sandbox_fails_only_the_tool_call(start: Start) -> None:
     assert types(response)[-1] == "RUN_FINISHED"
 
 
-TOOLS = ToolRegistry(FakeSandboxRunner(Path("unused")))
+def builder(model: Model) -> AgentBuilder:
+    return partial(
+        build_agent, model, project_tools(), project_capabilities(FakeSandboxRunner(Path("unused")))
+    )
 
 
 def pm() -> PublishedAgent:
@@ -523,8 +524,7 @@ async def test_a_turn_cut_off_midway_is_not_saved(tmp_path: Path) -> None:
             stopped.append(True)
 
     turn_events = service.chat(
-        FunctionModel(stream_function=stream),
-        TOOLS,
+        builder(FunctionModel(stream_function=stream)),
         pm(),
         run_input(user("Hi")),
         store=store,
@@ -549,8 +549,7 @@ async def test_two_turns_at_once_save_only_one(tmp_path: Path) -> None:
         return [
             event
             async for event in service.chat(
-                FunctionModel(stream_function=stream),
-                TOOLS,
+                builder(FunctionModel(stream_function=stream)),
                 pm(),
                 run_input(user(text)),
                 store=store,

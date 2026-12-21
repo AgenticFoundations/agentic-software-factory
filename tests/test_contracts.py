@@ -41,7 +41,11 @@ def agent(**overrides: object) -> PublishedAgent:
 
 
 def test_published_agents_round_trip_through_yaml() -> None:
-    published = agent(system_prompt="Multi-line\nprompt: with a colon.")
+    published = agent(
+        system_prompt="Multi-line\nprompt: with a colon.",
+        tools=("get_current_time",),
+        tool_overrides={"get_current_time": {"name": "now", "description": "The time."}},
+    )
     assert load_agents(dump_agents([published])) == ([published], [])
 
 
@@ -67,7 +71,11 @@ def test_a_v02_runtime_still_reads_a_published_agent() -> None:
     ("fields", "unknown"),
     [
         pytest.param({"permission_policy": "reviewer"}, ("reviewer",), id="unknown policy"),
-        pytest.param({"tools": ["shell", "deploy"]}, ("deploy",), id="unknown tool"),
+        pytest.param({"tools": ["get_current_time", "deploy"]}, ("deploy",), id="unknown tool"),
+        pytest.param({"capabilities": ["chat", "review"]}, ("review",), id="unknown capability"),
+        pytest.param(
+            {"tool_overrides": {"deploy": {"name": "ship"}}}, ("deploy",), id="unknown override"
+        ),
         pytest.param(
             {"permission_policy": "reviewer", "tools": ["deploy"]},
             ("deploy", "reviewer"),
@@ -75,10 +83,10 @@ def test_a_v02_runtime_still_reads_a_published_agent() -> None:
         ),
     ],
 )
-def test_an_unknown_policy_or_tool_refuses_only_that_agent(
+def test_an_unknown_policy_tool_or_capability_refuses_only_that_agent(
     fields: dict[str, object], unknown: tuple[str, ...]
 ) -> None:
-    known = agent(tools=("read_file", "shell"))
+    known = agent(tools=("get_current_time",), capabilities=("chat",))
     unknown_id = str(uuid4())
     items = yaml.safe_load(dump_agents([known]))
     items.append(
@@ -132,7 +140,3 @@ def test_a_policy_description_with_an_astral_character_survives_yaml() -> None:
 def test_an_empty_policy_file_has_no_policies() -> None:
     assert load_policies("") == []
     assert load_policies(dump_policies([])) == []
-
-
-def test_an_agent_may_list_a_client_tool() -> None:
-    assert agent(tools=("ask_user_question", "shell")).tools == ("ask_user_question", "shell")

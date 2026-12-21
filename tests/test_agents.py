@@ -27,16 +27,9 @@ def test_the_catalog_lists_and_gets_definitions(client: TestClient) -> None:
     greeting = client.get("/api/v1/agents/greeting").json()
     assert greeting == next(d for d in items if d["key"] == "greeting")
     assert greeting["permission_policy"] == "read_only"
-    assert greeting["tools"] == ["ask_user_question"]
+    assert (greeting["tools"], greeting["capabilities"]) == (["get_current_time"], ["chat"])
     developer = client.get("/api/v1/agents/developer").json()
-    assert developer["tools"] == [
-        "read_file",
-        "write_file",
-        "edit_file",
-        "list_files",
-        "grep",
-        "shell",
-    ]
+    assert (developer["tools"], developer["capabilities"]) == ([], ["code_write"])
     missing = client.get("/api/v1/agents/nope")
     assert (missing.status_code, missing.json()["detail"]) == (
         404,
@@ -245,6 +238,27 @@ LOAD_ERRORS = [
         "tools: [run_command]\ncapabilities: []\n",
         "Input should be",
         id="unknown-tool",
+    ),
+    pytest.param(
+        "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: code\n"
+        "tools: [get_current_time]\ncapabilities: []\n"
+        "tool_overrides: {get_current_time: {descripton: The time.}}\n",
+        "descripton",
+        id="override-typo",
+    ),
+    pytest.param(
+        "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: code\n"
+        "tools: []\ncapabilities: []\n"
+        "tool_overrides: {get_current_time: {name: now}}\n",
+        "not listed in tools",
+        id="override-for-unlisted-tool",
+    ),
+    pytest.param(
+        "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: code\n"
+        "tools: [get_current_time]\ncapabilities: []\n"
+        "tool_overrides: {get_current_time: {name: what time}}\n",
+        "should match pattern",
+        id="override-name-a-model-cannot-call",
     ),
 ]
 
