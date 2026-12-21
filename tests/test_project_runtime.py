@@ -3,8 +3,9 @@ from pathlib import Path
 import pytest
 import yaml
 from asf_project_runtime.api import dependencies
+from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.main import create_app
-from asf_project_runtime.tools import ToolRegistry
+from asf_project_runtime.tools.catalog import project_tools
 from conftest import FakeSandboxRunner, Start, project_runtime_app
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -30,11 +31,14 @@ def unused_model(_messages: list[ModelMessage], _info: AgentInfo) -> ModelRespon
     raise AssertionError
 
 
-def app_with_model(model: Model, tmp_path: Path) -> FastAPI:
+def app_with_model(model: Model) -> FastAPI:
     return project_runtime_app(
         {
             dependencies.model: lambda: model,
-            dependencies.tool_registry: lambda: ToolRegistry(FakeSandboxRunner(tmp_path)),
+            dependencies.tool_registry: lambda: project_tools(),
+            dependencies.capability_registry: lambda: project_capabilities(
+                FakeSandboxRunner(Path("unused"))
+            ),
         }
     )
 
@@ -95,7 +99,7 @@ def test_an_agent_with_an_unknown_policy_is_not_served(
 ) -> None:
     agents = tmp_path / "agents.yaml"
     monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
-    client = start(app_with_model(FunctionModel(unused_model), tmp_path / "sbx"))
+    client = start(app_with_model(FunctionModel(unused_model)))
     refused = AGENT | {
         "id": "6a2e9d4c-1b7f-4a3e-9c5d-8e0f2b6a4d1c",
         "name": "reviewer-1",

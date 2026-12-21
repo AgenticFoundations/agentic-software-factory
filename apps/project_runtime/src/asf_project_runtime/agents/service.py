@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -9,7 +10,9 @@ from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
 from asf_project_runtime.agents.errors import AgentNotFoundError
-from asf_project_runtime.tools import TOOL_SECONDS, ToolRegistry
+from asf_project_runtime.capabilities.capability_registry import CapabilityRegistry
+from asf_project_runtime.capabilities.code_write_capability import SHELL_WAIT_SECONDS
+from asf_project_runtime.tools.tool_registry import ToolRegistry
 
 log = structlog.stdlib.get_logger(__name__)
 
@@ -17,6 +20,8 @@ log = structlog.stdlib.get_logger(__name__)
 MAX_TOKENS = 4096
 # The default of one lets two malformed shell calls end the run.
 TOOL_RETRIES = 3
+# Above the shell's told wait, so only a call that ignores it is cut.
+TOOL_SECONDS = SHELL_WAIT_SECONDS + 30
 
 
 def read_agents(path: Path | None) -> list[PublishedAgent]:
@@ -41,7 +46,15 @@ def get_agent(path: Path | None, agent_id: UUID) -> PublishedAgent:
     return agent
 
 
-def build_agent(model: Model, tools: ToolRegistry, agent: PublishedAgent) -> Agent[None, Any]:
+type AgentBuilder = Callable[[PublishedAgent], Agent[None, Any]]
+
+
+def build_agent(
+    model: Model,
+    tools: ToolRegistry,
+    capabilities: CapabilityRegistry,
+    agent: PublishedAgent,
+) -> Agent[None, Any]:
     # Instructions, not a system prompt: they are sent with every request and never stored, so a
     # changed definition reaches conversations it already has.
     return Agent(
@@ -49,7 +62,8 @@ def build_agent(model: Model, tools: ToolRegistry, agent: PublishedAgent) -> Age
         # A client tool call ends the run with the call open; the client's answer resumes it.
         output_type=[str, DeferredToolRequests],
         instructions=agent.system_prompt,
-        capabilities=tools.capabilities(agent.tools),
+        capabilities=capabilities.resolve(agent.capabilities),
+        toolsets=[tools.resolve(agent.tools, agent.tool_overrides)],
         retries={"tools": TOOL_RETRIES},
         tool_timeout=TOOL_SECONDS,
         model_settings=ModelSettings(max_tokens=MAX_TOKENS),

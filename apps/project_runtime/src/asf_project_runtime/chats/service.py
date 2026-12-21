@@ -12,16 +12,14 @@ from ag_ui.core import (
 from asf_contracts.agents import PublishedAgent
 from asf_model_client import translate_model_errors
 from pydantic_ai.conversation_store import ConversationStore
-from pydantic_ai.models import Model
 from pydantic_ai.ui import NativeEvent
 from pydantic_ai.usage import UsageLimits
 
-from asf_project_runtime.agents.service import build_agent, get_agent
+from asf_project_runtime.agents.service import AgentBuilder, get_agent
+from asf_project_runtime.capabilities.catalog import CHAT
 from asf_project_runtime.chats.adapter import ChatAdapter
 from asf_project_runtime.chats.errors import AgentCannotChatError, ConversationNotFoundError
-from asf_project_runtime.tools import ToolRegistry
 
-CHAT = "chat"
 # Bounds one turn on the shared gateway; the stream's keep-alive holds the connection meanwhile.
 TURN_SECONDS = 600
 # PydanticAI's own default, per turn: a run counts on from its conversation's usage, so the
@@ -44,8 +42,7 @@ async def check_thread(store: ConversationStore, thread_id: str, agent: Publishe
 
 
 async def chat(
-    model: Model,
-    tools: ToolRegistry,
+    build: AgentBuilder,
     agent: PublishedAgent,
     run_input: RunAgentInput,
     *,
@@ -54,7 +51,7 @@ async def chat(
     # The history is the stored conversation; of the client's messages only its new turn is read.
     # A turn is saved only when it finishes, so one cut off by a disconnect leaves no trace.
     adapter = ChatAdapter(
-        agent=build_agent(model, tools, agent),
+        agent=build(agent),
         run_input=run_input,
         conversation_store=store,
         conversation_scope=_scope(agent),

@@ -27,16 +27,9 @@ def test_the_catalog_lists_and_gets_definitions(client: TestClient) -> None:
     greeting = client.get("/api/v1/agents/greeting").json()
     assert greeting == next(d for d in items if d["key"] == "greeting")
     assert greeting["permission_policy"] == "read_only"
-    assert greeting["tools"] == ["ask_user_question"]
+    assert (greeting["tools"], greeting["capabilities"]) == (["get_current_time"], ["chat"])
     developer = client.get("/api/v1/agents/developer").json()
-    assert developer["tools"] == [
-        "read_file",
-        "write_file",
-        "edit_file",
-        "list_files",
-        "grep",
-        "shell",
-    ]
+    assert (developer["tools"], developer["capabilities"]) == ([], ["code_write"])
     missing = client.get("/api/v1/agents/nope")
     assert (missing.status_code, missing.json()["detail"]) == (
         404,

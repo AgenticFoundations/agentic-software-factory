@@ -3,7 +3,8 @@ from uuid import UUID
 
 import structlog
 import yaml
-from asf_contracts.agents import PublishedAgent
+from asf_contracts.agents import PublishedAgent, ToolOverride
+from asf_contracts.capabilities import CapabilityName
 from asf_contracts.policies import PolicyName
 from asf_contracts.tools import ToolName
 from pydantic import BaseModel, ConfigDict, Field
@@ -42,7 +43,8 @@ class AgentDefinitionFile(BaseModel):
     system_prompt: str
     permission_policy: PolicyName
     tools: list[ToolName]
-    capabilities: list[str]
+    tool_overrides: dict[ToolName, ToolOverride] = Field(default_factory=dict)
+    capabilities: list[CapabilityName]
 
 
 def load_catalog(directory: Path) -> dict[str, AgentDefinitionFile]:
@@ -168,6 +170,7 @@ def published_agents(connection: Connection) -> dict[UUID, tuple[PublishedAgent,
                 name=row.name,
                 system_prompt=definition.system_prompt,
                 tools=tuple(definition.tools),
+                tool_overrides=definition.tool_overrides,
                 capabilities=tuple(definition.capabilities),
                 permission_policy=definition.permission_policy,
             )

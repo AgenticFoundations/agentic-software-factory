@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
@@ -7,9 +8,13 @@ from pydantic_ai.conversation_store import ConversationStore
 from pydantic_ai.models import Model
 from pydantic_ai_harness.conversation_store import SqliteConversationStore
 
+from asf_project_runtime.agents.service import AgentBuilder, build_agent
+from asf_project_runtime.capabilities.capability_registry import CapabilityRegistry
+from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import AgentSettings, ChatSettings, SandboxServiceSettings
-from asf_project_runtime.tools import ToolRegistry
+from asf_project_runtime.tools.catalog import project_tools
+from asf_project_runtime.tools.tool_registry import ToolRegistry
 
 CONVERSATIONS_FILE = "conversations.sqlite"
 
@@ -23,12 +28,26 @@ ModelDep = Annotated[Model, Depends(model, scope="lifespan")]
 
 
 def tool_registry() -> ToolRegistry:
-    # Sandbox settings are checked on first use, so the runtime still starts without a sandbox
-    # service; malformed settings fail startup.
-    return ToolRegistry(sandboxes=OpenSandboxRunner(SandboxServiceSettings.model_validate({})))
+    return project_tools()
 
 
 ToolsDep = Annotated[ToolRegistry, Depends(tool_registry, scope="lifespan")]
+
+
+def capability_registry() -> CapabilityRegistry:
+    # Sandbox settings are checked on first use, so the runtime still starts without a sandbox
+    # service; malformed settings fail startup.
+    return project_capabilities(OpenSandboxRunner(SandboxServiceSettings.model_validate({})))
+
+
+CapabilitiesDep = Annotated[CapabilityRegistry, Depends(capability_registry, scope="lifespan")]
+
+
+def agent_builder(model: ModelDep, tools: ToolsDep, capabilities: CapabilitiesDep) -> AgentBuilder:
+    return partial(build_agent, model, tools, capabilities)
+
+
+AgentBuilderDep = Annotated[AgentBuilder, Depends(agent_builder, scope="lifespan")]
 
 
 def agents_path() -> Path | None:

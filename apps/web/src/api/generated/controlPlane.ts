@@ -51,6 +51,15 @@ export const AgentDefinitionPermissionPolicy = {
   code: 'code',
 } as const;
 
+export type AgentDefinitionCapabilitiesItem = typeof AgentDefinitionCapabilitiesItem[keyof typeof AgentDefinitionCapabilitiesItem];
+
+
+export const AgentDefinitionCapabilitiesItem = {
+  chat: 'chat',
+  code_read: 'code_read',
+  code_write: 'code_write',
+} as const;
+
 /**
  * A kind of agent that projects can use.
  */
@@ -74,10 +83,10 @@ export interface AgentDefinition {
      * - `code`: Reads and edits docs and code, runs commands and pushes its branch.
      */
   permission_policy: AgentDefinitionPermissionPolicy;
-  /** Names of the tools the agent may call. */
-  tools: string[];
-  /** How users interact with it. `chat`: direct messages. */
-  capabilities: string[];
+  /** Single tools the agent may call, besides those its capabilities bring. */
+  tools: 'get_current_time'[];
+  /** What the agent can do; each capability brings its own tools. */
+  capabilities: AgentDefinitionCapabilitiesItem[];
 }
 
 /**

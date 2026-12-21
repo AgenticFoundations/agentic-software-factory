@@ -6,6 +6,8 @@ from uuid import uuid4
 import httpx
 import pytest
 from asf_project_runtime.api import dependencies
+from asf_project_runtime.capabilities.code_write_capability import CodeWriteCapability
+from asf_project_runtime.capabilities.project_sandbox import ProjectSandbox
 from asf_project_runtime.main import create_app
 from asf_project_runtime.sandboxes import opensandbox
 from asf_project_runtime.sandboxes.errors import (
@@ -214,7 +216,10 @@ async def test_a_runtime_without_sandbox_settings_says_so() -> None:
 
 
 def test_the_composition_root_picks_the_implementation_and_starts_bare() -> None:
-    assert isinstance(dependencies.tool_registry().sandboxes, OpenSandboxRunner)
+    [combined] = dependencies.capability_registry().resolve(["code_write"])
+    assert isinstance(combined, CodeWriteCapability)
+    sandboxed = next(c for c in combined.capabilities if isinstance(c, ProjectSandbox))
+    assert isinstance(sandboxed.sandboxes, OpenSandboxRunner)
     with TestClient(create_app()) as client:
         assert client.get("/public/healthz").status_code == 200
 

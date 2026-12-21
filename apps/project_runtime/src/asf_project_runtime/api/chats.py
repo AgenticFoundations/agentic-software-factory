@@ -13,10 +13,9 @@ from pydantic_ai.ui.ag_ui import AGUIAdapter
 
 from asf_project_runtime.agents.errors import AgentNotFoundError
 from asf_project_runtime.api.dependencies import (
+    AgentBuilderDep,
     AgentsPathDep,
     ConversationStoreDep,
-    ModelDep,
-    ToolsDep,
 )
 from asf_project_runtime.api.responses import error_responses
 from asf_project_runtime.chats import service
@@ -144,11 +143,10 @@ RUN_AGENT_INPUT = {
 async def chat(
     agent: ChatAgentDep,
     run_input: ChatInputDep,
-    model: ModelDep,
-    tools: ToolsDep,
+    build: AgentBuilderDep,
     store: ConversationStoreDep,
 ) -> AsyncIterator[ServerSentEvent]:
-    async for event in service.chat(model, tools, agent, run_input, store=store):
+    async for event in service.chat(build, agent, run_input, store=store):
         yield ServerSentEvent(raw_data=event.model_dump_json(by_alias=True))
 
 

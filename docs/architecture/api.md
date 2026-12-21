@@ -60,7 +60,7 @@ Paths as the runtime serves them; through the proxy, drop `/public` (`/api/v1/pr
 | Method | Path | Does |
 |---|---|---|
 | `GET` | `/public/healthz` | Health check: the runtime is serving requests |
-| `GET` | `/public/agents` | The project's agents: their id, key, name, system prompt, tools and capabilities; an agent whose permission policy or tools the harness doesn't know is left out |
+| `GET` | `/public/agents` | The project's agents: their id, key, name, system prompt, tools and capabilities; an agent whose permission policy, tools or capabilities the harness doesn't know is left out |
 | `POST` | `/public/agents/{agent_id}/chat` | One chat turn with an agent that has the `chat` capability, over AG-UI: a `RunAgentInput` with only the new turn in, the run's AG-UI events back as server-sent events. The body must be JSON. The runtime keeps the history; tools the client sends are ignored |
 | `GET` | `/public/agents/{agent_id}/chat/{thread_id}` | The thread's saved history as one AG-UI run (`RUN_STARTED`, `MESSAGES_SNAPSHOT`, `RUN_FINISHED`); never runs the agent |
 
