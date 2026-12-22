@@ -1,12 +1,12 @@
 from typing import Any, ClassVar
 
 from pydantic_ai.capabilities import CombinedCapability
-from pydantic_ai_harness.ask_user import TOOL_NAME, AskUser
+
+from asf_project_runtime.interactions.kinds import INTERACTIONS
 
 
 class ChatCapability(CombinedCapability[Any]):
-    TOOL_NAMES: ClassVar[tuple[str, ...]] = (TOOL_NAME,)
+    TOOL_NAMES: ClassVar[tuple[str, ...]] = tuple(INTERACTIONS)
 
     def __init__(self) -> None:
-        # No answerer: the turn ends with the question open; the client answers in the next turn.
-        super().__init__([AskUser(answerer=None)])
+        super().__init__([kind.capability() for kind in INTERACTIONS.values()])

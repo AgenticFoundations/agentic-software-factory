@@ -1,8 +1,7 @@
 from fastapi import APIRouter
 
-from asf_project_runtime.agents import service
 from asf_project_runtime.api import schemas
-from asf_project_runtime.api.dependencies import AgentsPathDep
+from asf_project_runtime.api.dependencies import AgentRegistryDep
 
 router = APIRouter()
 
@@ -16,10 +15,10 @@ router = APIRouter()
     ),
     responses={200: {"description": "The project's agents."}},
 )
-def list_agents(agents_path: AgentsPathDep) -> schemas.ProjectAgentList:
+def list_agents(registry: AgentRegistryDep) -> schemas.ProjectAgentList:
     return schemas.ProjectAgentList(
         items=[
-            schemas.ProjectAgent.model_validate(agent, from_attributes=True)
-            for agent in service.read_agents(agents_path)
+            schemas.ProjectAgent.model_validate(agent.definition, from_attributes=True)
+            for agent in registry.list_agents()
         ]
     )

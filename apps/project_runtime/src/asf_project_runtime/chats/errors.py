@@ -9,5 +9,5 @@ class NotJsonError(ProjectRuntimeError):
     detail = "The body must be JSON, sent with `Content-Type: application/json`."
 
 
-class ConversationNotFoundError(ProjectRuntimeError):
-    detail = "The agent has no conversation with this thread id."
+class EmptyMessageError(ProjectRuntimeError):
+    detail = "The message is empty: send text, or a file of a kind the agent accepts."

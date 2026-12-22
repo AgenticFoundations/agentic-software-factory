@@ -1,9 +1,9 @@
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from asf_contracts.capabilities import CapabilityNames
 from asf_contracts.tools import ToolNames
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, WithJsonSchema
 
 AgentId = Annotated[UUID, Field(examples=["5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f"])]
 
@@ -36,3 +36,46 @@ class ProjectAgentList(BaseModel):
     """The agents the runtime serves."""
 
     items: list[ProjectAgent] = Field(description="Agents ordered by name.")
+
+
+AG_UI_MESSAGE = {
+    "type": "object",
+    "externalDocs": {
+        "description": "AG-UI `Message`",
+        "url": "https://docs.ag-ui.com/concepts/messages",
+    },
+}
+
+
+class ChatHistory(BaseModel):
+    """A conversation with an agent, up to its last finished turn."""
+
+    # AG-UI's own messages, already in their wire form: the protocol documents them.
+    messages: Annotated[
+        list[dict[str, Any]], WithJsonSchema({"type": "array", "items": AG_UI_MESSAGE})
+    ] = Field(
+        description=(
+            "The conversation's messages, oldest first, as AG-UI messages. An assistant message "
+            "whose tool call has no `tool` message after it is a question still open. Ids are the "
+            "same on every load but not those the turns sent or streamed: replace the messages a "
+            "client holds with these rather than merging them."
+        ),
+        examples=[
+            [
+                {"id": "01a29bdf-722d-7721-a62d-aeff3423b6d5-0", "role": "user", "content": "Hi"},
+                {
+                    "id": "01a29bdf-722d-7721-a62d-af000d0c59c6-0",
+                    "role": "assistant",
+                    "content": "Hello, how can I help?",
+                },
+            ]
+        ],
+    )
+    last_run_id: str | None = Field(
+        description=(
+            "The run the conversation last ended with: the client's next turn sends it as "
+            "`parentRunId`. Null only for a conversation saved without run ids, whose next turn "
+            "sends no `parentRunId`."
+        ),
+        examples=["0a6f9e2c-5b1d-4c3e-8f7a-2d9b4e6c1a3f"],
+    )

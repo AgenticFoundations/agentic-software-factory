@@ -5,6 +5,7 @@ from asf_logging.config import configure_logging
 from fastapi import APIRouter, Depends, FastAPI
 
 from asf_project_runtime.api import agents, chats, health
+from asf_project_runtime.api.openapi import add_interaction_schemas
 from asf_project_runtime.api.responses import STATUS_CODES
 from asf_project_runtime.settings import LogSettings
 
@@ -34,4 +35,5 @@ def create_app() -> FastAPI:
     add_request_logging(app)
     add_problem_handlers(app, STATUS_CODES)
     app.include_router(public)
+    add_interaction_schemas(app)
     return app

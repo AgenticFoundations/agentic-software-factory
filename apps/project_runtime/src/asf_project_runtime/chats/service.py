@@ -1,105 +1,101 @@
-from collections.abc import AsyncGenerator, AsyncIterator
-from pathlib import Path
-from uuid import UUID, uuid4
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from contextlib import aclosing
+from dataclasses import dataclass
+from uuid import UUID
 
-from ag_ui.core import (
-    BaseEvent,
-    MessagesSnapshotEvent,
-    RunAgentInput,
-    RunFinishedEvent,
-    RunStartedEvent,
-)
-from asf_contracts.agents import PublishedAgent
+from ag_ui.core import BaseEvent, Message, RunAgentInput, ToolMessage, UserMessage
 from asf_contracts.capabilities import CHAT
-from asf_model_client import translate_model_errors
-from pydantic_ai.conversation_store import ConversationStore
+from pydantic_ai.messages import ModelRequest, UserContent, UserPromptPart, sanitize_messages
 from pydantic_ai.ui import NativeEvent
-from pydantic_ai.usage import UsageLimits
+from pydantic_ai.ui.ag_ui import AGUIAdapter
 
-from asf_project_runtime.agents.service import AgentBuilder, get_agent
-from asf_project_runtime.chats.adapter import ChatAdapter
-from asf_project_runtime.chats.errors import AgentCannotChatError, ConversationNotFoundError
+from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
+from asf_project_runtime.chats.errors import AgentCannotChatError, EmptyMessageError
+from asf_project_runtime.chats.event_stream import ChatEventStream
+from asf_project_runtime.engine.engine import RunRequest
 
-# Bounds one turn on the shared gateway; the stream's keep-alive holds the connection meanwhile.
-TURN_SECONDS = 600
-# PydanticAI's own default, per turn: a run counts on from its conversation's usage, so the
-# default alone would cap the whole conversation.
-TURN_REQUESTS = 50
+type Turn = UserMessage | list[ToolMessage]
 
 
-def chat_agent(agents_path: Path | None, agent_id: UUID) -> PublishedAgent:
-    agent = get_agent(agents_path, agent_id)
-    if CHAT not in agent.capabilities:
+@dataclass(frozen=True)
+class Chat:
+    messages: list[Message]
+    last_run_id: str | None
+
+
+def chat_agent(registry: AgentRegistry, agent_id: UUID) -> ServedAgent:
+    agent = registry.get_agent(agent_id)
+    if CHAT not in agent.definition.capabilities:
         raise AgentCannotChatError
     return agent
 
 
-async def check_thread(store: ConversationStore, thread_id: str, agent: PublishedAgent) -> None:
-    # Thread ids come from the client: another agent's conversation is refused, never continued.
-    record = await store.read_record(thread_id)
-    if record is not None and record.scope != _scope(agent):
-        raise ConversationNotFoundError
-
-
-async def chat(
-    build: AgentBuilder,
-    agent: PublishedAgent,
-    run_input: RunAgentInput,
-    *,
-    store: ConversationStore,
+async def start_chat(
+    agent: ServedAgent, run_input: RunAgentInput, turn: Turn
 ) -> AsyncGenerator[BaseEvent]:
-    # The history is the stored conversation; of the client's messages only its new turn is read.
-    # A turn is saved only when it finishes, so one cut off by a disconnect leaves no trace.
-    adapter = ChatAdapter(
-        agent=build(agent),
-        run_input=run_input,
-        conversation_store=store,
-        conversation_scope=_scope(agent),
+    run = await agent.start_run(
+        RunRequest(
+            conversation_id=run_input.thread_id,
+            run_id=run_input.run_id,
+            parent_run_id=run_input.parent_run_id,
+            prompt=_prompt(turn) if isinstance(turn, UserMessage) else None,
+            responses={}
+            if isinstance(turn, UserMessage)
+            else {response.tool_call_id: _response(response) for response in turn},
+        )
     )
-    record = await store.read_record(run_input.thread_id)
-    carried = record.usage.requests if record is not None else 0
-    native = adapter.run_stream_native(
-        timeout=TURN_SECONDS, usage_limits=UsageLimits(request_limit=carried + TURN_REQUESTS)
-    )
-    events = adapter.transform_stream(_translated(native))
-    try:
-        async for event in events:
-            yield event
-    finally:
-        await _close(events)
+    return _events(run_input, run)
 
 
-async def history(
-    store: ConversationStore, agent: PublishedAgent, thread_id: str
-) -> list[BaseEvent]:
-    conversation = await store.load(thread_id, scope=_scope(agent))
-    if conversation is None:
-        raise ConversationNotFoundError
-    messages = ChatAdapter.dump_messages(conversation.messages)
-    # Reading runs nothing, but AG-UI frames every message set in a run.
-    run_id = str(uuid4())
-    return [
-        RunStartedEvent(thread_id=thread_id, run_id=run_id),
-        MessagesSnapshotEvent(messages=messages),
-        RunFinishedEvent(thread_id=thread_id, run_id=run_id),
+async def history(agent: ServedAgent, thread_id: str) -> Chat:
+    entries = await agent.history(thread_id)
+    # Each stored message keeps its id for good, so a message is named the same on every load;
+    # one stored message can become several AG-UI messages, such as two tool results.
+    messages = [
+        message.model_copy(update={"id": f"{entry.id}-{index}"})
+        for entry in entries
+        for index, message in enumerate(AGUIAdapter.dump_messages([entry.message]))
     ]
+    return Chat(messages=messages, last_run_id=entries[-1].message.run_id)
 
 
-def _scope(agent: PublishedAgent) -> str:
-    return str(agent.id)
+def _prompt(message: UserMessage) -> str | Sequence[UserContent]:
+    # AG-UI content becomes the model's content, cleaned as any untrusted input. The loader takes a
+    # whole history, here of one message; its request is rebuilt without the metadata the loader
+    # writes, which the cleaning would warn about.
+    requests = [m for m in AGUIAdapter.load_messages([message]) if isinstance(m, ModelRequest)]
+    cleaned = sanitize_messages([ModelRequest(parts=request.parts) for request in requests])
+    prompt = next(
+        (p.content for r in cleaned for p in r.parts if isinstance(p, UserPromptPart)), ""
+    )
+    # Empty as sent, or once cleaning removed everything in it.
+    if not prompt or (isinstance(prompt, str) and not prompt.strip()):
+        raise EmptyMessageError
+    return prompt
 
 
-async def _translated(events: AsyncIterator[NativeEvent]) -> AsyncIterator[NativeEvent]:
-    try:
-        with translate_model_errors():
+def _response(message: ToolMessage) -> str | None:
+    # A failed tool result declines, as AG-UI clients report a tool the user refused.
+    # Content parts aren't JSON text, so they fail as any other malformed response does.
+    if message.error is not None:
+        return None
+    return message.content if isinstance(message.content, str) else ""
+
+
+async def _events(
+    run_input: RunAgentInput, run: AsyncGenerator[NativeEvent]
+) -> AsyncGenerator[BaseEvent]:
+    # Both closed at once when the client goes away, so the run stops then rather than whenever
+    # the generators are collected.
+    async with aclosing(run):
+        events = ChatEventStream(run_input).transform_stream(run)
+        try:
             async for event in events:
                 yield event
-    finally:
-        await _close(events)
+        finally:
+            await _close(events)
 
 
 async def _close(events: AsyncIterator[object]) -> None:
-    # Closed at once when the client goes away, so the run stops then rather than whenever the
-    # generator is collected.
     if isinstance(events, AsyncGenerator):
         await events.aclose()

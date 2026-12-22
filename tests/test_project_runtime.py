@@ -121,6 +121,22 @@ def test_without_an_agents_file_there_are_no_agents(
     assert start(project_runtime_app()).get("/public/agents").json() == {"items": []}
 
 
+def test_an_unusable_agents_file_keeps_the_agents_already_served(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: Start
+) -> None:
+    agents = tmp_path / "agents.yaml"
+    monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
+    client = start(project_runtime_app())
+    served = AGENT | {"permission_policy": "read_only"}
+    agents.write_text(yaml.safe_dump([served]))
+    assert client.get("/public/agents").json() == {"items": [AGENT]}
+    for unusable in ("- not: an agent\n", "[unclosed\n", "5\n", "[unclosed\n"):
+        agents.write_text(unusable)
+        assert client.get("/public/agents").json() == {"items": [AGENT]}
+    agents.write_text("[]")
+    assert client.get("/public/agents").json() == {"items": []}
+
+
 def test_an_unreadable_agents_file_is_an_internal_error_without_details(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
