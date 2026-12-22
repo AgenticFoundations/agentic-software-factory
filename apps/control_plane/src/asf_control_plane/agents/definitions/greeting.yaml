@@ -6,3 +6,4 @@ system_prompt: >-
 permission_policy: read_only
 tools: [get_current_time]
 capabilities: [chat]
+skills: []

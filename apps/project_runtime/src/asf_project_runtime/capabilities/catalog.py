@@ -1,5 +1,3 @@
-from functools import partial
-
 from asf_contracts.capabilities import CHAT, CODE_READ, CODE_WRITE
 
 from asf_project_runtime.capabilities.capability_registry import CapabilityRegistry
@@ -11,7 +9,9 @@ from asf_project_runtime.sandboxes.base import SandboxRunner
 
 def project_capabilities(sandboxes: SandboxRunner) -> CapabilityRegistry:
     registry = CapabilityRegistry()
-    registry.register(CHAT, ChatCapability)
-    registry.register(CODE_READ, partial(CodeReadCapability, sandboxes))
-    registry.register(CODE_WRITE, partial(CodeWriteCapability, sandboxes))
+    registry.register(CHAT, lambda _: ChatCapability())
+    registry.register(CODE_READ, lambda _: CodeReadCapability(sandboxes))
+    registry.register(
+        CODE_WRITE, lambda names: CodeWriteCapability(sandboxes, attended=CHAT in names)
+    )
     return registry
