@@ -77,7 +77,7 @@ sequenceDiagram
 
 ## Reach a runtime
 
-The forward is the same everywhere; only where the runtime answers differs. Deployed, each project's runtime is reached at its Service address in the cluster. In development (`ASF_RUNTIME_URL`), every project's requests go to the one runtime `make dev` runs on the host. The forward refuses projects being deleted or deleted, and otherwise forwards in any state: a runtime not up yet answers `503`.
+The forward is the same everywhere; only where the runtime answers differs. Deployed, each project's runtime is reached at its Service address in the cluster. In development (`ASF_RUNTIME_URL`), every project's requests go to the one runtime `make dev` runs on the host, which serves the agents and sandboxes of the project `ASF_DEV_PROJECT` names, following its agent changes in the cluster. The forward refuses projects being deleted or deleted, and otherwise forwards in any state: a runtime not up yet answers `503`.
 
 ```mermaid
 sequenceDiagram
