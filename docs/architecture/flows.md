@@ -61,18 +61,18 @@ sequenceDiagram
     participant SB as Sandbox
     participant LLM as LLM gateway
 
-    User->>CP: POST /projects/{id}/runtime/agents/{agent_id}/chat
+    User->>CP: POST /projects/{id}/runtime/agents/{agent_id}/chat (the new turn, parentRunId)
     CP->>RT: forward to /public/agents/{agent_id}/chat
-    RT->>RT: load session, append user message
-    loop until the agent answers
+    RT->>RT: load the conversation, check parentRunId is its last run
+    loop until the agent answers or asks the user
         RT->>LLM: model call with the gateway key
         LLM-->>RT: next step
         RT->>SB: exec tool (read, write, run)
         SB-->>RT: result
-        RT-->>User: stream tool step (via CP)
+        RT-->>User: stream the step (via CP)
     end
-    RT->>RT: save reply
-    RT-->>User: stream final reply (via CP)
+    RT->>RT: save the run
+    RT-->>User: RUN_FINISHED (via CP)
 ```
 
 ## Reach a runtime

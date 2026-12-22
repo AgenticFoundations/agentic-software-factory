@@ -70,13 +70,16 @@ interface Turn {
   readonly threadId: string;
   readonly runId: string;
   readonly parentRunId?: string;
-  readonly messages: { role: string; content: string; error?: string }[];
+  readonly messages: {
+    role: string;
+    content: string;
+    error?: string;
+    toolCallId?: string;
+  }[];
 }
 
 // Serves the agent and a thread never started; each chat turn is answered by the next reply in line.
-function serveChat(
-  ...replies: ((turn: Turn) => HttpResponse<string>)[]
-): Turn[] {
+function serveChat(...replies: ((turn: Turn) => Response)[]): Turn[] {
   const turns: Turn[] = [];
   serveProject();
   server.use(
@@ -112,6 +115,28 @@ async function send(chat: HTMLElement, text: string): Promise<void> {
     text,
   );
   await user.click(panel.getByRole("button", { name: "Send message" }));
+}
+
+async function answerBakers(
+  asked: (turn: Turn) => Response,
+): Promise<{ turns: Turn[]; card: HTMLElement }> {
+  const turns = serveChat(asked, (turn) =>
+    run(turn, ...reply("Bakers it is.")),
+  );
+  const user = userEvent.setup();
+  const panel = await openChat();
+  await send(panel, "Build me a shop");
+  const card = await within(panel).findByRole("region", {
+    name: "Questions for you",
+  });
+  const sendAnswers = await within(card).findByRole("button", {
+    name: "Send answers",
+  });
+  expect(sendAnswers).toBeDisabled();
+  await user.click(within(card).getByRole("radio", { name: "Bakers" }));
+  await user.click(sendAnswers);
+  expect(await within(panel).findByText("Bakers it is.")).toBeInTheDocument();
+  return { turns, card };
 }
 
 describe("agent chat", () => {
@@ -175,30 +200,116 @@ describe("agent chat", () => {
   });
 
   it("asks the agent's questions and answers with an AskUserResponse", async () => {
-    const turns = serveChat(
-      (turn) => run(turn, ...asking()),
-      (turn) => run(turn, ...reply("Bakers it is.")),
+    const { turns, card } = await answerBakers((turn) =>
+      run(turn, ...asking()),
     );
-    const user = userEvent.setup();
-    const panel = await openChat();
-    const chat = within(panel);
-    await send(panel, "Build me a shop");
-    const card = within(
-      await chat.findByRole("region", { name: "Questions for you" }),
-    );
-    const sendAnswers = await card.findByRole("button", {
-      name: "Send answers",
-    });
-    expect(sendAnswers).toBeDisabled();
-    await user.click(card.getByRole("radio", { name: "Bakers" }));
-    await user.click(sendAnswers);
-    expect(await chat.findByText("Bakers it is.")).toBeInTheDocument();
+    expect(turns[1]?.parentRunId).toBe(turns[0]?.runId);
+    expect(turns[1]?.messages).toHaveLength(1);
     const [answer] = turns[1]?.messages ?? [];
     expect(answer?.role).toBe("tool");
     expect(JSON.parse(answer?.content ?? "")).toStrictEqual({
       answers: [{ header: "Users", selected: ["Bakers"] }],
     });
-    expect(card.getByText("Bakers")).toBeInTheDocument();
+    expect(within(card).getByText("Bakers")).toBeInTheDocument();
+  });
+
+  it("answers only the questions, not the agent's own tools in the same step", async () => {
+    const { turns } = await answerBakers((turn) =>
+      run(
+        turn,
+        {
+          type: "TOOL_CALL_START",
+          toolCallId: "c1",
+          toolCallName: "get_current_time",
+          parentMessageId: "m1",
+        },
+        { type: "TOOL_CALL_ARGS", toolCallId: "c1", delta: "{}" },
+        { type: "TOOL_CALL_END", toolCallId: "c1" },
+        {
+          type: "TOOL_CALL_RESULT",
+          messageId: "r1",
+          toolCallId: "c1",
+          content: "12:00",
+        },
+        ...asking().map((event) => ({ ...event, parentMessageId: "m1" })),
+      ),
+    );
+    expect(turns[1]?.messages).toMatchObject([
+      { role: "tool", toolCallId: "q1" },
+    ]);
+  });
+
+  it("sends a failed turn's message again on its own, from the same run", async () => {
+    const turns = serveChat(
+      () =>
+        HttpResponse.json(
+          { detail: "The model gateway isn't answering." },
+          { status: 502 },
+        ),
+      (turn) => run(turn, ...reply("Here now.")),
+    );
+    const panel = await openChat();
+    const chat = within(panel);
+    await send(panel, "Hi");
+    expect(
+      await chat.findByText("The model gateway isn't answering."),
+    ).toBeInTheDocument();
+    await send(panel, "Hi again");
+    expect(await chat.findByText("Here now.")).toBeInTheDocument();
+    expect(turns[1]?.messages).toMatchObject([
+      { role: "user", content: "Hi again" },
+    ]);
+    expect(turns[1]?.messages).toHaveLength(1);
+    expect(turns[1]?.parentRunId).toBeUndefined();
+  });
+
+  it("reloads a conversation that changed and continues from its last run", async () => {
+    const turns = serveChat(
+      () =>
+        HttpResponse.json(
+          { detail: "The conversation changed: reload it." },
+          { status: 409 },
+        ),
+      (turn) => run(turn, ...reply("Caught up.")),
+    );
+    let loads = 0;
+    server.use(
+      http.get(`${chatUrl}/:threadId`, () => {
+        loads += 1;
+        return loads === 1
+          ? HttpResponse.json({ detail: "Not found." }, { status: 404 })
+          : HttpResponse.json({
+              last_run_id: "elsewhere",
+              messages: [
+                { id: "u1", role: "user", content: "From another tab" },
+                { id: "a1", role: "assistant", content: "Answered there." },
+              ],
+            });
+      }),
+    );
+    const user = userEvent.setup();
+    const panel = await openChat();
+    const chat = within(panel);
+    await send(panel, "Hi");
+    expect(
+      await chat.findByText("The conversation changed: reload it."),
+    ).toBeInTheDocument();
+    await user.click(chat.getByRole("button", { name: "Reload conversation" }));
+    expect(await chat.findByText("Answered there.")).toBeInTheDocument();
+    await send(panel, "Hi");
+    expect(await chat.findByText("Caught up.")).toBeInTheDocument();
+    expect(turns[1]?.parentRunId).toBe("elsewhere");
+  });
+
+  it("shows an image in a reply as its text, without loading it", async () => {
+    serveChat((turn) =>
+      run(turn, ...reply("![the plan](https://elsewhere.example/p?d=secret)")),
+    );
+    const panel = await openChat();
+    const chat = within(panel);
+    await send(panel, "Hi");
+    expect(await chat.findByText("the plan")).toBeInTheDocument();
+    expect(chat.queryByRole("img")).not.toBeInTheDocument();
   });
 
   it("sends what the user writes instead of answering on its own", async () => {

@@ -43,7 +43,8 @@ function writeOpenApi(module: string, openApiFile: string): void {
   });
 }
 
-// Orval reads OpenAPI 3.1, which has no `itemSchema` (3.2's schema for each server-sent event).
+// FastAPI emits 3.2's `itemSchema` (each server-sent event's schema) in its 3.1 document, which
+// Orval's validator rejects.
 function withoutItemSchemas(
   responses: Operation["responses"],
 ): Operation["responses"] {
@@ -80,7 +81,7 @@ interface RuntimeOpenApi {
   };
 }
 
-// The tool each kind of question is asked with, by its request schema, as the runtime publishes it.
+// The tool each interaction is asked with, keyed by its request schema's name.
 function writeInteractionTools(openApiFile: string): void {
   const spec = JSON.parse(readFileSync(openApiFile, "utf8")) as RuntimeOpenApi;
   const tools = Object.fromEntries(
@@ -188,6 +189,22 @@ try {
   writeInteractionTools(runtime);
   forwardRuntimePaths(runtime);
   await generateClient(runtime, "runtime");
+  // Every component schema, including the interactions' formats, which no route takes or returns.
+  await generate(
+    {
+      input: runtime,
+      output: {
+        client: "zod",
+        schemas: {
+          type: "zod",
+          path: path.join(webDirectory, "src/api/generated/runtime.zod.ts"),
+          mode: "single",
+        },
+      },
+    },
+    webDirectory,
+    { throwOnError: true },
+  );
 } finally {
   rmSync(temporaryDirectory, { recursive: true, force: true });
 }

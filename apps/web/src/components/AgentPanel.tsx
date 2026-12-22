@@ -8,9 +8,16 @@ import Typography from "@mui/material/Typography";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { type JSX, lazy, type ReactNode, Suspense, useState } from "react";
 
-import { type ProjectAgent, useListAgents } from "@/api/generated/runtime";
+import {
+  type ChatHistory,
+  getChat,
+  getGetChatQueryKey,
+  type ProjectAgent,
+  ProjectAgentCapabilitiesItem,
+  useListAgents,
+} from "@/api/generated/runtime";
+import { ApiError } from "@/api/request";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { loadChat } from "@/components/chatConnection";
 import { EmptyState } from "@/components/EmptyState";
 import { RetryAlert } from "@/components/RetryAlert";
 import { useCurrentProject } from "@/components/useCurrentProject";
@@ -21,7 +28,6 @@ const ChatThread = lazy(async () => {
   return { default: thread };
 });
 
-const CHAT = "chat";
 const THREAD_KEY = "asf-chat-thread";
 
 // One conversation per agent and browser: the runtime lists no threads, so the browser keeps its id.
@@ -32,6 +38,22 @@ function threadIdFor(agentId: string): string {
   const created = crypto.randomUUID();
   localStorage.setItem(key, created);
   return created;
+}
+
+async function loadChat(
+  projectId: string,
+  agentId: string,
+  threadId: string,
+): Promise<ChatHistory> {
+  try {
+    return await getChat(projectId, agentId, threadId);
+  } catch (error) {
+    // A thread is saved with its first finished turn; until then the runtime doesn't know it.
+    if (error instanceof ApiError && error.status === 404) {
+      return { messages: [], last_run_id: null };
+    }
+    throw error;
+  }
 }
 
 function Centered({ children }: { readonly children: ReactNode }): JSX.Element {
@@ -60,23 +82,23 @@ function Conversation({
   readonly agent: ProjectAgent;
 }): JSX.Element {
   const [threadId] = useState(() => threadIdFor(agent.id));
-  const history = useQuery(
+  const chat = useQuery(
     queryOptions({
-      queryKey: ["chat", projectId, agent.id, threadId],
+      queryKey: getGetChatQueryKey(projectId, agent.id, threadId),
       queryFn: () => loadChat(projectId, agent.id, threadId),
       // The live thread owns the messages once loaded; refetching would replace a turn in flight.
       staleTime: Infinity,
       gcTime: 0,
     }),
   );
-  if (history.isPending) return <Loading label="Loading the conversation" />;
-  if (history.isError)
+  if (chat.isPending) return <Loading label="Loading the conversation" />;
+  if (chat.isError)
     return (
       <Centered>
         <RetryAlert
-          message={`Couldn't load the conversation. ${history.error.message}`}
+          message={`Couldn't load the conversation. ${chat.error.message}`}
           onRetry={() => {
-            void history.refetch();
+            void chat.refetch();
           }}
         />
       </Centered>
@@ -84,11 +106,16 @@ function Conversation({
   return (
     <Suspense fallback={<Loading label="Loading the conversation" />}>
       <ChatThread
+        // A reload starts the thread again from the conversation as the runtime saved it.
+        key={chat.dataUpdatedAt}
         projectId={projectId}
         agentId={agent.id}
         agentName={agent.name}
         threadId={threadId}
-        chat={history.data}
+        chat={chat.data}
+        onReload={() => {
+          void chat.refetch();
+        }}
       />
     </Suspense>
   );
@@ -155,7 +182,7 @@ export function AgentPanel({
   const isActive = project.state === "active";
   const agents = useListAgents(project.id, { query: { enabled: isActive } });
   const chatAgents = (agents.data?.items ?? []).filter((agent) =>
-    agent.capabilities.includes(CHAT),
+    agent.capabilities.includes(ProjectAgentCapabilitiesItem.chat),
   );
   const [pickedId, setPickedId] = useState<string>();
   const current =

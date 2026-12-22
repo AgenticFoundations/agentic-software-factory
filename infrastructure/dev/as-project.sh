@@ -6,28 +6,32 @@
 set -euo pipefail
 
 if [[ -n "${ASF_DEV_PROJECT:-}" ]]; then
-  kube=(kubectl --context "$ASF_KUBE_CONTEXT" --namespace "asf-$ASF_DEV_PROJECT")
+  # Required: an empty context would be kubectl's current one, which may be a deployed cluster.
+  context="${ASF_KUBE_CONTEXT:?Set ASF_KUBE_CONTEXT in .env to the dev cluster.}"
+  kube=(kubectl --context "$context" --namespace "asf-$ASF_DEV_PROJECT" --request-timeout=5s)
   if ! ASF_PROJECT_ID=$("${kube[@]}" get deployment runtime \
-    -o 'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="ASF_PROJECT_ID")].value}'); then
-    echo "No project with the slug $ASF_DEV_PROJECT in the cluster: set ASF_DEV_PROJECT in .env." >&2
+    -o 'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="ASF_PROJECT_ID")].value}') ||
+    [[ -z "$ASF_PROJECT_ID" ]]; then
+    echo "Couldn't read the project $ASF_DEV_PROJECT from $context: check ASF_DEV_PROJECT in .env and that the cluster runs." >&2
     exit 1
   fi
-  definitions="$ASF_DATA_PATH/agents"
-  mkdir -p "$definitions"
-  export ASF_PROJECT_ID
-  export ASF_AGENTS_PATH="$definitions/agents.yaml"
-  export ASF_PERMISSION_POLICIES_PATH="$definitions/policies.yaml"
+  agents="$ASF_DATA_PATH/agents.yaml"
+  mkdir -p "$ASF_DATA_PATH"
+  export ASF_PROJECT_ID ASF_AGENTS_PATH="$agents"
 
-  copy_definitions() {
-    for file in agents.yaml policies.yaml; do
-      "${kube[@]}" get configmap agents -o "jsonpath={.data.${file//./\\.}}" >"$definitions/$file.new"
-      # Replaced in one step: the runtime reads the file on every request.
-      mv "$definitions/$file.new" "$definitions/$file"
-    done
+  copy_agents() {
+    # A failed or empty read keeps the last good copy, which is replaced in one step: the runtime
+    # reads the file on every request.
+    "${kube[@]}" get configmap agents -o 'jsonpath={.data.agents\.yaml}' >"$agents.new" &&
+      [[ -s "$agents.new" ]] &&
+      mv "$agents.new" "$agents"
   }
-  copy_definitions
-  # The control plane rewrites the ConfigMap when agents are added or removed.
-  while sleep 2; do copy_definitions || true; done &
+  copy_agents
+  # The control plane rewrites the ConfigMap when agents are added or removed. While the cluster
+  # is away, the runtime keeps the last copy and the errors stay quiet.
+  while sleep 2; do copy_agents 2>/dev/null || true; done &
+  copying=$!
+  trap 'kill "$copying"' EXIT
 fi
 
-exec "$@"
+"$@"

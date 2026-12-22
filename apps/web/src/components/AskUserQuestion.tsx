@@ -14,11 +14,8 @@ import Typography from "@mui/material/Typography";
 import type { JSX, ReactNode } from "react";
 import { type Control, Controller, useForm, useWatch } from "react-hook-form";
 
-import type {
-  AskUserRequest,
-  AskUserResponse,
-  Question,
-} from "@/api/generated/runtime";
+import type { AskUserResponse, Question } from "@/api/generated/runtime";
+import { AskUserRequest } from "@/api/generated/runtime.zod";
 import {
   answerOf,
   draftKey,
@@ -28,16 +25,14 @@ import {
   toResponse,
 } from "@/components/askUserAnswers";
 
-type QuestionArguments = Partial<Pick<AskUserRequest, "questions">>;
-
 interface Choice {
   readonly value: string;
   readonly label: ReactNode;
 }
 
 function choicesOf(question: Question): Choice[] {
-  return question.options.map((option, index) => ({
-    value: String(index),
+  return question.options.map((option) => ({
+    value: option.label,
     label: (
       <span className="flex flex-col py-0.5">
         <Typography variant="body2">{option.label}</Typography>
@@ -126,7 +121,7 @@ function QuestionForm({
     defaultValues: emptyDrafts(questions),
   });
   const drafts = useWatch({ control });
-  // Every question has a draft from the start.
+  // Drafts exist for every question from the start, so checking them all checks every question.
   const isComplete = Object.values(drafts).every((draft) => isAnswered(draft));
   return (
     <form
@@ -220,8 +215,10 @@ export function AskUserQuestion({
   result,
   status,
   addResult,
-}: ToolCallMessagePartProps<QuestionArguments>): JSX.Element {
-  const questions = args.questions ?? [];
+}: ToolCallMessagePartProps): JSX.Element {
+  // Arguments stream in as the model writes them; they are questions only once they fit the format.
+  const request = AskUserRequest.safeParse(args);
+  const questions = request.success ? request.data.questions : [];
   let body: JSX.Element;
   if (result !== undefined || status.type === "incomplete") {
     body = <Answers questions={questions} result={result} />;

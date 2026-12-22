@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-import type { AskUserResponse, Question } from "@/api/generated/runtime";
+import type { Question } from "@/api/generated/runtime";
+import { AskUserResponse } from "@/api/generated/runtime.zod";
 
-// Picks are option indices, so a label never has to survive as a form value.
 export interface Draft {
   readonly picked: string[];
   readonly own: string;
@@ -11,14 +11,7 @@ export type Drafts = Record<string, Draft>;
 
 export const NOT_ANSWERED = "Not answered";
 
-const sentAnswer = z.object({
-  header: z.string(),
-  selected: z.array(z.string()).optional(),
-  custom_answer: z.string().nullish(),
-});
-// What the user sent from this page.
-const sent = z.object({ answers: z.array(sentAnswer) });
-// The runtime's rendering of it, which a reloaded chat carries.
+// The runtime's rendering of the answers, which a reloaded chat carries.
 const rendered = z.record(z.string(), z.array(z.string()));
 
 export function draftKey(index: number): string {
@@ -47,13 +40,9 @@ export function toResponse(
     answers: questions.map((question, index) => {
       const draft = drafts[draftKey(index)] ?? emptyDraft();
       const own = draft.own.trim();
-      if (own !== "") return { header: question.header, custom_answer: own };
-      return {
-        header: question.header,
-        selected: draft.picked.map(
-          (pick) => question.options[Number(pick)]?.label ?? pick,
-        ),
-      };
+      return own === ""
+        ? { header: question.header, selected: draft.picked }
+        : { header: question.header, custom_answer: own };
     }),
   };
 }
@@ -69,15 +58,13 @@ function parsed(result: unknown): unknown {
 
 export function answerOf(result: unknown, header: string): string {
   const value = parsed(result);
-  const fromPage = sent.safeParse(value);
-  if (fromPage.success) {
-    const answer = fromPage.data.answers.find((a) => a.header === header);
-    return (
-      answer?.custom_answer ?? answer?.selected?.join(", ") ?? NOT_ANSWERED
-    );
-  }
+  // First: the response format fills in defaults, so the rendering would pass as an empty response.
   const fromRuntime = rendered.safeParse(value);
-  return fromRuntime.success
-    ? (fromRuntime.data[header]?.join(", ") ?? NOT_ANSWERED)
-    : NOT_ANSWERED;
+  if (fromRuntime.success) {
+    return fromRuntime.data[header]?.join(", ") ?? NOT_ANSWERED;
+  }
+  const fromPage = AskUserResponse.safeParse(value);
+  if (!fromPage.success) return NOT_ANSWERED;
+  const answer = fromPage.data.answers.find((a) => a.header === header);
+  return answer?.custom_answer ?? answer?.selected.join(", ") ?? NOT_ANSWERED;
 }

@@ -55,16 +55,26 @@ const UI_RESTRICTIONS = [
       "The UI reaches only its own origin: the control plane API and its runtime forward.",
   },
 ];
+const THROUGH_API = (name: string): { name: string; message: string } => ({
+  name,
+  message:
+    "Network access goes through src/api, so every request uses the shared client.",
+});
 const NETWORK_GLOBALS = [
   "fetch",
   "WebSocket",
   "EventSource",
   "XMLHttpRequest",
-].map((name) => ({
-  name,
-  message:
-    "Network access goes through src/api, so every request uses the shared client.",
-}));
+].map((name) => THROUGH_API(name));
+
+const RELATIVE_IMPORTS = {
+  group: ["./*", "../*"],
+  message: "Import from '@/…' instead of a relative path.",
+};
+// The AG-UI client sends its own requests.
+const CHAT_TRANSPORT = ["@ag-ui/client", "@assistant-ui/react-ag-ui"].map(
+  (name) => THROUGH_API(name),
+);
 
 export default defineConfig(
   globalIgnores([
@@ -117,17 +127,7 @@ export default defineConfig(
       "no-param-reassign": "error",
       "object-shorthand": "error",
       "prefer-template": "error",
-      "no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              group: ["./*", "../*"],
-              message: "Import from '@/…' instead of a relative path.",
-            },
-          ],
-        },
-      ],
+      "no-restricted-imports": ["error", { patterns: [RELATIVE_IMPORTS] }],
 
       "@typescript-eslint/consistent-type-imports": "error",
       "@typescript-eslint/explicit-module-boundary-types": "error",
@@ -242,6 +242,10 @@ export default defineConfig(
         ...UI_RESTRICTIONS,
       ],
       "no-restricted-globals": ["error", ...NETWORK_GLOBALS],
+      "no-restricted-imports": [
+        "error",
+        { patterns: [RELATIVE_IMPORTS], paths: CHAT_TRANSPORT },
+      ],
     },
   },
   {
@@ -250,7 +254,10 @@ export default defineConfig(
   },
   {
     files: ["src/api/**"],
-    rules: { "no-restricted-globals": "off" },
+    rules: {
+      "no-restricted-globals": "off",
+      "no-restricted-imports": ["error", { patterns: [RELATIVE_IMPORTS] }],
+    },
   },
   {
     files: TEST_FILES,

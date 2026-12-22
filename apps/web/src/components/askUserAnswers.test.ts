@@ -27,8 +27,8 @@ describe("ask user answers", () => {
   it("answers with the picked labels, or the user's own words instead", () => {
     expect(
       toResponse(questions, {
-        q0: { picked: ["0", "1"], own: "" },
-        q1: { picked: ["0"], own: "  Something cosy  " },
+        q0: { picked: ["Bakers", "Shoppers"], own: "" },
+        q1: { picked: ["Warm"], own: "  Something cosy  " },
       }),
     ).toStrictEqual({
       answers: [
@@ -45,7 +45,7 @@ describe("ask user answers", () => {
       false,
     ]);
     expect(isAnswered({ picked: [], own: " ".repeat(3) })).toBe(false);
-    expect(isAnswered({ picked: ["1"], own: "" })).toBe(true);
+    expect(isAnswered({ picked: ["Minimal"], own: "" })).toBe(true);
     expect(isAnswered({ picked: [], own: "Mine" })).toBe(true);
   });
 
@@ -74,7 +74,19 @@ describe("ask user answers", () => {
     },
     {
       name: "the runtime's decline text",
-      result: "The user declined to answer.",
+      result:
+        "The user declined to answer. Continue without the answer, or ask differently if it is essential.",
+      expected: NOT_ANSWERED,
+    },
+    {
+      name: "a question the user answered by writing instead",
+      result:
+        "The user didn't pick an option and wrote the message that follows instead; it may answer this question in their own words.",
+      expected: NOT_ANSWERED,
+    },
+    {
+      name: "the cancelled result assistant-ui writes when the user types instead",
+      result: { error: "Tool call cancelled by user" },
       expected: NOT_ANSWERED,
     },
   ])("shows $name", ({ result, expected }) => {
