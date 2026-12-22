@@ -25,6 +25,7 @@ CODER = PublishedAgent.model_validate(
         "system_prompt": "Do what you are asked.",
         "tools": [],
         "capabilities": ["code_write"],
+        "skills": [],
         "permission_policy": "code",
     }
 )

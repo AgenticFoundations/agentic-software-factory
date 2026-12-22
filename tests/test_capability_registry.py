@@ -41,6 +41,7 @@ async def seen_by_model(
             "tools": tools,
             "tool_overrides": tool_overrides or {},
             "capabilities": capabilities,
+            "skills": [],
             "permission_policy": "code",
         }
     )

@@ -420,6 +420,7 @@ def test_agent_changes_reach_the_runtime_without_a_restart(
         system_prompt="Be brief.",
         tools=(),
         capabilities=("chat",),
+        skills=(),
         permission_policy="code",
     )
     generation = read_runtime(api_client, "deployment", name)["metadata"]["generation"]
@@ -434,6 +435,7 @@ def test_agent_changes_reach_the_runtime_without_a_restart(
             "tools": [],
             "tool_overrides": {},
             "capabilities": ["chat"],
+            "skills": [],
             "permission_policy": "code",
         }
     ]

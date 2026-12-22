@@ -6,3 +6,4 @@ system_prompt: >-
 permission_policy: code
 tools: []
 capabilities: [code_write]
+skills: [verify-change]

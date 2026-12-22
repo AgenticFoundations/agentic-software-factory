@@ -34,6 +34,7 @@ def agent(**overrides: object) -> PublishedAgent:
             "system_prompt": "Implement one issue.",
             "tools": (),
             "capabilities": (),
+            "skills": (),
             "permission_policy": "code",
             **overrides,
         }
@@ -73,6 +74,7 @@ def test_a_v02_runtime_still_reads_a_published_agent() -> None:
         pytest.param({"permission_policy": "reviewer"}, ("reviewer",), id="unknown policy"),
         pytest.param({"tools": ["get_current_time", "deploy"]}, ("deploy",), id="unknown tool"),
         pytest.param({"capabilities": ["chat", "review"]}, ("review",), id="unknown capability"),
+        pytest.param({"skills": ["deploy-app"]}, ("deploy-app",), id="unknown skill"),
         pytest.param(
             {"tool_overrides": {"deploy": {"name": "ship"}}}, ("deploy",), id="unknown override"
         ),
@@ -83,7 +85,7 @@ def test_a_v02_runtime_still_reads_a_published_agent() -> None:
         ),
     ],
 )
-def test_an_unknown_policy_tool_or_capability_refuses_only_that_agent(
+def test_an_unknown_policy_tool_capability_or_skill_refuses_only_that_agent(
     fields: dict[str, object], unknown: tuple[str, ...]
 ) -> None:
     known = agent(tools=("get_current_time",), capabilities=("chat",))
@@ -97,6 +99,7 @@ def test_an_unknown_policy_tool_or_capability_refuses_only_that_agent(
             "system_prompt": "Review the change.",
             "tools": [],
             "capabilities": [],
+            "skills": [],
             "permission_policy": "code",
             **fields,
         }

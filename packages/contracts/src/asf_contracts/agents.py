@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from asf_contracts.capabilities import CapabilityName
 from asf_contracts.policies import PolicyName
+from asf_contracts.skills import SkillName
 from asf_contracts.tools import ToolName
 
 
@@ -41,6 +42,7 @@ class PublishedAgent(BaseModel):
     tools: tuple[ToolName, ...]
     tool_overrides: Mapping[ToolName, ToolOverride] = Field(default_factory=dict)
     capabilities: tuple[CapabilityName, ...]
+    skills: tuple[SkillName, ...]
     permission_policy: PolicyName
 
 
@@ -57,7 +59,7 @@ def dump_agents(agents: Sequence[PublishedAgent]) -> str:
     return yaml.safe_dump([agent.model_dump(mode="json") for agent in agents], sort_keys=False)
 
 
-EXTENSIBLE = ("permission_policy", "tools", "tool_overrides", "capabilities")
+EXTENSIBLE = ("permission_policy", "tools", "tool_overrides", "capabilities", "skills")
 NOT_YAML = "The agent definitions are not valid YAML."
 NOT_A_LIST = "The agent definitions are not a list."
 
@@ -79,8 +81,8 @@ def load_agents(text: str) -> tuple[list[PublishedAgent], list[RefusedAgent]]:
         try:
             agents.append(PublishedAgent.model_validate(item))
         except ValidationError as exc:
-            # A newer control plane may publish a policy, tool or capability this harness doesn't
-            # know; it can't honour that, so it refuses only that agent.
+            # A newer control plane may publish a policy, tool, capability or skill this harness
+            # doesn't know; it can't honour that, so it refuses only that agent.
             errors = exc.errors()
             if not all(
                 error["type"] == "literal_error" and error["loc"][0] in EXTENSIBLE

@@ -32,6 +32,7 @@ from asf_project_runtime.engine.errors import (
     RunIdTakenError,
 )
 from asf_project_runtime.interactions.kinds import INTERACTIONS
+from asf_project_runtime.skills.skill_library import agent_skills
 from asf_project_runtime.tools.tool_registry import ToolRegistry
 
 # Bounds what each response can generate on the shared gateway.
@@ -74,7 +75,7 @@ def build_agent(
         # Asking the user ends the run with the call open; the user's response resumes it.
         output_type=[str, DeferredToolRequests],
         instructions=agent.system_prompt,
-        capabilities=capabilities.resolve(agent.capabilities),
+        capabilities=[*capabilities.resolve(agent.capabilities), agent_skills(agent.skills)],
         toolsets=[tools.resolve(agent.tools, agent.tool_overrides)],
         retries={"tools": TOOL_RETRIES},
         tool_timeout=TOOL_SECONDS,

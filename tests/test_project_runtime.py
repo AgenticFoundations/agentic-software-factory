@@ -24,6 +24,8 @@ AGENT = {
     "tools": [],
     "capabilities": ["chat"],
 }
+# As the control plane publishes it; the API leaves out the policy and skills.
+SERVED = AGENT | {"permission_policy": "read_only", "skills": []}
 
 
 def unused_model(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
@@ -88,7 +90,7 @@ def test_agents_are_read_from_the_file_on_every_request(
     client = start(project_runtime_app())
     agents.write_text("[]")
     assert client.get("/public/agents").json() == {"items": []}
-    agents.write_text(yaml.safe_dump([AGENT | {"permission_policy": "read_only"}]))
+    agents.write_text(yaml.safe_dump([SERVED]))
     assert client.get("/public/agents").json() == {"items": [AGENT]}
 
 
@@ -102,8 +104,9 @@ def test_an_agent_with_an_unknown_policy_is_not_served(
         "id": "6a2e9d4c-1b7f-4a3e-9c5d-8e0f2b6a4d1c",
         "name": "reviewer-1",
         "permission_policy": "reviewer",
+        "skills": [],
     }
-    agents.write_text(yaml.safe_dump([AGENT | {"permission_policy": "read_only"}, refused]))
+    agents.write_text(yaml.safe_dump([SERVED, refused]))
     assert client.get("/public/agents").json() == {"items": [AGENT]}
     chat = {
         "threadId": "t1",
@@ -127,8 +130,7 @@ def test_an_unusable_agents_file_keeps_the_agents_already_served(
     agents = tmp_path / "agents.yaml"
     monkeypatch.setenv("ASF_AGENTS_PATH", str(agents))
     client = start(project_runtime_app())
-    served = AGENT | {"permission_policy": "read_only"}
-    agents.write_text(yaml.safe_dump([served]))
+    agents.write_text(yaml.safe_dump([SERVED]))
     assert client.get("/public/agents").json() == {"items": [AGENT]}
     for unusable in ("- not: an agent\n", "[unclosed\n", "5\n", "[unclosed\n"):
         agents.write_text(unusable)

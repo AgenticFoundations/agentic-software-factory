@@ -30,6 +30,12 @@ def test_the_catalog_lists_and_gets_definitions(client: TestClient) -> None:
     assert (greeting["tools"], greeting["capabilities"]) == (["get_current_time"], ["chat"])
     developer = client.get("/api/v1/agents/developer").json()
     assert (developer["tools"], developer["capabilities"]) == ([], ["code_write"])
+    manager = client.get("/api/v1/agents/product-manager").json()
+    assert manager["permission_policy"] == "docs_only"
+    assert (manager["tools"], manager["capabilities"]) == (
+        ["get_current_time"],
+        ["chat", "code_write"],
+    )
     missing = client.get("/api/v1/agents/nope")
     assert (missing.status_code, missing.json()["detail"]) == (
         404,
@@ -164,12 +170,12 @@ def test_a_deleted_projects_agents_can_be_read_but_not_changed(
 def test_catalog_files_are_keyed_by_name_and_reject_unknown_fields(tmp_path: Path) -> None:
     (tmp_path / "helper.yaml").write_text(
         "name: Helper\ndescription: Helps.\nsystem_prompt: Be kind.\n"
-        "permission_policy: read_only\ntools: []\ncapabilities: [chat]\n"
+        "permission_policy: read_only\ntools: []\ncapabilities: [chat]\nskills: []\n"
     )
     assert load_catalog(tmp_path)["helper"].key == "helper"
     (tmp_path / "typo.yaml").write_text(
         "name: T\ndescription: T.\nsystem_promt: T\n"
-        "permission_policy: read_only\ntools: []\ncapabilities: []\n"
+        "permission_policy: read_only\ntools: []\ncapabilities: []\nskills: []\n"
     )
     with pytest.raises(ValidationError, match="system_promt"):
         load_catalog(tmp_path)
@@ -220,7 +226,7 @@ def test_removing_from_a_deleted_project_is_409_even_for_an_unknown_agent(
 def test_catalog_file_names_must_be_valid_keys(tmp_path: Path) -> None:
     (tmp_path / "Bad_Name.yaml").write_text(
         "name: B\ndescription: B.\nsystem_prompt: B\n"
-        "permission_policy: read_only\ntools: []\ncapabilities: []\n"
+        "permission_policy: read_only\ntools: []\ncapabilities: []\nskills: []\n"
     )
     with pytest.raises(ValidationError, match="key"):
         load_catalog(tmp_path)
@@ -229,33 +235,39 @@ def test_catalog_file_names_must_be_valid_keys(tmp_path: Path) -> None:
 LOAD_ERRORS = [
     pytest.param(
         "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: sandbox\n"
-        "tools: []\ncapabilities: []\n",
+        "tools: []\ncapabilities: []\nskills: []\n",
         "Input should be",
         id="unknown-permission-policy",
     ),
     pytest.param(
         "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: code\n"
-        "tools: [run_command]\ncapabilities: []\n",
+        "tools: [run_command]\ncapabilities: []\nskills: []\n",
         "Input should be",
         id="unknown-tool",
     ),
     pytest.param(
         "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: code\n"
-        "tools: [get_current_time]\ncapabilities: []\n"
+        "tools: []\ncapabilities: []\nskills: [deploy-app]\n",
+        "Input should be",
+        id="unknown-skill",
+    ),
+    pytest.param(
+        "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: code\n"
+        "tools: [get_current_time]\ncapabilities: []\nskills: []\n"
         "tool_overrides: {get_current_time: {descripton: The time.}}\n",
         "descripton",
         id="override-typo",
     ),
     pytest.param(
         "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: code\n"
-        "tools: []\ncapabilities: []\n"
+        "tools: []\ncapabilities: []\nskills: []\n"
         "tool_overrides: {get_current_time: {name: now}}\n",
         "not listed in tools",
         id="override-for-unlisted-tool",
     ),
     pytest.param(
         "name: H\ndescription: H.\nsystem_prompt: H\npermission_policy: code\n"
-        "tools: [get_current_time]\ncapabilities: []\n"
+        "tools: [get_current_time]\ncapabilities: []\nskills: []\n"
         "tool_overrides: {get_current_time: {name: what time}}\n",
         "should match pattern",
         id="override-name-a-model-cannot-call",
@@ -272,11 +284,14 @@ def test_a_bad_definition_stops_the_control_plane_from_starting(
         load_catalog(tmp_path)
 
 
-def test_published_agents_carry_their_policy(client: TestClient, engine: Engine) -> None:
+def test_published_agents_carry_their_policy_and_skills(client: TestClient, engine: Engine) -> None:
     project_id = create_project(client)["id"]
     add(client, project_id)
     add(client, project_id, agent_key="developer")
     with engine.begin() as connection:
         published = published_agents(connection)
-    names = {agent.name: agent.permission_policy for agent in published[next(iter(published))]}
-    assert names == {"greeting-1": "read_only", "developer-1": "code"}
+    names = {
+        agent.name: (agent.permission_policy, agent.skills)
+        for agent in published[next(iter(published))]
+    }
+    assert names == {"greeting-1": ("read_only", ()), "developer-1": ("code", ("verify-change",))}

@@ -58,6 +58,7 @@ PM = {
     "system_prompt": "Collect the business requirements.",
     "tools": [],
     "capabilities": ["chat"],
+    "skills": [],
     "permission_policy": "read_only",
 }
 CODER = PM | {
