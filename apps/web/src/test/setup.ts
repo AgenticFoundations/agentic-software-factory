@@ -1,9 +1,16 @@
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
 
 import { server } from "@/test/server";
+
+// jsdom lays nothing out, so there is never a size change to report; the chat's viewport needs the API.
+class NoResizeObserver {
+  observe = vi.fn();
+  unobserve = vi.fn();
+  disconnect = vi.fn();
+}
 
 const unhandledRequests: string[] = [];
 
@@ -22,6 +29,10 @@ beforeAll(() => {
       defaults.error();
     },
   });
+});
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", NoResizeObserver);
 });
 
 afterEach(() => {

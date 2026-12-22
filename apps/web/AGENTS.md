@@ -1,6 +1,6 @@
 # Web
 
-React, strict TypeScript, Vite and pnpm. Use MUI with Material icons, Tailwind for layout, TanStack Router for file routes and TanStack Query for REST server state. REST hooks are generated from the control plane's OpenAPI document with Orval; after an API change, run `pnpm generate:api` and commit `src/api/generated` (`make check` fails while it is stale).
+React, strict TypeScript, Vite and pnpm. Use MUI with Material icons, Tailwind for layout, TanStack Router for file routes and TanStack Query for REST server state. REST hooks are generated with Orval from the control plane's OpenAPI document and the project runtime's (its public routes, at their forwarded paths); after an API change, run `pnpm generate:api` and commit `src/api/generated` (`make check` fails while it is stale).
 
 Use assistant-ui and its Markdown renderer for runtime chat. Project content stays in the project runtime. The UI reaches runtimes, agents and previews only through the control plane's `/runtime/*` forward, never a runtime, sandbox or preview origin directly.
 
