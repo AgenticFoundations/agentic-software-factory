@@ -122,4 +122,4 @@ flowchart LR
 | Control plane database | Postgres (SQLAlchemy, Alembic) |
 | Project store | SQLite on the project's volume |
 | Orchestration | Kubernetes (k3d locally), official Python client, behind the control plane's technology-neutral `Resources` interface |
-| Web UI | React, TypeScript, Vite, MUI, Tailwind, TanStack Router and Query; a client generated from the control plane's OpenAPI with Orval; built files served by the control plane |
+| Web UI | React, TypeScript, Vite, MUI, Tailwind, TanStack Router and Query; clients generated with Orval from the control plane's OpenAPI and a runtime's (its public routes, as forwarded); chat through assistant-ui on the stock AG-UI client; built files served by the control plane |

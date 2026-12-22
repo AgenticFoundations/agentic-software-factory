@@ -41,7 +41,7 @@ check: ## Lint, format, types, secrets, dead code, duplication, boundaries, depe
 	uv export --frozen --no-emit-workspace --quiet | uv run pip-audit --disable-pip -r /dev/stdin $(AUDIT_IGNORE)
 	uv run pytest
 	pnpm --dir $(WEB_DIR) generate:api
-	@test -z "$$(git status --porcelain -- $(WEB_DIR)/src/api/generated)" || { git status --short -- $(WEB_DIR)/src/api/generated; echo "The generated API client is out of date with the control plane; commit the regenerated files."; exit 1; }
+	@test -z "$$(git status --porcelain -- $(WEB_DIR)/src/api/generated)" || { git status --short -- $(WEB_DIR)/src/api/generated; echo "The generated API clients are out of date; commit the regenerated files."; exit 1; }
 	pnpm --dir $(WEB_DIR) check
 
 build: ## Build the artifacts without publishing them: Python packages (wheels), the web UI, the container images
@@ -55,7 +55,7 @@ dev: dc-up ## Start dependencies, migrate, run the API, the project runtime and 
 	$(ALEMBIC) upgrade head
 	$(DEV_ENV) \
 	uv run uvicorn asf_control_plane.main:create_app --factory --reload --host 127.0.0.1 --port 8000 & \
-	uv run uvicorn asf_project_runtime.main:create_app --factory --reload --host 127.0.0.1 --port 8001 & \
+	infrastructure/dev/as-project.sh uv run uvicorn asf_project_runtime.main:create_app --factory --reload --host 127.0.0.1 --port 8001 & \
 	pnpm --dir $(WEB_DIR) dev --host 127.0.0.1 --port 5173 --strictPort & \
 	trap 'kill 0' INT TERM; wait
 

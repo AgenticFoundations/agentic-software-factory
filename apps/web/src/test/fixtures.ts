@@ -6,6 +6,7 @@ import type {
   Project,
   ProjectAgent,
 } from "@/api/generated/controlPlane";
+import type { ProjectAgent as RuntimeAgent } from "@/api/generated/runtime";
 import { server } from "@/test/server";
 
 export const projectsUrl = "/api/v1/projects";
@@ -34,11 +35,18 @@ export function projectAgent(
   };
 }
 
+// The chat beside every project page asks the runtime which agents chat.
+const noRuntimeAgents = http.get(
+  `${projectsUrl}/:projectId/runtime/agents`,
+  () => HttpResponse.json({ items: [] }),
+);
+
 // Opening a project overview fetches the project's agents, and its add
 // dialog fetches the catalog; tests that open one stub both endpoints
 // unless they exercise the agents data itself.
 export function spyOnAgents(items: ProjectAgent[] = []): void {
   server.use(
+    noRuntimeAgents,
     http.get(agentsUrl, () => HttpResponse.json({ items: [agentDefinition] })),
     http.get(`${projectsUrl}/:projectId/agents`, () =>
       HttpResponse.json({ items, next_cursor: null }),
@@ -78,8 +86,18 @@ export function serveProject({
     http.get(`${projectsUrl}/:projectId/agents`, () =>
       HttpResponse.json({ items: [], next_cursor: null }),
     ),
+    noRuntimeAgents,
   );
 }
+
+export const runtimeAgent: RuntimeAgent = {
+  id: "5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f",
+  agent_key: "greeting",
+  name: "greeting-1",
+  system_prompt: "You are the greeting agent of a software project.",
+  tools: [],
+  capabilities: ["chat"],
+};
 
 export const project: Project = {
   id: "5e694fc1-ecb5-4682-90ad-0efa94a94752",

@@ -61,23 +61,23 @@ sequenceDiagram
     participant SB as Sandbox
     participant LLM as LLM gateway
 
-    User->>CP: POST /projects/{id}/runtime/agents/{agent_id}/chat
+    User->>CP: POST /projects/{id}/runtime/agents/{agent_id}/chat (the new turn, parentRunId)
     CP->>RT: forward to /public/agents/{agent_id}/chat
-    RT->>RT: load session, append user message
-    loop until the agent answers
+    RT->>RT: load the conversation, check parentRunId is its last run
+    loop until the agent answers or asks the user
         RT->>LLM: model call with the gateway key
         LLM-->>RT: next step
         RT->>SB: exec tool (read, write, run)
         SB-->>RT: result
-        RT-->>User: stream tool step (via CP)
+        RT-->>User: stream the step (via CP)
     end
-    RT->>RT: save reply
-    RT-->>User: stream final reply (via CP)
+    RT->>RT: save the run
+    RT-->>User: RUN_FINISHED (via CP)
 ```
 
 ## Reach a runtime
 
-The forward is the same everywhere; only where the runtime answers differs. Deployed, each project's runtime is reached at its Service address in the cluster. In development (`ASF_RUNTIME_URL`), every project's requests go to the one runtime `make dev` runs on the host. The forward refuses projects being deleted or deleted, and otherwise forwards in any state: a runtime not up yet answers `503`.
+The forward is the same everywhere; only where the runtime answers differs. Deployed, each project's runtime is reached at its Service address in the cluster. In development (`ASF_RUNTIME_URL`), every project's requests go to the one runtime `make dev` runs on the host, which serves the agents and sandboxes of the project `ASF_DEV_PROJECT` names, following its agent changes in the cluster. The forward refuses projects being deleted or deleted, and otherwise forwards in any state: a runtime not up yet answers `503`.
 
 ```mermaid
 sequenceDiagram

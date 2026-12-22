@@ -36,7 +36,8 @@ sequenceDiagram
     CP->>RT: forwarded
     RT->>DB: load thread
     RT-->>UI: the thread's messages and last run id, as JSON
-    UI->>RT: POST .../chat (the user's new message, parentRunId = last run)
+    UI->>CP: POST .../runtime/agents/{id}/chat (the user's new message, parentRunId = last run)
+    CP->>RT: forwarded
     RT->>DB: load thread, check parentRunId is its last run
     RT->>M: history + new message
     M-->>RT: call ask_user_question
@@ -44,7 +45,8 @@ sequenceDiagram
     RT->>DB: save the turn
     RT-->>UI: RUN_FINISHED
     Note over UI: shows the question, the user answers
-    UI->>RT: POST .../chat (a tool message with the answer, parentRunId = the asking run)
+    UI->>CP: POST .../runtime/agents/{id}/chat (a tool message with the answer, parentRunId = the asking run)
+    CP->>RT: forwarded
     RT->>DB: load thread, check the call is open
     Note over RT: check the answer fits the question, else 422
     RT->>M: history + answer

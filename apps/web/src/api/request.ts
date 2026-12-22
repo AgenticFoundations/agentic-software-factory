@@ -31,10 +31,10 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-export async function request<T>(
+export async function fetchOk(
   url: string,
   options?: RequestInit,
-): Promise<T> {
+): Promise<Response> {
   const response = await fetch(url, options);
   if (!response.ok) {
     const body = await readJson(response);
@@ -48,6 +48,14 @@ export async function request<T>(
       body,
     );
   }
+  return response;
+}
+
+export async function request<T>(
+  url: string,
+  options?: RequestInit,
+): Promise<T> {
+  const response = await fetchOk(url, options);
   const text = await response.text();
   // A 204 or empty body has nothing to parse; the generated type for those responses is void.
   return (text === "" ? undefined : JSON.parse(text)) as T;

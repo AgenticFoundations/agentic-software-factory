@@ -184,9 +184,7 @@ describe("project navigation", () => {
     const chat = within(
       await screen.findByRole("complementary", { name: "Agent chat" }),
     );
-    expect(
-      chat.getByRole("textbox", { name: "Message the product manager" }),
-    ).toBeDisabled();
+    expect(await chat.findByText("No agent here chats")).toBeInTheDocument();
     await user.click(chat.getByRole("button", { name: "Hide chat" }));
     await user.click(await screen.findByRole("button", { name: "Open menu" }));
     const menu = within(
@@ -200,6 +198,7 @@ describe("project navigation", () => {
 
   it("docks the chat on wide screens, collapses the sidebar and switches projects", async () => {
     stubViewport();
+    spyOnAgents();
     server.use(
       http.get(`${projectsUrl}/${project.id}`, () =>
         HttpResponse.json(project),
