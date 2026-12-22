@@ -6,10 +6,16 @@ The runtime runs one project's agents and owns the project's conversations and d
 
 The runtime reads its agents from the `agents` ConfigMap the control plane publishes. An agent whose permission policy, tools or capabilities this harness doesn't know is not served; the project's other agents are.
 
+The agent registry checks the definitions file on every call and reads it again when its content changed, so an agent added or removed shows without a restart. A file it can't read leaves the agents it already serves (with none yet, the request fails). It hands each agent out as a `ProjectAgent`: a snapshot of the definition with the one interface the rest of the runtime uses, start a run on a conversation or read a conversation's history. Chat uses it; the supervisor will.
+
+The engine is the agent loop behind that interface. For each run it builds the agent, loads the conversation from the store (scoped to the agent, so another agent's conversation is refused as not found), checks that the caller continues from the run the conversation last ended with (runs are saved whole, so any other means the caller's view is out of date, and the run is refused before it starts), turns the user's responses to open interactions into checked tool results, runs with its own time and step budget, and saves the run only when it finishes; a run another run beat to the save is refused. Runs never pause: asking the user ends the run with the call open, and a later run resumes it. Every run settles all open interactions: the ones it doesn't answer are declined.
+
+An interaction is a kind of question to the user: the tool the agent asks with, the request and response formats, the check that a response fits the call, and what declining means. The `chat` capability offers every interaction's tool; the engine applies their checks without knowing any one of them, so a new kind (pick a colour, upload an asset) is one new entry.
+
 An agent is a PydanticAI `Agent` built from its definition: its system prompt as instructions (sent with every request, never stored), its capabilities and the single tools it lists. Two registries, filled once at startup, build them by name, and the model is offered no other tool.
 
 - **Capabilities** each bring a fixed set of tools under the tools' own names:
-  - `chat` (`ask_user_question`): the Harness `AskUser`, multiple-choice questions to the user, carried out by the user's client. A call ends the run with the call open, and the client sends the user's answer as the tool's result in its next turn. A client can't add tools of its own.
+  - `chat` (`ask_user_question`): the Harness `AskUser`, multiple-choice questions to the user, carried out by the user's client. A call ends the run with the call open, and the client sends the user's answer, an `AskUserResponse` as JSON, as the tool's result in its next turn; a tool message with `error` declines. The runtime checks the answer against the open question (only options offered, one pick for a single-select question) before the model sees it, and refuses one that doesn't fit. A client can't add tools of its own.
   - `code_write` (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`, `shell`): the Harness `Coder`, with its coding guidance and its safeguards for long runs (old tool results cleared at 70% of the model's context window, taken as 200,000 tokens for a model the Harness doesn't know, such as our gateway alias; malformed tool calls repaired, loops noticed, a final answer at the last allowed step). It is told to work on its own. `code_read` (`read_file`, `list_files`, `grep`) is the read-only case, the Harness `FileSystem` in read-only mode; a definition lists one of the two. Both work in one of the project's sandboxes. The run's workspace comes through the `SandboxRunner` interface and is closed when the run ends. The sandbox is found and attached on first use: a run continues in the sandbox its conversation last used while that one is ready, and otherwise takes the project's oldest ready one. A run that never touches it never asks the sandbox service, and a sandbox that is missing or fails fails only the tool call, which the agent reads like any other result. The agent loop and the routes never see sandboxes.
 - **Tools** (`get_current_time`) are single tools, one per registry entry, so a definition can pick them one by one. A definition may give a tool another name or description; the model sees those, and its calls still reach the tool.
 
@@ -17,7 +23,7 @@ An agent is a PydanticAI `Agent` built from its definition: its system prompt as
 
 The user talks to the Product Manager (planned; the greeting agent stands in), the one agent that faces the user, in chat; it collects the business requirements and asks the user plain questions through `ask_user_question`. Only agents with the `chat` capability chat. Other agents work on issues through the supervisor, which does not use AG-UI.
 
-Chat is plain AG-UI over server-sent events through PydanticAI's AG-UI adapter: the stream is the run, and the conversation store is the only state. The store is the Harness `SqliteConversationStore` in the runtime's data folder (an emptyDir today, so history survives container restarts but not the pod being replaced). The client sends only its new turn; the history is loaded from the store, scoped to the agent, so a thread under another agent is refused as not found, like one never started. A turn is saved only when it finishes: one cut off by a closed connection or a failure leaves no trace, and the client sends it again. Two turns at once on one thread both run; the second to finish is refused when it saves. Each turn has its own time and step budget. A keep-alive comment every 15 seconds holds the connection while the agent works. Failures arrive as a `RUN_ERROR` with a fixed message or PydanticAI's own refusal, never the gateway's response.
+Chat is plain AG-UI over server-sent events: a turn carries exactly one message, what the user typed (a `user` message, the run's prompt) or their response to a question (a `tool` message), and becomes a run of the agent under the turn's `runId`; PydanticAI's AG-UI event stream turns the run's events back into AG-UI. The stream is the run, and the conversation store is the only state. The store is the Harness `SqliteConversationStore` in the runtime's data folder (an emptyDir today, so history survives container restarts but not the pod being replaced). The client names the run it continues from as `parentRunId` (the last run when it loaded the conversation, or its own previous turn); a mismatch is refused with 409 and the client reloads. Loading a conversation returns its messages as JSON, each under an id the store keeps for good, and its last run. The history is loaded from the store, scoped to the agent, so a thread under another agent is refused as not found, like one never started. A turn is saved only when it finishes: one cut off by a closed connection or a failure leaves no trace, and the client sends it again. A new message while a question is open declines the question. Two turns at once on one thread both run; the second to finish is refused when it saves. Each turn has its own time and step budget. A keep-alive comment every 15 seconds holds the connection while the agent works. Failures arrive as a `RUN_ERROR` with a fixed message or PydanticAI's own refusal, never the gateway's response.
 
 ```mermaid
 sequenceDiagram
@@ -29,17 +35,18 @@ sequenceDiagram
     UI->>CP: GET .../runtime/agents/{id}/chat/{thread_id}
     CP->>RT: forwarded
     RT->>DB: load thread
-    RT-->>UI: RUN_STARTED, MESSAGES_SNAPSHOT, RUN_FINISHED
-    UI->>RT: POST .../chat (the user's new message only)
-    RT->>DB: load thread
+    RT-->>UI: the thread's messages and last run id, as JSON
+    UI->>RT: POST .../chat (the user's new message, parentRunId = last run)
+    RT->>DB: load thread, check parentRunId is its last run
     RT->>M: history + new message
     M-->>RT: call ask_user_question
     RT-->>UI: TOOL_CALL_START, TOOL_CALL_ARGS, TOOL_CALL_END
     RT->>DB: save the turn
     RT-->>UI: RUN_FINISHED
     Note over UI: shows the question, the user answers
-    UI->>RT: POST .../chat (a tool message with the answer)
+    UI->>RT: POST .../chat (a tool message with the answer, parentRunId = the asking run)
     RT->>DB: load thread, check the call is open
+    Note over RT: check the answer fits the question, else 422
     RT->>M: history + answer
     M-->>RT: text
     RT-->>UI: TEXT_MESSAGE_*
@@ -80,6 +87,19 @@ classDiagram
     class OpenSandboxRunner {
         +workspace(last_used) ProjectSandboxBackend
     }
+    class AgentRegistry {
+        +list_agents() list~ProjectAgent~
+        +get_agent(id) ProjectAgent
+    }
+    class ProjectAgent {
+        +definition
+        +start_run(request) events
+        +history(conversation_id) messages
+    }
+    class Engine {
+        +start_run(definition, request) events
+        +history(definition, conversation_id) messages
+    }
     class ToolRegistry {
         +register(name, factory)
         +resolve(names, tool_overrides) toolset
@@ -112,8 +132,12 @@ classDiagram
     CodeReadCapability --> ProjectSandbox : includes
     CodeWriteCapability --> ProjectSandbox : includes
     ProjectSandbox --> SandboxRunner : depends on
-    build_agent --> ToolRegistry : resolves tools
-    build_agent --> CapabilityRegistry : resolves capabilities
+    AgentRegistry --> ProjectAgent : hands out
+    ProjectAgent --> Engine : runs on
+    Engine --> ToolRegistry : resolves tools
+    Engine --> CapabilityRegistry : resolves capabilities
+    dependencies --> AgentRegistry : creates
+    dependencies --> Engine : creates
     dependencies --> ToolRegistry : creates
     dependencies --> CapabilityRegistry : creates
     dependencies --> OpenSandboxRunner : creates

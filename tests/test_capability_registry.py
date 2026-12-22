@@ -5,12 +5,12 @@ import pytest
 from asf_contracts.agents import PublishedAgent
 from asf_contracts.capabilities import CapabilityName
 from asf_contracts.tools import ToolName
-from asf_project_runtime.agents.service import build_agent
 from asf_project_runtime.capabilities.capability_registry import CapabilityRegistry
 from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.capabilities.chat_capability import ChatCapability
 from asf_project_runtime.capabilities.code_read_capability import CodeReadCapability
 from asf_project_runtime.capabilities.code_write_capability import CodeWriteCapability
+from asf_project_runtime.engine.engine import build_agent
 from asf_project_runtime.tools.catalog import project_tools
 from conftest import FakeSandboxRunner, replying
 from pydantic_ai.messages import ModelMessage

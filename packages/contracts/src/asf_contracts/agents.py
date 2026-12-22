@@ -58,12 +58,18 @@ def dump_agents(agents: Sequence[PublishedAgent]) -> str:
 
 
 EXTENSIBLE = ("permission_policy", "tools", "tool_overrides", "capabilities")
+NOT_YAML = "The agent definitions are not valid YAML."
 
 
 def load_agents(text: str) -> tuple[list[PublishedAgent], list[RefusedAgent]]:
+    """The agents `text` defines and those this harness can't serve; `ValueError` if unreadable."""
+    try:
+        items = yaml.safe_load(text) or []
+    except yaml.YAMLError as exc:
+        raise ValueError(NOT_YAML) from exc
     agents: list[PublishedAgent] = []
     refused: list[RefusedAgent] = []
-    for item in yaml.safe_load(text) or []:
+    for item in items:
         try:
             agents.append(PublishedAgent.model_validate(item))
         except ValidationError as exc:

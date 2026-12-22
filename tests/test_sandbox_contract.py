@@ -2,8 +2,8 @@ import os
 
 import pytest
 from asf_contracts.agents import PublishedAgent
-from asf_project_runtime.agents.service import build_agent
 from asf_project_runtime.capabilities.catalog import project_capabilities
+from asf_project_runtime.engine.engine import build_agent
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
 from asf_project_runtime.tools.catalog import project_tools

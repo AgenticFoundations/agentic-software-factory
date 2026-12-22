@@ -3,10 +3,12 @@ from typing import Any
 from asf_http import problems
 
 from asf_project_runtime.agents.errors import AgentNotFoundError
-from asf_project_runtime.chats.errors import (
-    AgentCannotChatError,
+from asf_project_runtime.chats.errors import AgentCannotChatError, EmptyMessageError, NotJsonError
+from asf_project_runtime.engine.errors import (
+    ConversationChangedError,
     ConversationNotFoundError,
-    NotJsonError,
+    InvalidUserResponseError,
+    RunIdTakenError,
 )
 
 STATUS_CODES: problems.StatusCodes = {
@@ -14,6 +16,10 @@ STATUS_CODES: problems.StatusCodes = {
     ConversationNotFoundError: 404,
     AgentCannotChatError: 409,
     NotJsonError: 415,
+    InvalidUserResponseError: 422,
+    EmptyMessageError: 422,
+    ConversationChangedError: 409,
+    RunIdTakenError: 409,
 }
 
 

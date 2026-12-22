@@ -22,6 +22,15 @@ def spec(request: pytest.FixtureRequest) -> Spec:
     return request.param().openapi()
 
 
+def own_schemas(spec: Spec) -> dict[str, dict[str, Any]]:
+    # A library's models are documented where they are defined, which `externalDocs` names.
+    return {
+        name: schema
+        for name, schema in spec["components"]["schemas"].items()
+        if "externalDocs" not in schema
+    }
+
+
 def operations(spec: Spec) -> list[tuple[str, dict[str, Any]]]:
     return [
         (f"{method.upper()} {path}", op)
@@ -77,7 +86,7 @@ def test_operation_ids_are_handler_names(spec: Spec) -> None:
 
 
 def test_every_schema_and_field_is_described(spec: Spec) -> None:
-    for name, schema in spec["components"]["schemas"].items():
+    for name, schema in own_schemas(spec).items():
         assert schema.get("description"), f"{name} is not described"
         for field, prop in schema.get("properties", {}).items():
             assert prop.get("description"), f"{name}.{field} is not described"
@@ -97,7 +106,7 @@ def examples(prop: dict[str, Any]) -> list[tuple[dict[str, Any], Any]]:
 def fields(spec: Spec) -> list[tuple[str, dict[str, Any]]]:
     found = [
         (f"{name}.{field}", prop)
-        for name, schema in spec["components"]["schemas"].items()
+        for name, schema in own_schemas(spec).items()
         for field, prop in schema.get("properties", {}).items()
         if not holds_objects(spec, prop)
     ]
@@ -109,7 +118,7 @@ def fields(spec: Spec) -> list[tuple[str, dict[str, Any]]]:
 
 
 def test_examples_are_on_fields_not_objects(spec: Spec) -> None:
-    for name, schema in spec["components"]["schemas"].items():
+    for name, schema in own_schemas(spec).items():
         assert "examples" not in schema, f"{name} has an object example"
     for where, prop in fields(spec):
         assert examples(prop), f"{where} has no example"

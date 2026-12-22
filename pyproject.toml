@@ -253,14 +253,16 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Project runtime is layered: api, then chats or the work loop, then agents, then tools or capabilities, then workgraph or sandboxes"
+name = "Project runtime is layered: api, then chats or the work loop, then agents, then the engine, then tools or capabilities, then interactions, then workgraph or sandboxes"
 type = "layers"
 containers = ["asf_project_runtime"]
 layers = [
   "(api)",
   "(chats) | (loop)",
   "(agents)",
+  "(engine)",
   "(tools) | (capabilities)",
+  "(interactions)",
   "(workgraph) | (sandboxes)",
 ]
 
@@ -277,6 +279,8 @@ type = "forbidden"
 source_modules = [
   "asf_project_runtime.chats",
   "asf_project_runtime.agents",
+  "asf_project_runtime.engine",
+  "asf_project_runtime.interactions",
   "asf_project_runtime.tools",
   "asf_project_runtime.api.*",
   "asf_project_runtime.main",

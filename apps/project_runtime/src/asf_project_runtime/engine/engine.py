@@ -1,0 +1,188 @@
+"""The agent loop: one run of an agent on one of its conversations, from its stored history."""
+
+from collections.abc import AsyncGenerator, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from asf_contracts.agents import PublishedAgent
+from asf_model_client import translate_model_errors
+from pydantic_ai import (
+    Agent,
+    AgentRunResult,
+    AgentRunResultEvent,
+    DeferredToolRequests,
+    DeferredToolResults,
+)
+from pydantic_ai.conversation import Conversation
+from pydantic_ai.conversation_store import (
+    ConversationConflict,
+    ConversationEntry,
+    ConversationStore,
+)
+from pydantic_ai.messages import UserContent
+from pydantic_ai.models import Model
+from pydantic_ai.settings import ModelSettings
+from pydantic_ai.ui import NativeEvent
+from pydantic_ai.usage import UsageLimits
+from pydantic_ai_harness.shell import MAX_FOREGROUND_WAIT
+
+from asf_project_runtime.capabilities.capability_registry import CapabilityRegistry
+from asf_project_runtime.engine.errors import (
+    ConversationChangedError,
+    ConversationNotFoundError,
+    InvalidUserResponseError,
+    RunIdTakenError,
+)
+from asf_project_runtime.interactions.catalog import INTERACTIONS
+from asf_project_runtime.tools.tool_registry import ToolRegistry
+
+# Bounds what each response can generate on the shared gateway.
+MAX_TOKENS = 4096
+# The default of one lets two malformed shell calls end the run.
+TOOL_RETRIES = 3
+# Above the shell's longest wait, so the shell times out first and returns the process's handles.
+TOOL_SECONDS = MAX_FOREGROUND_WAIT + 30
+# Bounds one run on the shared gateway.
+RUN_SECONDS = 600
+# PydanticAI's own default, per run: a run counts on from its conversation's usage, so the default
+# alone would cap the whole conversation.
+RUN_REQUESTS = 50
+
+
+@dataclass(frozen=True)
+class RunRequest:
+    conversation_id: str
+    # The id the run's messages are saved under.
+    run_id: str
+    # The run the caller last saw the conversation end with; `None` for a new conversation. A run
+    # is saved all-or-nothing, so any other value means the caller's view is out of date.
+    parent_run_id: str | None
+    prompt: str | Sequence[UserContent] | None = None
+    # The user's responses to the conversation's open interactions, by call id, as JSON text;
+    # `None` declines. Every open interaction without a response is declined: the user moved on.
+    responses: Mapping[str, str | None] = field(default_factory=dict[str, str | None])
+
+
+def build_agent(
+    model: Model,
+    tools: ToolRegistry,
+    capabilities: CapabilityRegistry,
+    agent: PublishedAgent,
+) -> Agent[None, Any]:
+    # Instructions, not a system prompt: they are sent with every request and never stored, so a
+    # changed definition reaches conversations it already has.
+    return Agent(
+        model,
+        # Asking the user ends the run with the call open; the user's response resumes it.
+        output_type=[str, DeferredToolRequests],
+        instructions=agent.system_prompt,
+        capabilities=capabilities.resolve(agent.capabilities),
+        toolsets=[tools.resolve(agent.tools, agent.tool_overrides)],
+        retries={"tools": TOOL_RETRIES},
+        tool_timeout=TOOL_SECONDS,
+        model_settings=ModelSettings(max_tokens=MAX_TOKENS),
+    )
+
+
+class Engine:
+    def __init__(
+        self,
+        model: Model,
+        tools: ToolRegistry,
+        capabilities: CapabilityRegistry,
+        store: ConversationStore,
+    ) -> None:
+        self._model = model
+        self._tools = tools
+        self._capabilities = capabilities
+        self._store = store
+
+    async def start_run(
+        self, agent: PublishedAgent, request: RunRequest
+    ) -> AsyncGenerator[NativeEvent]:
+        """Check the request and return the run's events; the run starts when they're read.
+
+        A run is saved only when it finishes, so one stopped midway leaves no trace.
+        """
+        # Conversation ids come from clients: another agent's conversation is refused, never
+        # continued.
+        record = await self._store.read_record(request.conversation_id)
+        if record is not None and record.scope != _scope(agent):
+            raise ConversationNotFoundError
+        conversation = await self._store.load(request.conversation_id, scope=_scope(agent))
+        last_run = conversation.messages[-1].run_id if conversation is not None else None
+        if request.parent_run_id != last_run:
+            raise ConversationChangedError
+        # A run's messages are told apart by its id alone.
+        if conversation is not None and any(
+            message.run_id == request.run_id for message in conversation.messages
+        ):
+            raise RunIdTakenError
+        results = _resume(conversation, request)
+        return self._run(agent, request, conversation, results)
+
+    async def history(self, agent: PublishedAgent, conversation_id: str) -> list[ConversationEntry]:
+        """The conversation's messages, each with the id the store keeps it under for good."""
+        entries = await self._store.load_entries(conversation_id, scope=_scope(agent))
+        if entries is None:
+            raise ConversationNotFoundError
+        return entries
+
+    async def _run(
+        self,
+        agent: PublishedAgent,
+        request: RunRequest,
+        conversation: Conversation | None,
+        results: DeferredToolResults | None,
+    ) -> AsyncGenerator[NativeEvent]:
+        carried = conversation.usage.requests if conversation is not None else 0
+        with translate_model_errors():
+            async with build_agent(
+                self._model, self._tools, self._capabilities, agent
+            ).run_stream_events(
+                request.prompt,
+                conversation=conversation,
+                conversation_id=None if conversation is not None else request.conversation_id,
+                run_id=request.run_id,
+                deferred_tool_results=results,
+                timeout=RUN_SECONDS,
+                usage_limits=UsageLimits(request_limit=carried + RUN_REQUESTS),
+            ) as events:
+                async for event in events:
+                    if isinstance(event, AgentRunResultEvent):
+                        await self._save(agent, event.result)
+                    yield event
+
+    async def _save(self, agent: PublishedAgent, result: AgentRunResult[Any]) -> None:
+        try:
+            await self._store.save(result, scope=_scope(agent))
+        except ConversationConflict as exc:
+            raise ConversationChangedError from exc
+
+
+def _scope(agent: PublishedAgent) -> str:
+    return str(agent.id)
+
+
+def _resume(conversation: Conversation | None, request: RunRequest) -> DeferredToolResults | None:
+    open_calls = conversation.deferred_tool_requests if conversation is not None else None
+    calls = [
+        call
+        for call in (open_calls.calls if open_calls is not None else [])
+        if call.tool_name in INTERACTIONS
+    ]
+    if set(request.responses) - {call.tool_call_id for call in calls}:
+        raise InvalidUserResponseError
+    if not calls:
+        return None
+    try:
+        return DeferredToolResults(
+            calls={
+                call.tool_call_id: INTERACTIONS[call.tool_name].result(
+                    call, request.responses.get(call.tool_call_id)
+                )
+                for call in calls
+            }
+        )
+    except ValueError as exc:
+        raise InvalidUserResponseError from exc

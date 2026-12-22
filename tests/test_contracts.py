@@ -106,6 +106,11 @@ def test_an_unknown_policy_tool_or_capability_refuses_only_that_agent(
     assert refused == [RefusedAgent(id=unknown_id, unknown=unknown)]
 
 
+def test_text_that_is_not_yaml_raises_a_value_error() -> None:
+    with pytest.raises(ValueError, match="not valid YAML"):
+        load_agents("[unclosed\n")
+
+
 def test_a_bad_field_other_than_the_policy_still_raises() -> None:
     items = yaml.safe_load(dump_agents([agent()]))
     items[0]["id"] = "not-a-uuid"

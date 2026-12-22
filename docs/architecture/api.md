@@ -61,10 +61,10 @@ Paths as the runtime serves them; through the proxy, drop `/public` (`/api/v1/pr
 |---|---|---|
 | `GET` | `/public/healthz` | Health check: the runtime is serving requests |
 | `GET` | `/public/agents` | The project's agents: their id, key, name, system prompt, tools and capabilities; an agent whose permission policy, tools or capabilities the harness doesn't know is left out |
-| `POST` | `/public/agents/{agent_id}/chat` | One chat turn with an agent that has the `chat` capability, over AG-UI: a `RunAgentInput` with only the new turn in, the run's AG-UI events back as server-sent events. The body must be JSON. The runtime keeps the history; tools the client sends are ignored |
-| `GET` | `/public/agents/{agent_id}/chat/{thread_id}` | The thread's saved history as one AG-UI run (`RUN_STARTED`, `MESSAGES_SNAPSHOT`, `RUN_FINISHED`); never runs the agent |
+| `POST` | `/public/agents/{agent_id}/chat` | One chat turn with an agent that has the `chat` capability, over AG-UI: a `RunAgentInput` with exactly one message (a `user` message, or a `tool` message answering a question), the run's AG-UI events back as server-sent events. The body must be JSON. The runtime keeps the history; tools the client sends are ignored. `parentRunId` must name the conversation's last run (omitted for a new one), else `409` and the client reloads. The user's response to a question is a `tool` message for its call, the response as JSON (or `error` to decline); each question tool's request and response formats are the component schemas marked `x-interaction`. A turn declines every open question it doesn't answer; a response that doesn't fit the question gets `422` |
+| `GET` | `/public/agents/{agent_id}/chat/{thread_id}` | The thread's saved history as JSON: `messages` in AG-UI's message format, each with an id that stays the same on every load, and `last_run_id`, the next turn's `parentRunId`; never runs the agent |
 
-Each runtime serves its own OpenAPI document, matching the project's harness version.
+Each runtime serves its own OpenAPI document, matching the project's harness version. It also publishes the Harness's `AskUserRequest` and `AskUserResponse` schemas, so clients get typed questions and answers.
 
 ## Conventions
 
