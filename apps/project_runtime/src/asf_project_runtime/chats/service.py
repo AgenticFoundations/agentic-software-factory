@@ -11,13 +11,13 @@ from pydantic_ai.messages import ModelRequest, UserContent, UserPromptPart, sani
 from pydantic_ai.ui import NativeEvent
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
-from asf_project_runtime.agents.agent_registry import AgentRegistry, ProjectAgent
+from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
 from asf_project_runtime.chats.errors import AgentCannotChatError, EmptyMessageError
 from asf_project_runtime.chats.event_stream import ChatEventStream
 from asf_project_runtime.engine.engine import RunRequest
 
-# What a turn carries: what the user typed, or their response to one of the agent's questions.
-type TurnMessage = UserMessage | ToolMessage
+# What a turn carries: what the user typed, or their responses to the agent's questions.
+type Turn = UserMessage | list[ToolMessage]
 
 
 @dataclass(frozen=True)
@@ -27,7 +27,7 @@ class Chat:
     last_run_id: str | None
 
 
-def chat_agent(registry: AgentRegistry, agent_id: UUID) -> ProjectAgent:
+def chat_agent(registry: AgentRegistry, agent_id: UUID) -> ServedAgent:
     agent = registry.get_agent(agent_id)
     if CHAT not in agent.definition.capabilities:
         raise AgentCannotChatError
@@ -35,7 +35,7 @@ def chat_agent(registry: AgentRegistry, agent_id: UUID) -> ProjectAgent:
 
 
 async def start_chat(
-    agent: ProjectAgent, run_input: RunAgentInput, message: TurnMessage
+    agent: ServedAgent, run_input: RunAgentInput, turn: Turn
 ) -> AsyncGenerator[BaseEvent]:
     """Check the turn and return its AG-UI events; the turn runs when they're read."""
     run = await agent.start_run(
@@ -43,16 +43,16 @@ async def start_chat(
             conversation_id=run_input.thread_id,
             run_id=run_input.run_id,
             parent_run_id=run_input.parent_run_id,
-            prompt=_prompt(message) if isinstance(message, UserMessage) else None,
-            responses={message.tool_call_id: _response(message)}
-            if isinstance(message, ToolMessage)
-            else {},
+            prompt=_prompt(turn) if isinstance(turn, UserMessage) else None,
+            responses={}
+            if isinstance(turn, UserMessage)
+            else {response.tool_call_id: _response(response) for response in turn},
         )
     )
     return _events(run_input, run)
 
 
-async def history(agent: ProjectAgent, thread_id: str) -> Chat:
+async def history(agent: ServedAgent, thread_id: str) -> Chat:
     entries = await agent.history(thread_id)
     # Each stored message keeps its id for good, so a message is named the same on every load;
     # one stored message can become several AG-UI messages, such as two tool results.

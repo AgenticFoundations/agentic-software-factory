@@ -26,6 +26,8 @@ class Interaction:
     to_result: Callable[[ToolCallPart, Any], object]
     # The tool result when the user declines.
     declined: object
+    # The tool result when the user wrote a new message instead of responding.
+    superseded: object
     docs: dict[str, str]
 
     def result(self, call: ToolCallPart, response: str | None) -> object:

@@ -19,7 +19,7 @@ from pydantic_ai.conversation_store import (
     ConversationEntry,
     ConversationStore,
 )
-from pydantic_ai.messages import UserContent
+from pydantic_ai.messages import ToolCallPart, UserContent
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.ui import NativeEvent
@@ -33,7 +33,7 @@ from asf_project_runtime.engine.errors import (
     InvalidUserResponseError,
     RunIdTakenError,
 )
-from asf_project_runtime.interactions.catalog import INTERACTIONS
+from asf_project_runtime.interactions.kinds import INTERACTIONS
 from asf_project_runtime.tools.tool_registry import ToolRegistry
 
 # Bounds what each response can generate on the shared gateway.
@@ -59,7 +59,8 @@ class RunRequest:
     parent_run_id: str | None
     prompt: str | Sequence[UserContent] | None = None
     # The user's responses to the conversation's open interactions, by call id, as JSON text;
-    # `None` declines. Every open interaction without a response is declined: the user moved on.
+    # `None` declines. An open interaction without a response is declined, or superseded by the
+    # prompt when there is one.
     responses: Mapping[str, str | None] = field(default_factory=dict[str, str | None])
 
 
@@ -69,8 +70,8 @@ def build_agent(
     capabilities: CapabilityRegistry,
     agent: PublishedAgent,
 ) -> Agent[None, Any]:
-    # Instructions, not a system prompt: they are sent with every request and never stored, so a
-    # changed definition reaches conversations it already has.
+    # Instructions, not a system prompt: each run sends the agent's current ones, not those its
+    # history recorded, so a changed definition reaches conversations it already has.
     return Agent(
         model,
         # Asking the user ends the run with the call open; the user's response resumes it.
@@ -110,14 +111,16 @@ class Engine:
         if record is not None and record.scope != _scope(agent):
             raise ConversationNotFoundError
         conversation = await self._store.load(request.conversation_id, scope=_scope(agent))
-        last_run = conversation.messages[-1].run_id if conversation is not None else None
-        if request.parent_run_id != last_run:
-            raise ConversationChangedError
-        # A run's messages are told apart by its id alone.
-        if conversation is not None and any(
-            message.run_id == request.run_id for message in conversation.messages
-        ):
-            raise RunIdTakenError
+        if conversation is None:
+            if request.parent_run_id is not None:
+                raise ConversationNotFoundError
+        else:
+            if request.parent_run_id != conversation.messages[-1].run_id:
+                raise ConversationChangedError
+            # PydanticAI refuses a run id its history already has only once the run's events are
+            # read; checked here so the caller is refused before the run starts.
+            if any(message.run_id == request.run_id for message in conversation.messages):
+                raise RunIdTakenError
         results = _resume(conversation, request)
         return self._run(agent, request, conversation, results)
 
@@ -177,12 +180,14 @@ def _resume(conversation: Conversation | None, request: RunRequest) -> DeferredT
         return None
     try:
         return DeferredToolResults(
-            calls={
-                call.tool_call_id: INTERACTIONS[call.tool_name].result(
-                    call, request.responses.get(call.tool_call_id)
-                )
-                for call in calls
-            }
+            calls={call.tool_call_id: _result(call, request) for call in calls}
         )
     except ValueError as exc:
         raise InvalidUserResponseError from exc
+
+
+def _result(call: ToolCallPart, request: RunRequest) -> object:
+    kind = INTERACTIONS[call.tool_name]
+    if call.tool_call_id in request.responses:
+        return kind.result(call, request.responses[call.tool_call_id])
+    return kind.declined if request.prompt is None else kind.superseded

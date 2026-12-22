@@ -2,7 +2,7 @@ from typing import Any, ClassVar
 
 from pydantic_ai.capabilities import CombinedCapability
 
-from asf_project_runtime.interactions.catalog import INTERACTIONS
+from asf_project_runtime.interactions.kinds import INTERACTIONS
 
 
 class ChatCapability(CombinedCapability[Any]):

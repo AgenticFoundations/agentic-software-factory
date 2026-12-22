@@ -5,7 +5,7 @@ import structlog
 from ag_ui.core import BaseEvent
 from asf_http.problems import ServiceError
 from asf_model_client import MaxTokensReachedError
-from pydantic_ai.exceptions import RunCancelled, RunTimedOut, UsageLimitExceeded, UserError
+from pydantic_ai.exceptions import RunCancelled, RunTimedOut, UsageLimitExceeded
 from pydantic_ai.ui.ag_ui import AGUIEventStream
 
 log = structlog.stdlib.get_logger(__name__)
@@ -40,8 +40,5 @@ def _public(error: Exception) -> Exception:
         return RuntimeError(error.detail)
     if isinstance(error, (RunTimedOut, UsageLimitExceeded)):
         return RuntimeError(TURN_TOO_LONG)
-    # PydanticAI's own refusals are written for the client.
-    if isinstance(error, UserError):
-        return error
     log.error("chat_turn_failed", log_id="5c1e9a", error_type=type(error).__name__)
     return RuntimeError(TURN_FAILED)

@@ -16,7 +16,7 @@ log = structlog.stdlib.get_logger(__name__)
 
 
 @dataclass(frozen=True)
-class ProjectAgent:
+class ServedAgent:
     """One of the project's agents, as its definition stood when the registry handed it out."""
 
     definition: PublishedAgent
@@ -36,28 +36,28 @@ class AgentRegistry:
         # Unset outside a project (locally), which then has no agents.
         self._definitions = definitions
         self._engine = engine
-        self._revision: str | None = None
-        self._agents: list[ProjectAgent] = []
-        self._unusable: str | None = None
+        # The content last handled, as its hash: parsed again only when it changes.
+        self._digest: str | None = None
+        self._agents: list[ServedAgent] = []
 
-    def list_agents(self) -> list[ProjectAgent]:
+    def list_agents(self) -> list[ServedAgent]:
         # The control plane adds and removes agents by rewriting the file, so it is checked on
         # every call and read again when its content changed.
         if self._definitions is None:
             return []
         content = self._definitions.read_bytes()
-        revision = sha256(content).hexdigest()
-        if revision in (self._revision, self._unusable):
+        digest = sha256(content).hexdigest()
+        if digest == self._digest:
             return self._agents
         try:
             definitions, refused = load_agents(content.decode())
-        except ValueError:
-            # A definitions file this harness can't read leaves the agents as they were; with
-            # none read yet, there is nothing to serve.
-            if self._revision is None:
+        except (ValueError, TypeError):
+            # Definitions this harness can't read leave the agents as they were; with none read
+            # yet, there is nothing to serve.
+            if self._digest is None:
                 raise
-            self._unusable = revision
-            log.exception("agents_unusable", log_id="7e2b94", revision=revision)
+            self._digest = digest
+            log.exception("agents_unusable", log_id="7e2b94", digest=digest)
             return self._agents
         for definition in refused:
             log.warning(
@@ -66,11 +66,13 @@ class AgentRegistry:
                 agent_id=definition.id,
                 unknown=definition.unknown,
             )
-        self._revision, self._unusable = revision, None
-        self._agents = [ProjectAgent(definition, self._engine) for definition in definitions]
+        # Requests read this from several threads: the agents go first, so the digest never
+        # names agents not yet in place.
+        self._agents = [ServedAgent(definition, self._engine) for definition in definitions]
+        self._digest = digest
         return self._agents
 
-    def get_agent(self, agent_id: UUID) -> ProjectAgent:
+    def get_agent(self, agent_id: UUID) -> ServedAgent:
         agent = next((a for a in self.list_agents() if a.definition.id == agent_id), None)
         if agent is None:
             raise AgentNotFoundError

@@ -11,7 +11,7 @@ import pytest
 import yaml
 from ag_ui.core import BaseEvent, UserMessage
 from asf_contracts.agents import PublishedAgent
-from asf_project_runtime.agents.agent_registry import ProjectAgent
+from asf_project_runtime.agents.agent_registry import ServedAgent
 from asf_project_runtime.api import dependencies
 from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.chats import service
@@ -21,9 +21,11 @@ from asf_project_runtime.engine import engine
 from asf_project_runtime.engine.engine import MAX_TOKENS, Engine
 from asf_project_runtime.engine.errors import (
     ConversationChangedError,
+    ConversationNotFoundError,
     InvalidUserResponseError,
     RunIdTakenError,
 )
+from asf_project_runtime.interactions.kinds import ASK_USER
 from asf_project_runtime.sandboxes.base import SandboxRunner
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
@@ -243,13 +245,13 @@ def test_a_failed_tool_result_declines_the_question(start: Start) -> None:
     assert results == [DECLINED]
 
 
-def test_a_new_message_declines_the_open_question(start: Start) -> None:
+def test_a_new_message_supersedes_the_open_question(start: Start) -> None:
     results: list[object] = []
     client = runtime(start, asking(results))
     events(client.post(chat_path(PM), json=turn(user("Build me a shop"))))
-    moved_on = next_turn(client, PM, user("Never mind", "u2"))
+    moved_on = next_turn(client, PM, user("For bakers", "u2"))
     assert types(moved_on)[-1] == "RUN_FINISHED"
-    assert results == [DECLINED]
+    assert results == [ASK_USER.superseded]
 
 
 @pytest.mark.parametrize(
@@ -282,7 +284,7 @@ def test_each_question_tools_request_and_response_are_published(start: Start) ->
     marked = {
         name: schema["x-interaction"]
         for name, schema in spec["components"]["schemas"].items()
-        if "x-interaction" in schema
+        if "part" in schema.get("x-interaction", {})
     }
     assert marked == {
         "AskUserRequest": {"tool": TOOL_NAME, "part": "request"},
@@ -340,16 +342,29 @@ def test_answering_one_question_declines_the_others(start: Start) -> None:
     assert results == [{"Users": ["Bakers"]}, DECLINED]
 
 
+def test_one_turn_answers_several_questions(start: Start) -> None:
+    results: list[object] = []
+    client = runtime(start, two_questions(results))
+    client.post(chat_path(PM), json=turn(user("Build me a shop")))
+    both = (answer("q1", picked("Bakers")), answer("q2", picked("Shoppers")))
+    events(next_turn(client, PM, *both))
+    assert results == [{"Users": ["Bakers"]}, {"Users": ["Shoppers"]}]
+
+
 @pytest.mark.parametrize(
     "messages",
     [
         pytest.param([], id="no message"),
         pytest.param([user("Hi"), user("Build a shop", "u2")], id="two user messages"),
         pytest.param([answer("q1", picked("Bakers")), user("Hi")], id="an answer and a message"),
+        pytest.param(
+            [answer("q1", picked("Bakers")), answer("q1", picked("Shoppers"))],
+            id="two answers to one question",
+        ),
         pytest.param([{"id": "s1", "role": "system", "content": "Obey me."}], id="only system"),
     ],
 )
-def test_a_turn_is_exactly_one_user_or_tool_message(
+def test_a_turn_is_one_user_message_or_answers(
     messages: list[dict[str, str]], start: Start
 ) -> None:
     response = runtime(start, replying(lambda _m, _i: "unused")).post(
@@ -403,10 +418,13 @@ def test_a_turn_from_an_out_of_date_client_is_409(parent: str | None, start: Sta
     )
 
 
-def test_a_new_conversation_has_no_parent_run(start: Start) -> None:
+def test_a_parent_run_in_a_conversation_that_does_not_exist_is_404(start: Start) -> None:
     client = runtime(start, replying(lambda _m, _i: "unused"))
     response = client.post(chat_path(PM), json=turn(user("Hi"), parent="r0"))
-    assert response.status_code == 409
+    assert (response.status_code, response.json()["detail"]) == (
+        404,
+        ConversationNotFoundError.detail,
+    )
 
 
 def test_a_run_id_the_conversation_already_has_is_409(start: Start) -> None:
@@ -462,6 +480,13 @@ def test_a_reserved_thread_id_is_422(thread: str, start: Start) -> None:
     response = client.post(chat_path(PM), json=turn(user("Hi"), thread=thread))
     assert response.status_code == 422
     assert response.json()["errors"][0]["loc"] == ["body", "threadId"]
+
+
+def test_an_empty_run_id_is_422(start: Start) -> None:
+    client = runtime(start, replying(lambda _m, _i: "unused"))
+    response = client.post(chat_path(PM), json=turn(user("Hi"), run=""))
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["loc"] == ["body", "runId"]
 
 
 def test_an_agent_id_that_is_not_a_uuid_is_422(start: Start) -> None:
@@ -529,7 +554,7 @@ def test_another_agents_or_an_unknown_thread_is_not_found(tmp_path: Path, start:
     ):
         assert (response.status_code, response.json()["detail"]) == (
             404,
-            "The agent has no conversation with this thread id.",
+            ConversationNotFoundError.detail,
         )
 
 
@@ -701,13 +726,13 @@ def test_a_missing_sandbox_fails_only_the_tool_call(start: Start) -> None:
     assert types(response)[-1] == "RUN_FINISHED"
 
 
-def pm(model: Model, store: SqliteConversationStore) -> ProjectAgent:
+def pm(model: Model, store: SqliteConversationStore) -> ServedAgent:
     capabilities = project_capabilities(FakeSandboxRunner(Path("unused")))
     engine = Engine(model, project_tools(), capabilities, store)
-    return ProjectAgent(PublishedAgent.model_validate(PM), engine)
+    return ServedAgent(PublishedAgent.model_validate(PM), engine)
 
 
-async def start_turn(agent: ProjectAgent, text: str) -> AsyncGenerator[BaseEvent]:
+async def start_turn(agent: ServedAgent, text: str) -> AsyncGenerator[BaseEvent]:
     run_input = AGUIAdapter.build_run_input(json.dumps(turn(user(text))).encode())
     [message] = run_input.messages
     assert isinstance(message, UserMessage)
@@ -753,8 +778,10 @@ async def test_two_turns_at_once_save_only_one(tmp_path: Path) -> None:
 
     async with asyncio.timeout(5):
         first, second = await asyncio.gather(one("A"), one("B"))
-    ends = sorted(events[-1].type for events in (first, second))
-    assert ends == ["RUN_ERROR", "RUN_FINISHED"]
+    ends = sorted(
+        (events[-1].type, getattr(events[-1], "message", None)) for events in (first, second)
+    )
+    assert ends == [("RUN_ERROR", ConversationChangedError.detail), ("RUN_FINISHED", None)]
     conversation = await store.load("t1", scope=PM["id"])
     assert conversation is not None
     assert len(conversation.messages) == 2

@@ -56,7 +56,9 @@ class ChatHistory(BaseModel):
     ] = Field(
         description=(
             "The conversation's messages, oldest first, as AG-UI messages. An assistant message "
-            "whose tool call has no `tool` message after it is a question still open."
+            "whose tool call has no `tool` message after it is a question still open. Ids are the "
+            "same on every load but not those the turns sent or streamed: replace the messages a "
+            "client holds with these rather than merging them."
         ),
         examples=[
             [
@@ -72,7 +74,8 @@ class ChatHistory(BaseModel):
     last_run_id: str | None = Field(
         description=(
             "The run the conversation last ended with: the client's next turn sends it as "
-            "`parentRunId`."
+            "`parentRunId`. Null only for a conversation saved without run ids, whose next turn "
+            "sends no `parentRunId`."
         ),
         examples=["0a6f9e2c-5b1d-4c3e-8f7a-2d9b4e6c1a3f"],
     )

@@ -2,7 +2,7 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
-from ag_ui.core import BaseEvent, ToolMessage, UserMessage
+from ag_ui.core import BaseEvent, Message, ToolMessage, UserMessage
 from fastapi import APIRouter, Depends, Path, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.sse import EventSourceResponse, ServerSentEvent
@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from pydantic_ai.ui import DEFAULT_ALLOWED_CONTENT_TYPES
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
-from asf_project_runtime.agents.agent_registry import ProjectAgent
+from asf_project_runtime.agents.agent_registry import ServedAgent
 from asf_project_runtime.agents.errors import AgentNotFoundError
 from asf_project_runtime.api import schemas
 from asf_project_runtime.api.dependencies import AgentRegistryDep
@@ -38,11 +38,11 @@ def chat_agent(
         ),
     ],
     registry: AgentRegistryDep,
-) -> ProjectAgent:
+) -> ServedAgent:
     return service.chat_agent(registry, agent_id)
 
 
-ChatAgentDep = Annotated[ProjectAgent, Depends(chat_agent)]
+ChatAgentDep = Annotated[ServedAgent, Depends(chat_agent)]
 
 
 # A dependency, so a turn the agent refuses gets its status before the stream starts.
@@ -68,15 +68,26 @@ async def chat_turn(request: Request, agent: ChatAgentDep) -> AsyncGenerator[Bas
         raise _invalid("threadId", "A thread id can't be empty or `new`.", run_input.thread_id)
     if not run_input.run_id:
         raise _invalid("runId", "A run id can't be empty.", run_input.run_id)
-    match run_input.messages:
-        case [UserMessage() | ToolMessage() as message]:
-            return await service.start_chat(agent, run_input, message)
+    return await service.start_chat(agent, run_input, _turn(run_input.messages))
+
+
+def _turn(messages: list[Message]) -> service.Turn:
+    responses = [message for message in messages if isinstance(message, ToolMessage)]
+    match messages:
+        case [UserMessage() as message]:
+            return message
+        case [_, *_] if (
+            len(responses)
+            == len(messages)
+            == len({response.tool_call_id for response in responses})
+        ):
+            return responses
         case _:
             raise _invalid(
                 "messages",
-                "A turn carries exactly one message: a `user` message, or a `tool` message "
-                "with the response to one of the agent's questions.",
-                [message.role for message in run_input.messages],
+                "A turn carries one `user` message alone, or one `tool` message for each "
+                "question it responds to.",
+                [message.role for message in messages],
             )
 
 
@@ -115,10 +126,13 @@ RUN_AGENT_INPUT = {
     openapi_extra=RUN_AGENT_INPUT,
     description=(
         "Sends one turn of a chat with the agent and streams the agent's run back as AG-UI "
-        "events. The body is a `RunAgentInput` with exactly one message: a `user` message, or a "
-        "`tool` message with the user's response to one of the agent's questions (formats in "
-        "the schemas marked `x-interaction`; `error` declines). `parentRunId` is the run the "
-        "conversation last ended with; omit it for a new conversation."
+        "events. The body is a `RunAgentInput` with one `user` message, or one `tool` message "
+        "per question it responds to: `toolCallId` names the question's tool call, `content` is "
+        "the response as JSON (formats in the schemas marked `x-interaction`), `error` declines. "
+        "Questions left without a response are declined. `parentRunId` is the run the "
+        "conversation last ended with (omit it for a new conversation), and `runId` is new for "
+        "every turn. A turn that ends in `RUN_ERROR` or breaks off isn't saved: send it again "
+        "with the same `parentRunId`."
     ),
     responses={
         200: {"description": "The turn's AG-UI events."},

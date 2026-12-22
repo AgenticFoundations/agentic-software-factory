@@ -23,11 +23,11 @@ def spec(request: pytest.FixtureRequest) -> Spec:
 
 
 def own_schemas(spec: Spec) -> dict[str, dict[str, Any]]:
-    # A library's models are documented where they are defined, which `externalDocs` names.
+    # The interactions' formats are a library's models, documented where they are defined.
     return {
         name: schema
         for name, schema in spec["components"]["schemas"].items()
-        if "externalDocs" not in schema
+        if "x-interaction" not in schema
     }
 
 

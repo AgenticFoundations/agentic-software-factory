@@ -2,13 +2,13 @@ from asf_project_runtime.errors import ProjectRuntimeError
 
 
 class ConversationNotFoundError(ProjectRuntimeError):
-    detail = "The agent has no conversation with this thread id."
+    detail = "The agent has no conversation with this id."
 
 
 class InvalidUserResponseError(ProjectRuntimeError):
     detail = (
-        "The response doesn't fit what the agent asked: send it in the tool's response format, or "
-        "decline."
+        "The response doesn't fit an open question of the agent's: answer one of its open tool "
+        "calls in that tool's response format, or decline it."
     )
 
 

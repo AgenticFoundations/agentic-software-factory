@@ -6,13 +6,13 @@ The runtime runs one project's agents and owns the project's conversations and d
 
 The runtime reads its agents from the `agents` ConfigMap the control plane publishes. An agent whose permission policy, tools or capabilities this harness doesn't know is not served; the project's other agents are.
 
-The agent registry checks the definitions file on every call and reads it again when its content changed, so an agent added or removed shows without a restart. A file it can't read leaves the agents it already serves (with none yet, the request fails). It hands each agent out as a `ProjectAgent`: a snapshot of the definition with the one interface the rest of the runtime uses, start a run on a conversation or read a conversation's history. Chat uses it; the supervisor will.
+The agent registry reads the definitions file on every call and parses it again only when its content changed, so an agent added or removed shows without a restart. Definitions it can't parse leave the agents it already serves; with none served yet, or no file to read, the request fails. It hands each agent out as a `ServedAgent`: a snapshot of the definition with the one interface the rest of the runtime uses, start a run on a conversation or read a conversation's history. Chat uses it; the supervisor will.
 
-The engine is the agent loop behind that interface. For each run it builds the agent, loads the conversation from the store (scoped to the agent, so another agent's conversation is refused as not found), checks that the caller continues from the run the conversation last ended with (runs are saved whole, so any other means the caller's view is out of date, and the run is refused before it starts), turns the user's responses to open interactions into checked tool results, runs with its own time and step budget, and saves the run only when it finishes; a run another run beat to the save is refused. Runs never pause: asking the user ends the run with the call open, and a later run resumes it. Every run settles all open interactions: the ones it doesn't answer are declined.
+The engine is the agent loop behind that interface. For each run it builds the agent, loads the conversation from the store (scoped to the agent, so another agent's conversation is refused as not found), checks that the caller continues from the run the conversation last ended with (runs are saved whole, so any other means the caller's view is out of date, and the run is refused before it starts), turns the user's responses to open interactions into checked tool results, runs with its own time and step budget, and saves the run only when it finishes; a run another run beat to the save is refused. Runs never pause: asking the user ends the run with the call open, and a later run resumes it. Every run settles all open interactions: the ones it doesn't answer are declined, or, when the run has a new message from the user, superseded by it (the model is told the message may answer the question in the user's own words).
 
-An interaction is a kind of question to the user: the tool the agent asks with, the request and response formats, the check that a response fits the call, and what declining means. The `chat` capability offers every interaction's tool; the engine applies their checks without knowing any one of them, so a new kind (pick a colour, upload an asset) is one new entry.
+An interaction is a kind of question to the user: the tool the agent asks with, the request and response formats, the check that a response fits the call, and what declining or a superseding message tells the model. The `chat` capability offers every interaction's tool; the engine applies their checks without knowing any one of them, so a new kind (pick a colour, upload an asset) is one new entry.
 
-An agent is a PydanticAI `Agent` built from its definition: its system prompt as instructions (sent with every request, never stored), its capabilities and the single tools it lists. Two registries, filled once at startup, build them by name, and the model is offered no other tool.
+An agent is a PydanticAI `Agent` built from its definition: its system prompt as instructions (each run sends the current ones, whatever the history recorded), its capabilities and the single tools it lists. Two registries, filled once at startup, build them by name, and the model is offered no other tool.
 
 - **Capabilities** each bring a fixed set of tools under the tools' own names:
   - `chat` (`ask_user_question`): the Harness `AskUser`, multiple-choice questions to the user, carried out by the user's client. A call ends the run with the call open, and the client sends the user's answer, an `AskUserResponse` as JSON, as the tool's result in its next turn; a tool message with `error` declines. The runtime checks the answer against the open question (only options offered, one pick for a single-select question) before the model sees it, and refuses one that doesn't fit. A client can't add tools of its own.
@@ -23,7 +23,7 @@ An agent is a PydanticAI `Agent` built from its definition: its system prompt as
 
 The user talks to the Product Manager (planned; the greeting agent stands in), the one agent that faces the user, in chat; it collects the business requirements and asks the user plain questions through `ask_user_question`. Only agents with the `chat` capability chat. Other agents work on issues through the supervisor, which does not use AG-UI.
 
-Chat is plain AG-UI over server-sent events: a turn carries exactly one message, what the user typed (a `user` message, the run's prompt) or their response to a question (a `tool` message), and becomes a run of the agent under the turn's `runId`; PydanticAI's AG-UI event stream turns the run's events back into AG-UI. The stream is the run, and the conversation store is the only state. The store is the Harness `SqliteConversationStore` in the runtime's data folder (an emptyDir today, so history survives container restarts but not the pod being replaced). The client names the run it continues from as `parentRunId` (the last run when it loaded the conversation, or its own previous turn); a mismatch is refused with 409 and the client reloads. Loading a conversation returns its messages as JSON, each under an id the store keeps for good, and its last run. The history is loaded from the store, scoped to the agent, so a thread under another agent is refused as not found, like one never started. A turn is saved only when it finishes: one cut off by a closed connection or a failure leaves no trace, and the client sends it again. A new message while a question is open declines the question. Two turns at once on one thread both run; the second to finish is refused when it saves. Each turn has its own time and step budget. A keep-alive comment every 15 seconds holds the connection while the agent works. Failures arrive as a `RUN_ERROR` with a fixed message or PydanticAI's own refusal, never the gateway's response.
+Chat is plain AG-UI over server-sent events: a turn carries what the user typed (one `user` message, the run's prompt) or their responses to the agent's questions (one `tool` message per question), and becomes a run of the agent under the turn's `runId`; PydanticAI's AG-UI event stream turns the run's events back into AG-UI. The stream is the run, and the conversation store is the only state. The store is the Harness `SqliteConversationStore` in the runtime's data folder (an emptyDir today, so history survives container restarts but not the pod being replaced). The client names the run it continues from as `parentRunId` (the last run when it loaded the conversation, or its own previous turn once that ended in `RUN_FINISHED`); a mismatch is refused with 409 and the client reloads, and a run id the conversation already has is refused too. Loading a conversation returns its messages as JSON, each under an id the store keeps for good, and its last run. The history is loaded from the store, scoped to the agent, so a thread under another agent is refused as not found, like one never started. A turn is saved only when it finishes: one cut off by a closed connection or a failure leaves no trace, and the client sends it again. A new message while a question is open supersedes the question. Two turns at once on one thread both run; the second to finish is refused when it saves. Each turn has its own time and step budget. A keep-alive comment every 15 seconds holds the connection while the agent works. Failures arrive as a `RUN_ERROR` with a fixed message, never the library's or the gateway's own text.
 
 ```mermaid
 sequenceDiagram
@@ -88,10 +88,10 @@ classDiagram
         +workspace(last_used) ProjectSandboxBackend
     }
     class AgentRegistry {
-        +list_agents() list~ProjectAgent~
-        +get_agent(id) ProjectAgent
+        +list_agents() list~ServedAgent~
+        +get_agent(id) ServedAgent
     }
-    class ProjectAgent {
+    class ServedAgent {
         +definition
         +start_run(request) events
         +history(conversation_id) messages
@@ -132,8 +132,8 @@ classDiagram
     CodeReadCapability --> ProjectSandbox : includes
     CodeWriteCapability --> ProjectSandbox : includes
     ProjectSandbox --> SandboxRunner : depends on
-    AgentRegistry --> ProjectAgent : hands out
-    ProjectAgent --> Engine : runs on
+    AgentRegistry --> ServedAgent : hands out
+    ServedAgent --> Engine : runs on
     Engine --> ToolRegistry : resolves tools
     Engine --> CapabilityRegistry : resolves capabilities
     dependencies --> AgentRegistry : creates

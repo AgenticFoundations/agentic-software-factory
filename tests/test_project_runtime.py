@@ -130,7 +130,7 @@ def test_an_unusable_agents_file_keeps_the_agents_already_served(
     served = AGENT | {"permission_policy": "read_only"}
     agents.write_text(yaml.safe_dump([served]))
     assert client.get("/public/agents").json() == {"items": [AGENT]}
-    for unusable in ("- not: an agent\n", "[unclosed\n"):
+    for unusable in ("- not: an agent\n", "[unclosed\n", "5\n", "[unclosed\n"):
         agents.write_text(unusable)
         assert client.get("/public/agents").json() == {"items": [AGENT]}
     agents.write_text("[]")
