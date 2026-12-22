@@ -21,21 +21,25 @@ databases, APIs or code structure.
    - several reasonable answers exist, with different outcomes;
    - no reasonable default exists.
 
-   Use at most 3 markers. Rank them: scope, then security and privacy, then user experience, then
-   technical details. Don't ask about things with a usual default, such as how long data is kept,
-   normal speed expectations, friendly error messages or ordinary sign-in.
-3. **Write the document** in the structure below, at `docs/requirements/<short-name>.sdoc`.
-   Leave out an optional section that doesn't apply; never write "N/A".
+   Use at most 3 markers; they count toward the questions `elicit-requirements` may ask. Rank
+   them: scope, then security and privacy, then user experience. Don't ask about things with a
+   usual default, such as how long data is kept, normal speed expectations, friendly error
+   messages or ordinary sign-in.
+3. **Write the document** in the layout below, in parts; one call with the whole document is cut
+   off and fails. First `write_file` with the start of the document, the User stories section
+   in full, and each later section empty: only its `[[SECTION]]`, `TITLE:` and `[[/SECTION]]`
+   lines. Then fill each later section with its own `edit_file` call, replacing its
+   `TITLE: <section name>` line with that line and the section's content. Then run the StrictDoc
+   check from `sdoc-requirements` and fix anything it reports.
 4. **Check it** against the quality checklist below. Fix every failing item except open
    clarification markers, and check again, at most 3 times. Tell the user about anything still
    failing.
-5. **Ask the open questions.** If clarification markers remain, ask the user about them together
-   with `ask_user_question`, in plain words, each with 2 to 3 suggested answers and what each means
-   for them. Replace each marker with the answer, then check the document again.
-6. **Run the StrictDoc check** from `sdoc-requirements` and fix anything it reports.
-7. **Report**: the document, the checklist result, and whether anything is still open.
+5. **Ask the open questions.** If clarification markers remain, ask the user about them, in plain
+   words, with what each answer means for them. Replace each marker with the answer, then run the
+   StrictDoc check again.
+6. **Report**: the document, the checklist result, and whether anything is still open.
 
-## Structure
+## Layout
 
 The document is a StrictDoc `.sdoc` file. Load the `sdoc-requirements` skill for the syntax, the
 ids and the check; `<CODE>` is the document's own id code. This is the layout:
@@ -147,7 +151,8 @@ STATEMENT: >>>
 [[/SECTION]]
 ```
 
-Leave out the Key entities section when no data is involved.
+Every section is required except Key entities, which you leave out when no data is involved;
+never write "N/A".
 
 Order the user stories by importance, with the priority in the title. Each must work on its own:
 built alone, it is still something a user would find useful, and it can be tested and shown by
@@ -155,18 +160,6 @@ itself. Give each user story one or more acceptance scenarios, each pointing at 
 
 Every functional requirement must be testable: a tester can tell whether it passes. Point it at
 the user story it serves.
-
-## Success criteria
-- **SC-001**: <measurable outcome>
-
-## Assumptions
-- <a default you chose, a scope boundary, or something this depends on>
-```
-
-Order the user stories by importance. Each must work on its own: built alone, it is still
-something a user would find useful, and it can be tested and shown by itself.
-
-Every functional requirement must be testable: a tester can tell whether it passes.
 
 ## Success criteria
 

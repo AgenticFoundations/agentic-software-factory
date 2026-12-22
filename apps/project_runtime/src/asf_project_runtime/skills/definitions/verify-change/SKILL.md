@@ -1,7 +1,7 @@
 ---
 name: verify-change
 description: Prove a code change works with checks that pass, using the project's own test and check commands.
-when_to_use: Use before you start changing the project's code, and again before you report the work done.
+when_to_use: Use before you start changing the project's code, and follow it until you report the work done.
 ---
 
 A change is done only when a check you ran shows it works. Follow these steps in order.
@@ -18,7 +18,7 @@ Look for the commands the project already uses, in this order:
 
 Use those commands as written. Don't invent a check of your own when the project has one.
 If the project has no tests yet, add a test runner the way the project's language usually does
-(for example `pytest` for Python, `vitest` for a Vite project).
+(for example `pytest` for Python, `vitest` for a Vite project); it counts as part of the change.
 
 ## 2. Install what the checks need
 

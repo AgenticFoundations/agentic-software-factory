@@ -62,9 +62,10 @@ each family:
 
 ## Status
 
-`Draft` while you and the user are still working it out, `Approved` once the user agrees, and
-`Deprecated` when it no longer applies. Never delete an Approved requirement: set it to
-`Deprecated` and say why in a `COMMENT`, naming the id that replaces it if there is one.
+`Draft` while you and the user are still working it out, `Approved` once the user accepts the
+document, and `Deprecated` when it no longer applies. Never delete a requirement that has an id:
+set it to `Deprecated` and say why in a `COMMENT`, naming the id that replaces it if there is
+one.
 
 ## Links
 
@@ -102,7 +103,7 @@ One "shall" per requirement, testable. No "and/or" chains: split it into two req
 ## Every change ends with a check
 
 ```
-strictdoc export docs/requirements --output-dir /tmp/sdoc-html
+strictdoc export docs/requirements --output-dir "$(mktemp -d)"
 ```
 
 It must print `Export completed`. On an error, it names the file and the problem (a wrong field

@@ -10,7 +10,7 @@ drift past what was asked lose decisions the user already made.
 
 ## 1. Read everything first
 
-Read the whole document, including its Clarifications, Assumptions and earlier decision notes.
+Read the whole document, including its Clarifications, Decisions and Assumptions.
 
 ## 2. Map what the change touches
 
@@ -30,10 +30,10 @@ decision the user made.
 
 - Change the affected statements in place. When a statement no longer holds, replace it; leave
   nothing that contradicts the change.
-- Keep ids stable. Never renumber. A new requirement takes the next free id in its family, with the document's code. A
-  dropped requirement stays in the document with `STATUS: Deprecated` and a `COMMENT` saying when
-  and why, naming the id that replaces it if there is one, so its id is never reused. Load
-  `sdoc-requirements` for the syntax.
+- Keep ids stable. Never renumber. A new requirement takes the next free id in its family, with
+  the document's code. A dropped requirement stays in the document with `STATUS: Deprecated` and
+  a `COMMENT` saying when and why, naming the id that replaces it if there is one, so its id is
+  never reused. Load `sdoc-requirements` for the syntax.
 - Keep the other sections, their order and their headings as they are.
 - For anything new, follow the same rules as the rest of the document: testable requirements,
   measurable success criteria, no technology.

@@ -35,20 +35,19 @@ For each Partial or Missing area, consider a question, unless the answer would n
 built or how it is tested. Never ask the user how to build it (technology, tools, task breakdown):
 the team decides that.
 
-Keep at most 5 questions for the whole session, ranked by impact times uncertainty. Cover the
-highest-impact areas first: one unanswered security question beats two small ones. Skip anything
-already answered and matters of taste.
+Keep at most 5 questions for the whole session, counting any already asked about the document's
+clarification markers. Rank them by impact times uncertainty and cover the highest-impact areas
+first: one unanswered security question beats two small ones. Skip anything already answered and
+matters of taste.
 
 ## 3. Ask one question at a time
 
-Ask each with `ask_user_question`, one question per call. Never show the questions still queued.
+Ask them one by one, the way you always ask the user. Never show the questions still queued.
 
-- Write a full question in everyday words that ends with `?`, never a label or a requirement id.
-  Someone who has never seen the document must be able to answer it.
-- Add one sentence on why it matters to them.
-- Give 2 to 5 distinct options. Put your recommended option first and say in one or two sentences
-  why: what is usual for this kind of product, what lowers risk, what fits the goals already in
-  the document.
+- Never use a label or a requirement id in a question: someone who has never seen the document
+  must be able to answer it.
+- When you recommend an option, base it on what is usual for this kind of product, what lowers
+  risk, and what fits the goals already in the document.
 
 If an answer is unclear, ask a short follow-up; it doesn't count as a new question.
 

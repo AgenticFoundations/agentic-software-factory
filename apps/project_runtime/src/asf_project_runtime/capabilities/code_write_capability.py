@@ -10,13 +10,19 @@ from asf_project_runtime.sandboxes.base import SandboxRunner
 class CodeWriteCapability(CombinedCapability[Any]):
     TOOL_NAMES: ClassVar[tuple[str, ...]] = (*FILE_TOOL_NAMES, "shell")
 
-    def __init__(self, sandboxes: SandboxRunner) -> None:
+    def __init__(self, sandboxes: SandboxRunner, *, attended: bool) -> None:
         super().__init__(
             [
                 ProjectSandbox(sandboxes),
-                # No repository to read instructions from, sub-runs would share the turn's
-                # budget, and coding agents work unattended. Images are sent as they are:
-                # shrinking them would decode files from the sandbox in this process.
-                Coder(repo_context=False, sub_agents=False, autonomy="max", max_image_side=None),
+                # No repository to read instructions from, and sub-runs would share the turn's
+                # budget. An agent the user chats with asks when a choice is really theirs; any
+                # other is told nobody will answer. Images are sent as they are: shrinking them
+                # would decode files from the sandbox in this process.
+                Coder(
+                    repo_context=False,
+                    sub_agents=False,
+                    autonomy="high" if attended else "max",
+                    max_image_side=None,
+                ),
             ]
         )

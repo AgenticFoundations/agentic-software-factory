@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import get_args
 
 from asf_contracts.agents import PublishedAgent
-from asf_contracts.skills import VERIFY_CHANGE, SkillName
+from asf_contracts.skills import SkillName
 from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.engine.engine import build_agent
 from asf_project_runtime.skills.skill_library import DEFINITIONS_DIR
@@ -12,6 +12,7 @@ from pydantic_ai.messages import ModelMessage, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo
 
 LOAD = "load_capability"
+VERIFY: SkillName = "verify-change"
 
 
 def developer(skills: list[str]) -> PublishedAgent:
@@ -44,7 +45,7 @@ async def first_request(tmp_path: Path, skills: list[str]) -> AgentInfo:
 def test_the_runtime_ships_exactly_the_skills_the_contract_names() -> None:
     shipped = {path.parent.name for path in DEFINITIONS_DIR.glob("*/SKILL.md")}
     assert shipped == set(get_args(SkillName))
-    assert {path.name for path in DEFINITIONS_DIR.iterdir()} == shipped
+    assert {path.name for path in DEFINITIONS_DIR.iterdir() if path.is_dir()} == shipped
 
 
 async def test_every_shipped_skill_is_offered_by_name(tmp_path: Path) -> None:
@@ -58,7 +59,14 @@ async def test_every_shipped_skill_is_offered_by_name(tmp_path: Path) -> None:
 async def test_an_agent_without_skills_is_offered_none(tmp_path: Path) -> None:
     info = await first_request(tmp_path, [])
     assert LOAD not in {tool.name for tool in info.function_tools}
-    assert VERIFY_CHANGE not in (info.instructions or "")
+    assert VERIFY not in (info.instructions or "")
+
+
+async def test_an_agent_is_offered_only_its_own_skills(tmp_path: Path) -> None:
+    info = await first_request(tmp_path, [VERIFY])
+    assert info.instructions is not None
+    offered = {name for name in get_args(SkillName) if name in info.instructions}
+    assert offered == {VERIFY}
 
 
 async def test_a_loaded_skill_reaches_the_model(tmp_path: Path) -> None:
@@ -67,13 +75,13 @@ async def test_a_loaded_skill_reaches_the_model(tmp_path: Path) -> None:
     def reply(messages: list[ModelMessage], _info: AgentInfo) -> str | ToolCallPart:
         requests.append(messages)
         if len(messages) == 1:
-            return ToolCallPart(LOAD, {"id": VERIFY_CHANGE})
+            return ToolCallPart(LOAD, {"id": VERIFY})
         return "Done."
 
     registry = project_capabilities(FakeSandboxRunner(tmp_path))
-    agent = developer([VERIFY_CHANGE])
+    agent = developer([VERIFY])
     await build_agent(replying(reply), project_tools(), registry, agent).run("Go.")
-    body = (DEFINITIONS_DIR / VERIFY_CHANGE / "SKILL.md").read_text().split("---\n", 2)[2]
+    body = (DEFINITIONS_DIR / VERIFY / "SKILL.md").read_text().split("---\n", 2)[2]
     before, after = (
         "".join(
             str(part.content)

@@ -1,16 +1,16 @@
 ---
 name: validate-requirements
-description: Review a requirements document without changing it - check that it is complete, consistent and ready to build from - and report a verdict, the three fixes that matter most, and findings with where and how to fix them.
+description: Review a requirements document - check that it is complete, consistent and ready to build from - then fix what can be fixed and find what only the user can decide.
 when_to_use: Use when asked to review or check a requirements document, and before handing one over for work to be planned from it.
 license: MIT, adapted from the BMad Method (PRD Coach, validate mode); see LICENSE.txt
 ---
 
-This review is read-only: change nothing. Report what you find, and offer to make the changes
-afterwards.
+The review is for you, not the user. Review the whole document before you change anything, then
+fix what you can and ask the user only what only they can decide.
 
 ## 1. Read everything first
 
-Read the whole document, including its Clarifications and Assumptions, and anything it names as
+Read the whole document, including its Clarifications, Decisions and Assumptions, and anything it names as
 its source. Earlier decisions and rejected options matter: don't flag a choice the user already
 made on purpose.
 
@@ -19,8 +19,9 @@ made on purpose.
 - The StrictDoc check from `sdoc-requirements` passes. Running it changes nothing in the document.
 - No open markers or placeholders: `[NEEDS CLARIFICATION]`, `TBD`, `TODO`, `FIXME`, `XXX`, `???`,
   or an unfilled `<...>`.
-- Every mandatory section is there: user stories with acceptance scenarios, functional
-  requirements, success criteria, assumptions.
+- Every required section is there: user stories with acceptance scenarios, edge cases,
+  functional requirements, success criteria and assumptions, plus key entities when data is
+  involved.
 - Ids are unique, carry the document's code and a family (`US`, `AC`, `EC`, `FR`, `SC`), and none
   is missing from a sequence.
 - Each acceptance scenario points at its user story, and each functional requirement at the story
@@ -29,7 +30,7 @@ made on purpose.
 
 ## 3. Detection passes
 
-Report the findings that matter most, at most 50.
+Keep the findings that matter most, at most 10.
 
 - **Duplicates**: near-identical requirements; say which wording to keep.
 - **Ambiguity**: vague words ("fast", "scalable", "secure", "intuitive", "robust") with no
@@ -55,12 +56,10 @@ Rate each dimension strong, adequate, thin or broken, against the document's pur
 Read the document as someone who has seen nothing else. List, most important first, what would
 stop them building or testing from it. "Nothing important left" is a valid answer.
 
-## 6. Report
+## 6. Act on it
 
-1. A verdict in two sentences: is it ready to build from?
-2. The three fixes that matter most.
-3. Findings, grouped by dimension, each with severity (critical, high, medium, low), where it is
-   (section or id), and the fix.
-4. What only the user can decide, as plain questions.
-
-Then offer to apply the fixes.
+1. Fix every finding you can without the user, most important first, then run the StrictDoc
+   check.
+2. Ask the user, in plain questions, what only they can decide, and write each answer in.
+3. Tell the user in a few plain sentences whether the document is ready to build from and what
+   you changed. Leave out severities, ids and the rubric.
