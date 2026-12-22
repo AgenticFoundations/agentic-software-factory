@@ -12,9 +12,7 @@ def add_interaction_schemas(app: FastAPI) -> None:
     """Publish every interaction's request and response as component schemas in the app's OpenAPI.
 
     No route takes or returns them directly: a request arrives as a tool call's arguments and a
-    response goes back as its result, so clients would otherwise never see their shapes. Every
-    schema they bring is marked `x-interaction` with its tool's name; the request and the response
-    themselves also say which `part` they are.
+    response goes back as its result, so clients would otherwise never see their shapes.
     """
     openapi = app.openapi
 

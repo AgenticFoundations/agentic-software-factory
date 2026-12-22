@@ -101,7 +101,6 @@ def turn(
 def next_turn(
     client: TestClient, agent: dict[str, Any], *messages: dict[str, str], thread: str = "t1"
 ) -> httpx2.Response:
-    # As the browser continues a conversation: from the run it last saw the conversation end with.
     loaded = client.get(f"{chat_path(agent)}/{thread}")
     parent = loaded.json()["last_run_id"] if loaded.status_code == 200 else None
     body = turn(*messages, thread=thread, run=str(uuid4()), parent=parent)
@@ -207,7 +206,6 @@ def picked(*labels: str, header: str = "Users") -> str:
 
 
 def asking(results: list[object]) -> Model:
-    # Asks QUESTIONS until it gets an answer, then records what it was shown.
     def reply(messages: list[ModelMessage], _info: AgentInfo) -> str | ToolCallPart:
         returned = [
             part
@@ -310,7 +308,6 @@ def test_an_answer_to_no_open_question_is_422_and_never_reaches_the_model(start:
 
 
 def two_questions(results: list[object]) -> Model:
-    # Asks two questions as two calls in one response, then records the results it was given.
     async def stream(
         messages: list[ModelMessage], _info: AgentInfo
     ) -> AsyncIterator[str | DeltaToolCalls]:

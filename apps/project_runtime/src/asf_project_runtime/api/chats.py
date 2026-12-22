@@ -163,7 +163,7 @@ async def chat(turn: ChatTurnDep) -> AsyncIterator[ServerSentEvent]:
         "it."
     ),
     responses={
-        200: {"description": "The conversation."},
+        200: {"description": "The conversation's messages and the run it last ended with."},
         **error_responses(
             AgentNotFoundError,
             AgentCannotChatError,

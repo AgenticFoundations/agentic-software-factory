@@ -17,7 +17,7 @@ log = structlog.stdlib.get_logger(__name__)
 
 @dataclass(frozen=True)
 class ServedAgent:
-    """One of the project's agents, as its definition stood when the registry handed it out."""
+    """One of the project's agents, as its definition stood when it was handed out."""
 
     definition: PublishedAgent
     engine: Engine
@@ -30,13 +30,11 @@ class ServedAgent:
 
 
 class AgentRegistry:
-    """The project's agents, as the control plane currently defines them."""
-
     def __init__(self, definitions: Path | None, engine: Engine) -> None:
         # Unset outside a project (locally), which then has no agents.
         self._definitions = definitions
         self._engine = engine
-        # The content last handled, as its hash: parsed again only when it changes.
+        # The content last handled, used or refused, as its hash.
         self._digest: str | None = None
         self._agents: list[ServedAgent] = []
 

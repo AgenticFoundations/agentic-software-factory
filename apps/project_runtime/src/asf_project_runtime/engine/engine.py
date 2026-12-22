@@ -1,5 +1,3 @@
-"""The agent loop: one run of an agent on one of its conversations, from its stored history."""
-
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -52,7 +50,6 @@ RUN_REQUESTS = 50
 @dataclass(frozen=True)
 class RunRequest:
     conversation_id: str
-    # The id the run's messages are saved under.
     run_id: str
     # The run the caller last saw the conversation end with; `None` for a new conversation. A run
     # is saved all-or-nothing, so any other value means the caller's view is out of date.
@@ -101,10 +98,7 @@ class Engine:
     async def start_run(
         self, agent: PublishedAgent, request: RunRequest
     ) -> AsyncGenerator[NativeEvent]:
-        """Check the request and return the run's events; the run starts when they're read.
-
-        A run is saved only when it finishes, so one stopped midway leaves no trace.
-        """
+        """Saved only once it finishes, so a run stopped midway leaves no trace."""
         # Conversation ids come from clients: another agent's conversation is refused, never
         # continued.
         record = await self._store.read_record(request.conversation_id)
@@ -125,7 +119,6 @@ class Engine:
         return self._run(agent, request, conversation, results)
 
     async def history(self, agent: PublishedAgent, conversation_id: str) -> list[ConversationEntry]:
-        """The conversation's messages, each with the id the store keeps it under for good."""
         entries = await self._store.load_entries(conversation_id, scope=_scope(agent))
         if entries is None:
             raise ConversationNotFoundError

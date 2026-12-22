@@ -15,7 +15,8 @@ class CodeWriteCapability(CombinedCapability[Any]):
             [
                 ProjectSandbox(sandboxes),
                 # No repository to read instructions from, sub-runs would share the turn's
-                # budget, and coding agents work unattended.
-                Coder(repo_context=False, sub_agents=False, autonomy="max"),
+                # budget, and coding agents work unattended. Images are sent as they are:
+                # shrinking them would decode files from the sandbox in this process.
+                Coder(repo_context=False, sub_agents=False, autonomy="max", max_image_side=None),
             ]
         )

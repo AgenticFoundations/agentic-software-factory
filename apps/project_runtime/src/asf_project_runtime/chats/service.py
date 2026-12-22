@@ -1,5 +1,3 @@
-"""Chat with the project's chat agents over AG-UI, one turn per request."""
-
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
@@ -16,14 +14,12 @@ from asf_project_runtime.chats.errors import AgentCannotChatError, EmptyMessageE
 from asf_project_runtime.chats.event_stream import ChatEventStream
 from asf_project_runtime.engine.engine import RunRequest
 
-# What a turn carries: what the user typed, or their responses to the agent's questions.
 type Turn = UserMessage | list[ToolMessage]
 
 
 @dataclass(frozen=True)
 class Chat:
     messages: list[Message]
-    # The run the conversation ends with, which the client's next turn continues from.
     last_run_id: str | None
 
 
@@ -37,7 +33,6 @@ def chat_agent(registry: AgentRegistry, agent_id: UUID) -> ServedAgent:
 async def start_chat(
     agent: ServedAgent, run_input: RunAgentInput, turn: Turn
 ) -> AsyncGenerator[BaseEvent]:
-    """Check the turn and return its AG-UI events; the turn runs when they're read."""
     run = await agent.start_run(
         RunRequest(
             conversation_id=run_input.thread_id,
