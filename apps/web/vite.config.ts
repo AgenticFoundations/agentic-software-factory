@@ -18,6 +18,8 @@ export default defineConfig({
     // Node's own experimental localStorage would hide jsdom's in the test environment.
     execArgv: ["--no-experimental-webstorage"],
     setupFiles: ["./src/test/setup.ts"],
+    // Well above how long a test waits for an element, so a slow find fails as the element it didn't find.
+    testTimeout: 15_000,
     clearMocks: true,
     restoreMocks: true,
     unstubGlobals: true,

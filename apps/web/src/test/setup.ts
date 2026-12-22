@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
 
 import { server } from "@/test/server";
@@ -11,6 +11,10 @@ class NoResizeObserver {
   unobserve = vi.fn();
   disconnect = vi.fn();
 }
+
+// A file's first render waits for its routes and lazy chunks to be transformed, which on CI can
+// take longer than Testing Library's default second.
+configure({ asyncUtilTimeout: 5000 });
 
 const unhandledRequests: string[] = [];
 
