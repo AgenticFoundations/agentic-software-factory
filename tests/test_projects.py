@@ -47,6 +47,7 @@ class FakeResources:
         self.agents: dict[str, list[str]] = {}
         self.permission_policies: dict[str, list[str]] = {}
         self.sandbox_counts: dict[str, int] = {}
+        self.draft_timeouts: dict[str, int] = {}
         self.sandbox_error: ControlPlaneError | None = None
         # Every call to either side, in order.
         self.calls: list[str] = []
@@ -70,6 +71,7 @@ class FakeResources:
         self.versions[project.slug] = project.harness_version
         self.agents[project.slug] = [a.name for a in project.agents]
         self.permission_policies[project.slug] = [p.name for p in project.permission_policies]
+        self.draft_timeouts[project.slug] = project.settings.requirements_draft_timeout_minutes
         return self.running
 
     def remove(self, project: ProjectRef) -> bool:
@@ -157,6 +159,7 @@ def test_create_returns_the_project_and_its_location(
         "state": "creating",
         "state_reason": None,
         "max_sandboxes": 2,
+        "requirements_draft_timeout_minutes": 60,
         "harness_version": "1.2.3",
         "created_at": None,
         "updated_at": None,
@@ -394,6 +397,20 @@ def test_create_rejects_a_taken_slug(client: TestClient) -> None:
         pytest.param("POST", "", {**DEMO, "slug": "system"}, "slug", id="reserved-slug"),
         pytest.param("POST", "", {**DEMO, "name": "a\x00b"}, "name", id="nul-in-name"),
         pytest.param("POST", "", {**DEMO, "max_sandboxes": 0}, "max_sandboxes", id="no-sandboxes"),
+        pytest.param(
+            "POST",
+            "",
+            {**DEMO, "requirements_draft_timeout_minutes": 4},
+            "requirements_draft_timeout_minutes",
+            id="draft-timeout-too-short",
+        ),
+        pytest.param(
+            "PATCH",
+            "/{id}",
+            {"requirements_draft_timeout_minutes": 1441},
+            "requirements_draft_timeout_minutes",
+            id="draft-timeout-too-long",
+        ),
         pytest.param("PATCH", "/{id}", {"slug": "other"}, "slug", id="slug-is-immutable"),
         pytest.param("GET", "/not-a-uuid", None, "project_id", id="bad-uuid"),
         pytest.param("GET", "?limit=0", None, "limit", id="limit-zero"),
@@ -671,6 +688,20 @@ def test_active_projects_get_their_sandboxes_and_lose_them_on_stop_and_delete(
     reconcile()
     # Sandboxes go before the namespace: they live outside it.
     assert (resources.sandbox_counts, resources.calls) == ({"demo": 0}, ["sandboxes", "remove"])
+
+
+def test_a_changed_draft_timeout_reaches_the_runtime(
+    client: TestClient, resources: FakeResources, reconcile: Callable[[], None]
+) -> None:
+    project = create_project(client, requirements_draft_timeout_minutes=30)
+    reconcile()
+    assert resources.draft_timeouts == {"demo": 30}
+    response = client.patch(
+        f"{PROJECTS}/{project['id']}", json={"requirements_draft_timeout_minutes": 90}
+    )
+    assert response.json()["requirements_draft_timeout_minutes"] == 90
+    reconcile()
+    assert resources.draft_timeouts == {"demo": 90}
 
 
 def test_a_sandbox_service_failure_shows_but_keeps_the_projects_own_resources_in_line(

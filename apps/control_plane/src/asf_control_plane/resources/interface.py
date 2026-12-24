@@ -4,6 +4,7 @@ from uuid import UUID
 
 from asf_contracts.agents import PublishedAgent
 from asf_contracts.policies import PermissionPolicy
+from asf_contracts.project import ProjectSettings
 
 
 @dataclass(frozen=True)
@@ -15,6 +16,7 @@ class ProjectRef:
     agents: tuple[PublishedAgent, ...]
     # Every permission policy; the same for every project.
     permission_policies: tuple[PermissionPolicy, ...]
+    settings: ProjectSettings
     # How many sandboxes it should have: its `max_sandboxes` while active, none otherwise.
     sandbox_count: int
 

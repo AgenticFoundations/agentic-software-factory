@@ -9,6 +9,11 @@ from asf_contracts.policies import (
     load_policies,
     load_policy_catalog,
 )
+from asf_contracts.project import (
+    ProjectSettings,
+    dump_project_settings,
+    load_project_settings,
+)
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 
@@ -157,3 +162,13 @@ def test_a_policy_description_with_an_astral_character_survives_yaml() -> None:
 def test_an_empty_policy_file_has_no_policies() -> None:
     assert load_policies("") == []
     assert load_policies(dump_policies([])) == []
+
+
+def test_project_settings_round_trip_through_yaml() -> None:
+    settings = ProjectSettings(requirements_draft_timeout_minutes=45)
+    assert load_project_settings(dump_project_settings(settings)) == settings
+
+
+def test_an_older_runtime_reads_project_settings_that_gained_a_field() -> None:
+    text = "requirements_draft_timeout_minutes: 45\nadded_later: true\n"
+    assert load_project_settings(text).requirements_draft_timeout_minutes == 45

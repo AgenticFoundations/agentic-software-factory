@@ -8,6 +8,7 @@ from uuid import UUID
 
 import structlog
 from asf_contracts.policies import POLICIES
+from asf_contracts.project import ProjectSettings
 from sqlalchemy import Connection, Engine, Row, select, text, update
 
 from asf_control_plane.agents.service import published_agents
@@ -35,8 +36,9 @@ STOP_TIMEOUT_SECONDS = 15
 # long as every replica uses the same one.
 LEADER_LOCK_KEY = 4_252_033
 UNEXPECTED_ERROR = "An unexpected error occurred."
-# id, slug, harness_version, max_sandboxes, state and state_reason, as read at the start of a pass.
-type ProjectRow = Row[UUID, str, str, int, ProjectState, str | None]
+# id, slug, harness_version, max_sandboxes, requirements_draft_timeout_minutes, state and
+# state_reason, as read at the start of a pass.
+type ProjectRow = Row[UUID, str, str, int, int, ProjectState, str | None]
 # Where each state is heading once its resources are in line.
 TARGET: dict[ProjectState, ProjectState] = {
     "creating": "active",
@@ -155,6 +157,7 @@ class Reconciler:
                 ProjectRecord.slug,
                 ProjectRecord.harness_version,
                 ProjectRecord.max_sandboxes,
+                ProjectRecord.requirements_draft_timeout_minutes,
                 ProjectRecord.state,
                 ProjectRecord.state_reason,
             ).order_by(ProjectRecord.created_at)
@@ -167,6 +170,9 @@ class Reconciler:
                 harness_version=p.harness_version,
                 agents=agents.get(p.id, ()),
                 permission_policies=POLICIES,
+                settings=ProjectSettings(
+                    requirements_draft_timeout_minutes=p.requirements_draft_timeout_minutes
+                ),
                 sandbox_count=p.max_sandboxes if TARGET[p.state] == "active" else 0,
             )
             for p in projects

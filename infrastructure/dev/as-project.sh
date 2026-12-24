@@ -22,7 +22,7 @@ if [[ -n "${ASF_DEV_PROJECT:-}" ]]; then
   copy_agents() {
     # A failed or empty read keeps the last good copy, which is replaced in one step: the runtime
     # reads the file on every request.
-    "${kube[@]}" get configmap agents -o 'jsonpath={.data.agents\.yaml}' >"$agents.new" &&
+    "${kube[@]}" get configmap runtime-config -o 'jsonpath={.data.agents\.yaml}' >"$agents.new" &&
       [[ -s "$agents.new" ]] &&
       mv "$agents.new" "$agents"
   }

@@ -53,7 +53,7 @@ describe("project lifecycle", () => {
       expect(
         screen.queryAllByRole("button", { name: "Delete project" }),
       ).toHaveLength(Number(edit));
-      expect(screen.queryAllByRole("form")).toHaveLength(edit ? 2 : 0);
+      expect(screen.queryAllByRole("form")).toHaveLength(edit ? 3 : 0);
     },
   );
 

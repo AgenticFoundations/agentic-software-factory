@@ -106,12 +106,22 @@ metadata:
   name: sandbox-service
 type: Opaque
 ---
-# The project's agents and permission policies, filled in when rendered. Mounted as a directory
-# rather than a single file, so changes reach the running runtime without a restart.
+# The project's agents, permission policies and settings, filled in when rendered. Mounted as a
+# directory rather than single files, so changes reach the running runtime without a restart.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: agents
+  name: runtime-config
+---
+# The runtime's data. Outlives the pod; goes with the namespace when the project is deleted.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 2Gi}
 ---
 apiVersion: v1
 kind: Service
@@ -134,6 +144,9 @@ metadata:
   name: runtime
 spec:
   replicas: 1
+  # The data volume mounts in one pod at a time, so the old pod stops before the new one starts.
+  strategy:
+    type: Recreate
   # Seconds before a runtime that can't start (missing image, crash loop) shows on its project.
   progressDeadlineSeconds: 180
   selector:
@@ -148,6 +161,9 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
+        # The runtime image's group, so the volume stays writable where storage mounts it
+        # root-owned.
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -160,9 +176,11 @@ spec:
                 name: sandbox-service
           env:
             - name: ASF_AGENTS_PATH
-              value: /etc/asf/agents/${agents_file}
+              value: /etc/asf/config/${agents_file}
             - name: ASF_PERMISSION_POLICIES_PATH
-              value: /etc/asf/agents/${policies_file}
+              value: /etc/asf/config/${policies_file}
+            - name: ASF_PROJECT_SETTINGS_PATH
+              value: /etc/asf/config/${settings_file}
             # The runtime's sandboxes are tagged with it.
             - name: ASF_PROJECT_ID
               value: "${project_id}"
@@ -172,8 +190,8 @@ spec:
             - name: SQLITE_TMPDIR
               value: /var/lib/asf
           volumeMounts:
-            - name: agents
-              mountPath: /etc/asf/agents
+            - name: config
+              mountPath: /etc/asf/config
               readOnly: true
             - name: data
               mountPath: /var/lib/asf
@@ -192,14 +210,15 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
-          # Past its disk limits the pod is evicted, rather than the node's disk filling up.
+          # Past its ephemeral-storage limit the pod is evicted, rather than the node's disk filling
+          # up.
           resources:
             requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 64Mi}
             limits: {memory: 512Mi, ephemeral-storage: 2Gi}
       volumes:
-        - name: agents
+        - name: config
           configMap:
-            name: agents
-        # Survives container restarts, not the pod being replaced.
+            name: runtime-config
         - name: data
-          emptyDir: {sizeLimit: 1Gi}
+          persistentVolumeClaim:
+            claimName: data

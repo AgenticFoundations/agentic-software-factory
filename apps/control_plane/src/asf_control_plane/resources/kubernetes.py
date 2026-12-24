@@ -10,6 +10,7 @@ import structlog
 import yaml
 from asf_contracts.agents import dump_agents
 from asf_contracts.policies import dump_policies
+from asf_contracts.project import dump_project_settings
 from kubernetes import client, utils
 from kubernetes import config as kube_config
 from kubernetes.client.exceptions import ApiException
@@ -41,6 +42,7 @@ RUNTIME_PORT = 8000
 # The runtime reads each at the path its Deployment sets.
 AGENTS_FILE = "agents.yaml"
 PERMISSION_POLICIES_FILE = "policies.yaml"
+PROJECT_SETTINGS_FILE = "project.yaml"
 
 MANIFEST_TEMPLATE = Template(
     (Path(__file__).parent / "kubernetes.yaml").read_text(encoding="utf-8")
@@ -82,6 +84,7 @@ def render_manifests(
                 gateway_port=gateway.base_url.port,
                 agents_file=AGENTS_FILE,
                 policies_file=PERMISSION_POLICIES_FILE,
+                settings_file=PROJECT_SETTINGS_FILE,
             )
         )
     )
@@ -106,6 +109,7 @@ def render_manifests(
             manifest["data"] = {
                 AGENTS_FILE: dump_agents(project.agents),
                 PERMISSION_POLICIES_FILE: dump_policies(project.permission_policies),
+                PROJECT_SETTINGS_FILE: dump_project_settings(project.settings),
             }
         # `data`, not `stringData`: `stringData` is write-only, so server-side apply can't track
         # or restore the keys it sets.
@@ -237,6 +241,7 @@ class KubernetesResources:
                 "ServiceAccount": self._core.patch_namespaced_service_account,
                 "Secret": self._core.patch_namespaced_secret,
                 "ConfigMap": self._core.patch_namespaced_config_map,
+                "PersistentVolumeClaim": self._core.patch_namespaced_persistent_volume_claim,
                 "Service": self._core.patch_namespaced_service,
                 "Deployment": self._apps.patch_namespaced_deployment,
             }

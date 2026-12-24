@@ -9,6 +9,7 @@ import pytest
 import yaml
 from asf_contracts.agents import PublishedAgent
 from asf_contracts.policies import PermissionPolicy
+from asf_contracts.project import ProjectSettings
 from asf_control_plane.resources.errors import (
     ResourcesConflictError,
     ResourcesNotStartingError,
@@ -57,6 +58,7 @@ def resources(api_client: client.ApiClient) -> KubernetesResources:
     return KubernetesResources(api_client, GATEWAY, SANDBOXES)
 
 
+SETTINGS = ProjectSettings(requirements_draft_timeout_minutes=60)
 POLICIES = (
     PermissionPolicy(name="read_only", description="Reads files and fetches branches."),
     PermissionPolicy(name="code", description="Also edits code and pushes."),
@@ -70,6 +72,7 @@ def new_project() -> ProjectRef:
         harness_version="1.2.3",
         agents=(),
         permission_policies=POLICIES,
+        settings=SETTINGS,
         sandbox_count=0,
     )
 
@@ -81,6 +84,7 @@ def same_slug_other_project(project: ProjectRef) -> ProjectRef:
         harness_version=project.harness_version,
         agents=(),
         permission_policies=(),
+        settings=SETTINGS,
         sandbox_count=0,
     )
 
@@ -373,12 +377,14 @@ def test_a_new_gateway_key_restarts_the_runtime(
     assert gateway_hash(api_client, name) != before
 
 
-def read_published(api_client: client.ApiClient, namespace: str, file: str) -> list[dict[str, str]]:
-    config_map = client.CoreV1Api(api_client).read_namespaced_config_map("agents", namespace)
+def read_published(api_client: client.ApiClient, namespace: str, file: str) -> object:
+    config_map = client.CoreV1Api(api_client).read_namespaced_config_map(
+        "runtime-config", namespace
+    )
     return yaml.safe_load(as_dict(api_client, config_map)["data"][file])
 
 
-def test_ensure_publishes_the_projects_agents_and_policies_to_its_runtime(
+def test_ensure_publishes_the_projects_agents_policies_and_settings_to_its_runtime(
     resources: KubernetesResources, api_client: client.ApiClient
 ) -> None:
     project = new_project()
@@ -389,22 +395,32 @@ def test_ensure_publishes_the_projects_agents_and_policies_to_its_runtime(
         {"name": "read_only", "description": "Reads files and fetches branches."},
         {"name": "code", "description": "Also edits code and pushes."},
     ]
+    assert read_published(api_client, name, "project.yaml") == {
+        "requirements_draft_timeout_minutes": 60
+    }
     pod_spec = read_runtime(api_client, "deployment", name)["spec"]["template"]["spec"]
     container = pod_spec["containers"][0]
-    assert {"name": "ASF_AGENTS_PATH", "value": "/etc/asf/agents/agents.yaml"} in container["env"]
+    assert {"name": "ASF_AGENTS_PATH", "value": "/etc/asf/config/agents.yaml"} in container["env"]
     assert {
         "name": "ASF_PERMISSION_POLICIES_PATH",
-        "value": "/etc/asf/agents/policies.yaml",
+        "value": "/etc/asf/config/policies.yaml",
+    } in container["env"]
+    assert {
+        "name": "ASF_PROJECT_SETTINGS_PATH",
+        "value": "/etc/asf/config/project.yaml",
     } in container["env"]
     assert {"name": "ASF_DATA_PATH", "value": "/var/lib/asf"} in container["env"]
     assert {"name": "SQLITE_TMPDIR", "value": "/var/lib/asf"} in container["env"]
     assert container["resources"]["limits"]["ephemeral-storage"] == "2Gi"
     assert container["volumeMounts"] == [
-        {"name": "agents", "mountPath": "/etc/asf/agents", "readOnly": True},
+        {"name": "config", "mountPath": "/etc/asf/config", "readOnly": True},
         {"name": "data", "mountPath": "/var/lib/asf"},
     ]
-    assert pod_spec["volumes"][0]["configMap"]["name"] == "agents"
-    assert pod_spec["volumes"][1] == {"name": "data", "emptyDir": {"sizeLimit": "1Gi"}}
+    assert pod_spec["volumes"][0]["configMap"]["name"] == "runtime-config"
+    assert pod_spec["volumes"][1] == {
+        "name": "data",
+        "persistentVolumeClaim": {"claimName": "data"},
+    }
 
 
 def test_agent_changes_reach_the_runtime_without_a_restart(
@@ -439,6 +455,38 @@ def test_agent_changes_reach_the_runtime_without_a_restart(
             "permission_policy": "code",
         }
     ]
+
+
+def test_a_settings_change_reaches_the_runtime_without_a_restart(
+    resources: KubernetesResources, api_client: client.ApiClient
+) -> None:
+    project = new_project()
+    name = f"asf-{project.slug}"
+    resources.ensure(project)
+    generation = read_runtime(api_client, "deployment", name)["metadata"]["generation"]
+    changed = ProjectSettings(requirements_draft_timeout_minutes=15)
+    resources.ensure(dataclasses.replace(project, settings=changed))
+    assert read_runtime(api_client, "deployment", name)["metadata"]["generation"] == generation
+    assert read_published(api_client, name, "project.yaml") == {
+        "requirements_draft_timeout_minutes": 15
+    }
+
+
+def test_the_runtime_keeps_its_data_on_a_writable_volume_one_pod_mounts_at_a_time(
+    resources: KubernetesResources, api_client: client.ApiClient
+) -> None:
+    project = new_project()
+    name = f"asf-{project.slug}"
+    resources.ensure(project)
+    claim = as_dict(
+        api_client,
+        client.CoreV1Api(api_client).read_namespaced_persistent_volume_claim("data", name),
+    )
+    assert claim["spec"]["accessModes"] == ["ReadWriteOnce"]
+    assert claim["spec"]["resources"]["requests"] == {"storage": "2Gi"}
+    spec = read_runtime(api_client, "deployment", name)["spec"]
+    assert spec["strategy"] == {"type": "Recreate"}
+    assert spec["template"]["spec"]["securityContext"]["fsGroup"] == 10001
 
 
 def test_the_runtime_is_reached_at_its_service_in_the_project_namespace() -> None:

@@ -4,7 +4,7 @@ The runtime runs one project's agents and owns the project's conversations and d
 
 ## Agents
 
-The runtime reads its agents from the `agents` ConfigMap the control plane publishes. An agent whose permission policy, tools or capabilities this harness doesn't know is not served; the project's other agents are.
+The runtime reads its agents from the `runtime-config` ConfigMap the control plane publishes. An agent whose permission policy, tools or capabilities this harness doesn't know is not served; the project's other agents are.
 
 The agent registry reads the definitions file on every call and parses it again only when its content changed, so an agent added or removed shows without a restart. Definitions it can't parse leave the agents it already serves; with none served yet, or no file to read, the request fails. It hands each agent out as a `ServedAgent`: a snapshot of the definition with the one interface the rest of the runtime uses, start a run on a conversation or read a conversation's history. Chat uses it; the supervisor will.
 
@@ -24,7 +24,7 @@ An agent is a PydanticAI `Agent` built from its definition: its system prompt as
 
 The user talks to the product manager in chat (the greeting agent also chats, to show that an agent's instructions reach the model); it collects the business requirements, asks the user plain questions through `ask_user_question`, and keeps the requirements as documents in the project's repository with its requirements skills. Only agents with the `chat` capability chat. Other agents work on issues through the supervisor, which does not use AG-UI.
 
-Chat is plain AG-UI over server-sent events: a turn carries what the user typed (one `user` message, the run's prompt) or their responses to the agent's questions (one `tool` message per question), and becomes a run of the agent under the turn's `runId`; PydanticAI's AG-UI event stream turns the run's events back into AG-UI. The stream is the run, and the conversation store is the only state. The store is the Harness `SqliteConversationStore` in the runtime's data folder (an emptyDir today, so history survives container restarts but not the pod being replaced). The client names the run it continues from as `parentRunId` (the last run when it loaded the conversation, or its own previous turn once that ended in `RUN_FINISHED`); a mismatch is refused with 409 and the client reloads, and a run id the conversation already has is refused too. Loading a conversation returns its messages as JSON, each under an id the store keeps for good, and its last run. The history is loaded from the store, scoped to the agent, so a thread under another agent is refused as not found, like one never started. A turn is saved only when it finishes: one cut off by a closed connection or a failure leaves no trace, and the client sends it again. A new message while a question is open supersedes the question. Two turns at once on one thread both run; the second to finish is refused when it saves. Each turn has its own time and step budget. A keep-alive comment every 15 seconds holds the connection while the agent works. Failures arrive as a `RUN_ERROR` with a fixed message, never the library's or the gateway's own text.
+Chat is plain AG-UI over server-sent events: a turn carries what the user typed (one `user` message, the run's prompt) or their responses to the agent's questions (one `tool` message per question), and becomes a run of the agent under the turn's `runId`; PydanticAI's AG-UI event stream turns the run's events back into AG-UI. The stream is the run, and the conversation store is the only state. The store is the Harness `SqliteConversationStore` in the runtime's data folder, on the project's `data` volume, so history survives the pod being replaced. The client names the run it continues from as `parentRunId` (the last run when it loaded the conversation, or its own previous turn once that ended in `RUN_FINISHED`); a mismatch is refused with 409 and the client reloads, and a run id the conversation already has is refused too. Loading a conversation returns its messages as JSON, each under an id the store keeps for good, and its last run. The history is loaded from the store, scoped to the agent, so a thread under another agent is refused as not found, like one never started. A turn is saved only when it finishes: one cut off by a closed connection or a failure leaves no trace, and the client sends it again. A new message while a question is open supersedes the question. Two turns at once on one thread both run; the second to finish is refused when it saves. Each turn has its own time and step budget. A keep-alive comment every 15 seconds holds the connection while the agent works. Failures arrive as a `RUN_ERROR` with a fixed message, never the library's or the gateway's own text.
 
 ```mermaid
 sequenceDiagram
@@ -72,7 +72,7 @@ flowchart LR
     cp["Control plane"] -->|"forwards users"| rt["Project runtime<br/>api + agents"]
     subgraph pod["Runtime pod"]
         rt -->|"agent workspaces via SandboxRunner"| obs["OpenSandboxRunner"]
-        rt -->|"conversations"| conv[("SQLite<br/>data folder")]
+        rt -->|"conversations"| conv[("SQLite<br/>data volume")]
         rt -.->|"bd, server mode (planned)"| dolt[("Dolt sidecar<br/>127.0.0.1<br/>runtime volume")]
     end
     rt -->|"model calls"| gw[(LLM gateway)]

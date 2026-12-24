@@ -10,9 +10,16 @@ export const projectLimits = {
   descriptionMaxLength: projectApi.createProjectBodyDescriptionMax,
   minSandboxes: projectApi.createProjectBodyMaxSandboxesMin,
   maxSandboxes: projectApi.createProjectBodyMaxSandboxesMax,
+  minRequirementsDraftTimeout:
+    projectApi.createProjectBodyRequirementsDraftTimeoutMinutesMin,
+  maxRequirementsDraftTimeout:
+    projectApi.createProjectBodyRequirementsDraftTimeoutMinutesMax,
 } as const;
 
-const sandboxRange = `Use ${String(projectLimits.minSandboxes)} to ${String(projectLimits.maxSandboxes)}.`;
+const rangeMessages: Record<string, string> = {
+  max_sandboxes: `Use ${String(projectLimits.minSandboxes)} to ${String(projectLimits.maxSandboxes)}.`,
+  requirements_draft_timeout_minutes: `Use ${String(projectLimits.minRequirementsDraftTimeout)} to ${String(projectLimits.maxRequirementsDraftTimeout)} minutes.`,
+};
 
 export const projectSchema = apiProject.extend({
   name: z.preprocess(trimValue, apiProject.shape.name),
@@ -31,11 +38,5 @@ export function projectFieldError(
     return "Enter a project name.";
   if (issue.code === "too_big" && issue.origin === "string")
     return tooBigMessage(issue);
-  if (
-    issue.code === "invalid_type" ||
-    issue.code === "too_small" ||
-    issue.code === "too_big"
-  )
-    return sandboxRange;
-  return undefined;
+  return rangeMessages[String(issue.path?.[0])];
 }

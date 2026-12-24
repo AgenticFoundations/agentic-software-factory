@@ -21,6 +21,10 @@ ProjectState = Literal[
 MIN_SANDBOXES = 1
 MAX_SANDBOXES = 10
 
+MIN_DRAFT_TIMEOUT_MINUTES = 5
+MAX_DRAFT_TIMEOUT_MINUTES = 1440
+DEFAULT_DRAFT_TIMEOUT_MINUTES = 60
+
 # Up to 40: names derived from a slug (`asf-<slug>`, `<key>-<n>`) must fit 63-character limits.
 SLUG_PATTERN = r"^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
 SLUG_FORMAT = (
