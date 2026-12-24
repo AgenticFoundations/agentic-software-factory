@@ -192,7 +192,7 @@ export interface Project {
      */
   max_sandboxes: number;
   /**
-     * Minutes a draft of the requirements may stay unchanged before it is finalized as it is, when the user hasn't confirmed it. A change takes effect for drafts made after it.
+     * Minutes the product manager waits for the user to confirm a requirements draft before accepting it as written. Each new draft waits anew; a change applies to drafts made after it.
      * @minimum 5
      * @maximum 1440
      */
@@ -273,7 +273,7 @@ export interface ProjectCreate {
      */
   max_sandboxes?: number;
   /**
-     * Minutes a draft of the requirements may stay unchanged before it is finalized as it is, when the user hasn't confirmed it. A change takes effect for drafts made after it.
+     * Minutes the product manager waits for the user to confirm a requirements draft before accepting it as written. Each new draft waits anew; a change applies to drafts made after it.
      * @minimum 5
      * @maximum 1440
      */
@@ -300,7 +300,7 @@ export interface ProjectUpdate {
   description?: string | null;
   /** Maximum concurrent sandboxes for the project's agents. */
   max_sandboxes?: number | null;
-  /** Minutes a draft of the requirements may stay unchanged before it is finalized as it is, when the user hasn't confirmed it. A change takes effect for drafts made after it. */
+  /** Minutes the product manager waits for the user to confirm a requirements draft before accepting it as written. Each new draft waits anew; a change applies to drafts made after it. */
   requirements_draft_timeout_minutes?: number | null;
 }
 
@@ -3612,7 +3612,7 @@ export const getUpdateProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Changes name, description, `max_sandboxes` or `requirements_draft_timeout_minutes`. A deleted project can't be changed.
+ * Changes the fields given; the others keep their values. A deleted project can't be changed.
  * @summary Update a project
  */
 export const updateProject = async (projectId: string,
@@ -3666,7 +3666,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateProjectMutationVariables = {projectId: string;data: ProjectUpdate}
 
     /**
- * Changes name, description, `max_sandboxes` or `requirements_draft_timeout_minutes`. A deleted project can't be changed.
+ * Changes the fields given; the others keep their values. A deleted project can't be changed.
  * @summary Update a project
  */
 export const useUpdateProject = <TError = ErrorType<UpdateProject404 | UpdateProject409 | UpdateProject422 | UpdateProjectDefault>,

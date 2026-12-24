@@ -52,19 +52,19 @@ export function SandboxLimitInput(): JSX.Element {
   );
 }
 
-export function DraftTimeoutInput(): JSX.Element {
+export function RequirementsDraftTimeoutInput(): JSX.Element {
   return (
     <FormTextField
       required
       type="number"
       name="requirements_draft_timeout_minutes"
       label="Draft timeout (minutes)"
-      helperText={`How long a requirements draft waits for your confirmation before it's used as written, ${String(projectLimits.minDraftTimeout)} to ${String(projectLimits.maxDraftTimeout)}.`}
+      helperText={`How long the product manager waits for you to confirm a requirements draft before accepting it as written. ${String(projectLimits.minRequirementsDraftTimeout)} to ${String(projectLimits.maxRequirementsDraftTimeout)} minutes.`}
       className="max-w-full sm:w-56"
       slotProps={{
         htmlInput: {
-          min: projectLimits.minDraftTimeout,
-          max: projectLimits.maxDraftTimeout,
+          min: projectLimits.minRequirementsDraftTimeout,
+          max: projectLimits.maxRequirementsDraftTimeout,
         },
       }}
     />

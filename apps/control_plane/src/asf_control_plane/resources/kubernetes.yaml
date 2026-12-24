@@ -113,8 +113,7 @@ kind: ConfigMap
 metadata:
   name: runtime-config
 ---
-# The runtime's data: the project's conversations, events and code. Outlives the pod; goes with
-# the namespace when the project is deleted.
+# The runtime's data. Outlives the pod; goes with the namespace when the project is deleted.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -162,7 +161,8 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        # The runtime image's group: storage that mounts the volume root-owned hands it over.
+        # The runtime image's group, so the volume stays writable where storage mounts it
+        # root-owned.
         fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault

@@ -30,7 +30,7 @@ def service(api: FakeOpenSandbox) -> OpenSandbox:
     return OpenSandbox(SETTINGS, transport=httpx.MockTransport(api.handle))
 
 
-SETTINGS_60 = ProjectSettings(requirements_draft_timeout_minutes=60)
+PROJECT_SETTINGS = ProjectSettings(requirements_draft_timeout_minutes=60)
 
 
 def project(count: int) -> ProjectRef:
@@ -40,7 +40,7 @@ def project(count: int) -> ProjectRef:
         harness_version="1.0.0",
         agents=(),
         permission_policies=(),
-        settings=SETTINGS_60,
+        settings=PROJECT_SETTINGS,
         sandbox_count=count,
     )
 

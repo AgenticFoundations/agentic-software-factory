@@ -15,7 +15,7 @@ The live, detailed reference is the control plane's OpenAPI docs at `/docs` (Swa
 | `POST` | `/projects` | Create a project; it starts `creating` and becomes `active` once its resources are set up in the background |
 | `GET` | `/projects` | List projects |
 | `GET` | `/projects/{project_id}` | Get a project |
-| `PATCH` | `/projects/{project_id}` | Update name, description or `max_sandboxes` |
+| `PATCH` | `/projects/{project_id}` | Update the fields given |
 | `POST` | `/projects/{project_id}/stop` | Stop development: remove sandboxes, halt agents; the runtime stays up |
 | `POST` | `/projects/{project_id}/start` | Resume development |
 | `DELETE` | `/projects/{project_id}` | Delete (soft): resources removed in the background, config kept, restorable |

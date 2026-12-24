@@ -21,7 +21,6 @@ from asf_control_plane.resources.kubernetes import (
     KubernetesResources,
     RuntimeGatewaySettings,
     RuntimeSandboxSettings,
-    render_manifests,
     runtime_running,
 )
 from kubernetes import client, config
@@ -488,36 +487,6 @@ def test_the_runtime_keeps_its_data_on_a_volume_one_pod_mounts_at_a_time(
     spec = read_runtime(api_client, "deployment", name)["spec"]
     assert spec["strategy"] == {"type": "Recreate"}
     assert spec["template"]["spec"]["securityContext"]["fsGroup"] == 10001
-
-
-def test_a_runtime_from_before_the_volume_moves_onto_it(
-    resources: KubernetesResources, api_client: client.ApiClient
-) -> None:
-    project = new_project()
-    name = f"asf-{project.slug}"
-    resources.ensure(project)
-    # The Deployment as the earlier control plane applied it: no strategy (so rolling updates)
-    # and its data on an emptyDir.
-    (old,) = (m for m in render_manifests(project, GATEWAY, SANDBOXES) if m["kind"] == "Deployment")
-    del old["spec"]["strategy"]
-    old["spec"]["template"]["spec"]["volumes"][1] = {"name": "data", "emptyDir": {}}
-    apps = client.AppsV1Api(api_client)
-    apps.delete_namespaced_deployment("runtime", name)
-    apps.patch_namespaced_deployment(
-        "runtime",
-        name,
-        old,
-        field_manager="asf-control-plane",
-        force=True,
-        _content_type="application/apply-patch+yaml",
-    )
-    resources.ensure(project)
-    spec = read_runtime(api_client, "deployment", name)["spec"]
-    assert spec["strategy"] == {"type": "Recreate"}
-    assert spec["template"]["spec"]["volumes"][1] == {
-        "name": "data",
-        "persistentVolumeClaim": {"claimName": "data"},
-    }
 
 
 def test_the_runtime_is_reached_at_its_service_in_the_project_namespace() -> None:

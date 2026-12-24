@@ -7,7 +7,7 @@ import { DeleteProject } from "@/components/DeleteProject";
 import { Detail } from "@/components/Detail";
 import { isProjectEditable } from "@/components/projectEditable";
 import {
-  DraftTimeoutInput,
+  RequirementsDraftTimeoutInput,
   ProjectDescriptionInput,
   ProjectNameInput,
   SandboxLimitInput,
@@ -131,7 +131,7 @@ export function ProjectSettings(): JSX.Element {
               fields={["requirements_draft_timeout_minutes"]}
               label="Requirements settings"
             >
-              <DraftTimeoutInput />
+              <RequirementsDraftTimeoutInput />
             </ProjectSettingsForm>
           </SettingsSection>
         </>

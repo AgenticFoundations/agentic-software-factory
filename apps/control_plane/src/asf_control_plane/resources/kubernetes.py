@@ -35,7 +35,6 @@ CONFIG_HASH_ANNOTATION = "asf.dev/config-hash"
 REQUEST_TIMEOUT = 10
 FIELD_MANAGER = "asf-control-plane"
 APPLY_PATCH = "application/apply-patch+yaml"
-STRATEGIC_MERGE_PATCH = "application/strategic-merge-patch+json"
 
 # Tagged with the project's harness version.
 RUNTIME_IMAGE = "ghcr.io/agenticfoundations/asf-runtime"
@@ -204,25 +203,6 @@ class KubernetesResources:
         )
         return cast(dict[str, Any], self._api_client.sanitize_for_serialization(applied))
 
-    def _recreate_on_update(self, namespace: str) -> None:
-        # A runtime created with rolling updates keeps their defaulted settings, which Kubernetes
-        # refuses beside Recreate, and server-side apply can't remove fields it never set. A
-        # strategic merge patch that retains only `type` drops them; on any other runtime it
-        # changes nothing.
-        patch = {"spec": {"strategy": {"$retainKeys": ["type"], "type": "Recreate"}}}
-        try:
-            self._apps.patch_namespaced_deployment(
-                "runtime",
-                namespace,
-                patch,
-                field_manager=FIELD_MANAGER,
-                _content_type=STRATEGIC_MERGE_PATCH,
-                _request_timeout=REQUEST_TIMEOUT,
-            )
-        except ApiException as exc:
-            if exc.status != 404:
-                raise
-
     def _read_metadata(self, name: str) -> client.V1ObjectMeta | None:
         """None when the namespace is missing."""
         try:
@@ -266,7 +246,6 @@ class KubernetesResources:
                 "Deployment": self._apps.patch_namespaced_deployment,
             }
             deployment: dict[str, Any] = {}
-            self._recreate_on_update(name)
             for manifest in namespaced_manifests:
                 applied = self._apply(
                     patches[manifest["kind"]], manifest["metadata"]["name"], name, manifest=manifest

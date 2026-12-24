@@ -42,8 +42,8 @@ NAME_DOC = "Human-readable name, shown in the UI."
 DESCRIPTION_DOC = "What the project is for."
 MAX_SANDBOXES_DOC = "Maximum concurrent sandboxes for the project's agents."
 DRAFT_TIMEOUT_DOC = (
-    "Minutes a draft of the requirements may stay unchanged before it is finalized as it is, "
-    "when the user hasn't confirmed it. A change takes effect for drafts made after it."
+    "Minutes the product manager waits for the user to confirm a requirements draft before "
+    "accepting it as written. Each new draft waits anew; a change applies to drafts made after it."
 )
 # Postgres text can't store NUL characters.
 NO_NUL_PATTERN = r"^[^\x00]*$"

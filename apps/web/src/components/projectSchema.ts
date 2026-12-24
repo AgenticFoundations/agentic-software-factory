@@ -10,15 +10,15 @@ export const projectLimits = {
   descriptionMaxLength: projectApi.createProjectBodyDescriptionMax,
   minSandboxes: projectApi.createProjectBodyMaxSandboxesMin,
   maxSandboxes: projectApi.createProjectBodyMaxSandboxesMax,
-  minDraftTimeout:
+  minRequirementsDraftTimeout:
     projectApi.createProjectBodyRequirementsDraftTimeoutMinutesMin,
-  maxDraftTimeout:
+  maxRequirementsDraftTimeout:
     projectApi.createProjectBodyRequirementsDraftTimeoutMinutesMax,
 } as const;
 
-const numberRanges: Record<string, string> = {
+const rangeMessages: Record<string, string> = {
   max_sandboxes: `Use ${String(projectLimits.minSandboxes)} to ${String(projectLimits.maxSandboxes)}.`,
-  requirements_draft_timeout_minutes: `Use ${String(projectLimits.minDraftTimeout)} to ${String(projectLimits.maxDraftTimeout)} minutes.`,
+  requirements_draft_timeout_minutes: `Use ${String(projectLimits.minRequirementsDraftTimeout)} to ${String(projectLimits.maxRequirementsDraftTimeout)} minutes.`,
 };
 
 export const projectSchema = apiProject.extend({
@@ -38,5 +38,5 @@ export function projectFieldError(
     return "Enter a project name.";
   if (issue.code === "too_big" && issue.origin === "string")
     return tooBigMessage(issue);
-  return numberRanges[String(issue.path?.[0])];
+  return rangeMessages[String(issue.path?.[0])];
 }
