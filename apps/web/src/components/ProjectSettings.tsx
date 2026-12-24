@@ -124,7 +124,7 @@ export function ProjectSettings(): JSX.Element {
           </SettingsSection>
           <SettingsSection
             title="Requirements"
-            description="The product manager drafts the requirements with you; work starts from what you confirm."
+            description="The product manager drafts the requirements with you; work starts from what you confirm, or from the draft once its timeout passes."
           >
             <ProjectSettingsForm
               project={project}
