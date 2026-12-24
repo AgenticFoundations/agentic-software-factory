@@ -85,7 +85,8 @@ def get_project(project_id: ProjectIdPath, session: SessionDep) -> Project:
 @router.patch(
     "/{project_id}",
     summary="Update a project",
-    description="Changes name, description or `max_sandboxes`. A deleted project can't be changed.",
+    description="Changes name, description, `max_sandboxes` or "
+    "`requirements_draft_timeout_minutes`. A deleted project can't be changed.",
     responses={
         200: {"description": "The updated project."},
         **error_responses(ProjectNotFoundError, ProjectDeletedError, RequestValidationError),

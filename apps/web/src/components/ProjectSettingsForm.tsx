@@ -11,7 +11,11 @@ import { MutationError } from "@/components/MutationError";
 import { projectFieldError, projectSchema } from "@/components/projectSchema";
 import { useProjectSync } from "@/components/useProjectSync";
 
-type EditableField = "name" | "description" | "max_sandboxes";
+type EditableField =
+  | "name"
+  | "description"
+  | "max_sandboxes"
+  | "requirements_draft_timeout_minutes";
 
 const editableSchema = projectSchema.omit({ slug: true }).partial();
 
@@ -24,6 +28,8 @@ function editableValues(
     // Browsers normalize textarea line breaks to LF; normalize the stored value too so a CRLF description isn't an edit.
     description: project.description.replaceAll("\r\n", "\n"),
     max_sandboxes: project.max_sandboxes,
+    requirements_draft_timeout_minutes:
+      project.requirements_draft_timeout_minutes,
   };
   return Object.fromEntries(fields.map((field) => [field, values[field]]));
 }

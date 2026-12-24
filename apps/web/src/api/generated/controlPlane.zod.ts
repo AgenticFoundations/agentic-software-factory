@@ -47,18 +47,23 @@ export const createProjectBodyMaxSandboxesDefault = 1;
 export const createProjectBodyMaxSandboxesMin = 1;
 export const createProjectBodyMaxSandboxesMax = 10;
 
+export const createProjectBodyRequirementsDraftTimeoutMinutesDefault = 60;
+export const createProjectBodyRequirementsDraftTimeoutMinutesMin = 5;
+export const createProjectBodyRequirementsDraftTimeoutMinutesMax = 1440;
+
 
 
 export const CreateProjectBody = zod.object({
   "slug": zod.string().regex(createProjectBodySlugRegExp).describe('Unique, URL-safe name. Lowercase letters, digits and dashes, 1-40 characters, starting and ending alphanumeric. `system` is reserved. Immutable, and never reused by another project, even after it is deleted.'),
   "name": zod.string().min(createProjectBodyNameMin).max(createProjectBodyNameMax).regex(createProjectBodyNameRegExp).describe('Human-readable name, shown in the UI.'),
   "description": zod.string().max(createProjectBodyDescriptionMax).regex(createProjectBodyDescriptionRegExp).default(createProjectBodyDescriptionDefault).describe('What the project is for.'),
-  "max_sandboxes": zod.int().min(createProjectBodyMaxSandboxesMin).max(createProjectBodyMaxSandboxesMax).default(createProjectBodyMaxSandboxesDefault).describe('Maximum concurrent sandboxes for the project\'s agents.')
+  "max_sandboxes": zod.int().min(createProjectBodyMaxSandboxesMin).max(createProjectBodyMaxSandboxesMax).default(createProjectBodyMaxSandboxesDefault).describe('Maximum concurrent sandboxes for the project\'s agents.'),
+  "requirements_draft_timeout_minutes": zod.int().min(createProjectBodyRequirementsDraftTimeoutMinutesMin).max(createProjectBodyRequirementsDraftTimeoutMinutesMax).default(createProjectBodyRequirementsDraftTimeoutMinutesDefault).describe('Minutes a draft of the requirements may stay unchanged before it is finalized as it is, when the user hasn\'t confirmed it. A change takes effect for drafts made after it.')
 }).describe('A project to create.')
 
 
 /**
- * Changes name, description or `max_sandboxes`. A deleted project can't be changed.
+ * Changes name, description, `max_sandboxes` or `requirements_draft_timeout_minutes`. A deleted project can't be changed.
  * @summary Update a project
  */
 export const updateProjectBodyNameOneMin = 1;
@@ -73,12 +78,16 @@ export const updateProjectBodyDescriptionOneRegExp = new RegExp('^[^\\x00]*$');
 export const updateProjectBodyMaxSandboxesOneMin = 1;
 export const updateProjectBodyMaxSandboxesOneMax = 10;
 
+export const updateProjectBodyRequirementsDraftTimeoutMinutesOneMin = 5;
+export const updateProjectBodyRequirementsDraftTimeoutMinutesOneMax = 1440;
+
 
 
 export const UpdateProjectBody = zod.object({
   "name": zod.union([zod.string().min(updateProjectBodyNameOneMin).max(updateProjectBodyNameOneMax).regex(updateProjectBodyNameOneRegExp).describe('Human-readable name, shown in the UI.'),zod.null()]).optional().describe('Human-readable name, shown in the UI.'),
   "description": zod.union([zod.string().max(updateProjectBodyDescriptionOneMax).regex(updateProjectBodyDescriptionOneRegExp).describe('What the project is for.'),zod.null()]).optional().describe('What the project is for.'),
-  "max_sandboxes": zod.union([zod.int().min(updateProjectBodyMaxSandboxesOneMin).max(updateProjectBodyMaxSandboxesOneMax).describe('Maximum concurrent sandboxes for the project\'s agents.'),zod.null()]).optional().describe('Maximum concurrent sandboxes for the project\'s agents.')
+  "max_sandboxes": zod.union([zod.int().min(updateProjectBodyMaxSandboxesOneMin).max(updateProjectBodyMaxSandboxesOneMax).describe('Maximum concurrent sandboxes for the project\'s agents.'),zod.null()]).optional().describe('Maximum concurrent sandboxes for the project\'s agents.'),
+  "requirements_draft_timeout_minutes": zod.union([zod.int().min(updateProjectBodyRequirementsDraftTimeoutMinutesOneMin).max(updateProjectBodyRequirementsDraftTimeoutMinutesOneMax).describe('Minutes a draft of the requirements may stay unchanged before it is finalized as it is, when the user hasn\'t confirmed it. A change takes effect for drafts made after it.'),zod.null()]).optional().describe('Minutes a draft of the requirements may stay unchanged before it is finalized as it is, when the user hasn\'t confirmed it. A change takes effect for drafts made after it.')
 }).describe('Changes to a project. Omitted or `null` fields are left unchanged.')
 
 

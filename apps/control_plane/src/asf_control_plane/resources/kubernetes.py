@@ -10,6 +10,7 @@ import structlog
 import yaml
 from asf_contracts.agents import dump_agents
 from asf_contracts.policies import dump_policies
+from asf_contracts.project import dump_project_settings
 from kubernetes import client, utils
 from kubernetes import config as kube_config
 from kubernetes.client.exceptions import ApiException
@@ -34,6 +35,7 @@ CONFIG_HASH_ANNOTATION = "asf.dev/config-hash"
 REQUEST_TIMEOUT = 10
 FIELD_MANAGER = "asf-control-plane"
 APPLY_PATCH = "application/apply-patch+yaml"
+STRATEGIC_MERGE_PATCH = "application/strategic-merge-patch+json"
 
 # Tagged with the project's harness version.
 RUNTIME_IMAGE = "ghcr.io/agenticfoundations/asf-runtime"
@@ -41,6 +43,7 @@ RUNTIME_PORT = 8000
 # The runtime reads each at the path its Deployment sets.
 AGENTS_FILE = "agents.yaml"
 PERMISSION_POLICIES_FILE = "policies.yaml"
+PROJECT_SETTINGS_FILE = "project.yaml"
 
 MANIFEST_TEMPLATE = Template(
     (Path(__file__).parent / "kubernetes.yaml").read_text(encoding="utf-8")
@@ -82,6 +85,7 @@ def render_manifests(
                 gateway_port=gateway.base_url.port,
                 agents_file=AGENTS_FILE,
                 policies_file=PERMISSION_POLICIES_FILE,
+                settings_file=PROJECT_SETTINGS_FILE,
             )
         )
     )
@@ -106,6 +110,7 @@ def render_manifests(
             manifest["data"] = {
                 AGENTS_FILE: dump_agents(project.agents),
                 PERMISSION_POLICIES_FILE: dump_policies(project.permission_policies),
+                PROJECT_SETTINGS_FILE: dump_project_settings(project.settings),
             }
         # `data`, not `stringData`: `stringData` is write-only, so server-side apply can't track
         # or restore the keys it sets.
@@ -199,6 +204,25 @@ class KubernetesResources:
         )
         return cast(dict[str, Any], self._api_client.sanitize_for_serialization(applied))
 
+    def _recreate_on_update(self, namespace: str) -> None:
+        # A runtime created with rolling updates keeps their defaulted settings, which Kubernetes
+        # refuses beside Recreate, and server-side apply can't remove fields it never set. A
+        # strategic merge patch that retains only `type` drops them; on any other runtime it
+        # changes nothing.
+        patch = {"spec": {"strategy": {"$retainKeys": ["type"], "type": "Recreate"}}}
+        try:
+            self._apps.patch_namespaced_deployment(
+                "runtime",
+                namespace,
+                patch,
+                field_manager=FIELD_MANAGER,
+                _content_type=STRATEGIC_MERGE_PATCH,
+                _request_timeout=REQUEST_TIMEOUT,
+            )
+        except ApiException as exc:
+            if exc.status != 404:
+                raise
+
     def _read_metadata(self, name: str) -> client.V1ObjectMeta | None:
         """None when the namespace is missing."""
         try:
@@ -237,10 +261,12 @@ class KubernetesResources:
                 "ServiceAccount": self._core.patch_namespaced_service_account,
                 "Secret": self._core.patch_namespaced_secret,
                 "ConfigMap": self._core.patch_namespaced_config_map,
+                "PersistentVolumeClaim": self._core.patch_namespaced_persistent_volume_claim,
                 "Service": self._core.patch_namespaced_service,
                 "Deployment": self._apps.patch_namespaced_deployment,
             }
             deployment: dict[str, Any] = {}
+            self._recreate_on_update(name)
             for manifest in namespaced_manifests:
                 applied = self._apply(
                     patches[manifest["kind"]], manifest["metadata"]["name"], name, manifest=manifest

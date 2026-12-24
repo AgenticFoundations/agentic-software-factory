@@ -9,6 +9,7 @@ import type { Project } from "@/api/generated/controlPlane";
 import {
   project,
   projectsUrl,
+  serveProject,
   spyOnAgents,
   spyOnProjectPatch,
 } from "@/test/fixtures";
@@ -161,6 +162,7 @@ describe("project navigation", () => {
       slug: project.slug,
       description: project.description,
       max_sandboxes: 1,
+      requirements_draft_timeout_minutes: 60,
     });
     await user.click(link);
     expect(
@@ -312,6 +314,39 @@ describe("project navigation", () => {
     expect(
       await screen.findByRole("link", { name: "Atlas Observatory" }),
     ).toBeInTheDocument();
+  });
+
+  it("saves only the draft timeout and explains an out-of-range one", async () => {
+    const payloads: unknown[] = [];
+    server.use(
+      http.patch(`${projectsUrl}/${project.id}`, async ({ request }) => {
+        const changes = (await request.json()) as Partial<Project>;
+        payloads.push(changes);
+        return HttpResponse.json({ ...project, ...changes });
+      }),
+    );
+    serveProject();
+    const user = userEvent.setup();
+    await openGeneralSettings();
+    const requirements = within(
+      screen.getByRole("form", { name: "Requirements settings" }),
+    );
+    const timeout = requirements.getByRole("spinbutton", {
+      name: /Draft timeout/,
+    });
+    expect(timeout).toHaveValue(60);
+    await user.clear(timeout);
+    await user.type(timeout, "2");
+    await user.click(requirements.getByRole("button", { name: "Save" }));
+    expect(
+      await requirements.findByText("Use 5 to 1440 minutes."),
+    ).toBeInTheDocument();
+    await user.type(timeout, "0");
+    await user.click(requirements.getByRole("button", { name: "Save" }));
+    expect(await requirements.findByText("Saved")).toBeInTheDocument();
+    expect(payloads).toStrictEqual([
+      { requirements_draft_timeout_minutes: 20 },
+    ]);
   });
 
   it("discards drafts without saving and copies identifiers", async () => {

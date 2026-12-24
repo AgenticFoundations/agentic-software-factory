@@ -191,6 +191,12 @@ export interface Project {
      * @maximum 10
      */
   max_sandboxes: number;
+  /**
+     * Minutes a draft of the requirements may stay unchanged before it is finalized as it is, when the user hasn't confirmed it. A change takes effect for drafts made after it.
+     * @minimum 5
+     * @maximum 1440
+     */
+  requirements_draft_timeout_minutes: number;
   /** Agent harness version for the project's runtime, as `X.Y.Z`; the server's configured version at creation. */
   harness_version: string;
   /** Creation time (UTC). */
@@ -266,6 +272,12 @@ export interface ProjectCreate {
      * @maximum 10
      */
   max_sandboxes?: number;
+  /**
+     * Minutes a draft of the requirements may stay unchanged before it is finalized as it is, when the user hasn't confirmed it. A change takes effect for drafts made after it.
+     * @minimum 5
+     * @maximum 1440
+     */
+  requirements_draft_timeout_minutes?: number;
 }
 
 /**
@@ -288,6 +300,8 @@ export interface ProjectUpdate {
   description?: string | null;
   /** Maximum concurrent sandboxes for the project's agents. */
   max_sandboxes?: number | null;
+  /** Minutes a draft of the requirements may stay unchanged before it is finalized as it is, when the user hasn't confirmed it. A change takes effect for drafts made after it. */
+  requirements_draft_timeout_minutes?: number | null;
 }
 
 /**
@@ -3598,7 +3612,7 @@ export const getUpdateProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Changes name, description or `max_sandboxes`. A deleted project can't be changed.
+ * Changes name, description, `max_sandboxes` or `requirements_draft_timeout_minutes`. A deleted project can't be changed.
  * @summary Update a project
  */
 export const updateProject = async (projectId: string,
@@ -3652,7 +3666,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateProjectMutationVariables = {projectId: string;data: ProjectUpdate}
 
     /**
- * Changes name, description or `max_sandboxes`. A deleted project can't be changed.
+ * Changes name, description, `max_sandboxes` or `requirements_draft_timeout_minutes`. A deleted project can't be changed.
  * @summary Update a project
  */
 export const useUpdateProject = <TError = ErrorType<UpdateProject404 | UpdateProject409 | UpdateProject422 | UpdateProjectDefault>,

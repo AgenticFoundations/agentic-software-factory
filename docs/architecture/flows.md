@@ -13,13 +13,14 @@ sequenceDiagram
     participant K8s as Kubernetes
     participant SBX as Sandbox service
 
-    User->>CP: POST /projects {slug, name, max_sandboxes}
+    User->>CP: POST /projects {slug, name, max_sandboxes, requirements_draft_timeout_minutes}
     CP->>DB: insert project (creating)
     CP-->>User: 201 project (creating) + Location
     R->>DB: read projects due for an attempt
     R->>K8s: apply namespace asf-<slug> (security labels, deny-all network)
     R->>K8s: apply llm-gateway and sandbox-service Secrets, network policies (control plane in; gateway and sandbox service out)
-    R->>K8s: apply ConfigMap agents (the project's agents and permission policies)
+    R->>K8s: apply ConfigMap runtime-config (the project's agents, permission policies and settings)
+    R->>K8s: apply volume claim data (the runtime's data, kept until the project is deleted)
     R->>K8s: apply runtime (Deployment + Service), image asf-runtime:<harness_version>
     R->>SBX: create max_sandboxes sandboxes, tagged with the project
     R->>DB: state = active, or a state_reason (retried later)
@@ -40,7 +41,7 @@ sequenceDiagram
     CP->>DB: insert project agent (409 if the project is deleted, the name taken or 20 agents reached)
     CP-->>User: 201 project agent + Location
     R->>DB: next pass: the project's agents changed
-    R->>K8s: apply ConfigMap agents: each agent with its definition (mounted into the runtime)
+    R->>K8s: apply ConfigMap runtime-config: each agent with its definition (mounted into the runtime)
     Note over K8s,RT: the file updates in place within about a minute
     User->>CP: GET /projects/{id}/runtime/agents
     CP->>RT: forward to /public/agents

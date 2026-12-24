@@ -4,7 +4,10 @@ from asf_http.api import RequestModel
 from pydantic import AfterValidator, BaseModel, Field
 
 from asf_control_plane.common import (
+    DEFAULT_DRAFT_TIMEOUT_MINUTES,
+    MAX_DRAFT_TIMEOUT_MINUTES,
     MAX_SANDBOXES,
+    MIN_DRAFT_TIMEOUT_MINUTES,
     MIN_SANDBOXES,
     SLUG_FORMAT,
     SLUG_PATTERN,
@@ -38,6 +41,10 @@ Slug = Annotated[
 NAME_DOC = "Human-readable name, shown in the UI."
 DESCRIPTION_DOC = "What the project is for."
 MAX_SANDBOXES_DOC = "Maximum concurrent sandboxes for the project's agents."
+DRAFT_TIMEOUT_DOC = (
+    "Minutes a draft of the requirements may stay unchanged before it is finalized as it is, "
+    "when the user hasn't confirmed it. A change takes effect for drafts made after it."
+)
 # Postgres text can't store NUL characters.
 NO_NUL_PATTERN = r"^[^\x00]*$"
 Name = Annotated[
@@ -63,6 +70,15 @@ MaxSandboxes = Annotated[
     int,
     Field(ge=MIN_SANDBOXES, le=MAX_SANDBOXES, description=MAX_SANDBOXES_DOC, examples=[2]),
 ]
+DraftTimeout = Annotated[
+    int,
+    Field(
+        ge=MIN_DRAFT_TIMEOUT_MINUTES,
+        le=MAX_DRAFT_TIMEOUT_MINUTES,
+        description=DRAFT_TIMEOUT_DOC,
+        examples=[60],
+    ),
+]
 
 
 class ProjectCreate(RequestModel):
@@ -72,6 +88,7 @@ class ProjectCreate(RequestModel):
     name: Name
     description: Description = ""
     max_sandboxes: MaxSandboxes = 1
+    requirements_draft_timeout_minutes: DraftTimeout = DEFAULT_DRAFT_TIMEOUT_MINUTES
 
 
 class ProjectUpdate(RequestModel):
@@ -80,6 +97,9 @@ class ProjectUpdate(RequestModel):
     name: Name | None = Field(default=None, description=NAME_DOC)
     description: Description | None = Field(default=None, description=DESCRIPTION_DOC)
     max_sandboxes: MaxSandboxes | None = Field(default=None, description=MAX_SANDBOXES_DOC)
+    requirements_draft_timeout_minutes: DraftTimeout | None = Field(
+        default=None, description=DRAFT_TIMEOUT_DOC
+    )
 
 
 class Project(BaseModel):
@@ -104,6 +124,7 @@ class Project(BaseModel):
         examples=["The project's runtime does not start."],
     )
     max_sandboxes: MaxSandboxes
+    requirements_draft_timeout_minutes: DraftTimeout
     harness_version: str = Field(
         description="Agent harness version for the project's runtime, as `X.Y.Z`; the "
         "server's configured version at creation.",

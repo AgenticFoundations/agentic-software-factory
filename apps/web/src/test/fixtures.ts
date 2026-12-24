@@ -109,6 +109,7 @@ export const project: Project = {
   created_at: "2026-12-01T12:00:00Z",
   updated_at: "2026-12-01T12:00:00Z",
   max_sandboxes: 1,
+  requirements_draft_timeout_minutes: 60,
   harness_version: "0.1.0",
 };
 

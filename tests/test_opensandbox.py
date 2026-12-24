@@ -3,6 +3,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from asf_contracts.project import ProjectSettings
 from asf_contracts.sandboxes import PROJECT_KEY
 from asf_control_plane.errors import (
     InvalidCursorError,
@@ -29,6 +30,9 @@ def service(api: FakeOpenSandbox) -> OpenSandbox:
     return OpenSandbox(SETTINGS, transport=httpx.MockTransport(api.handle))
 
 
+SETTINGS_60 = ProjectSettings(requirements_draft_timeout_minutes=60)
+
+
 def project(count: int) -> ProjectRef:
     return ProjectRef(
         id=uuid4(),
@@ -36,6 +40,7 @@ def project(count: int) -> ProjectRef:
         harness_version="1.0.0",
         agents=(),
         permission_policies=(),
+        settings=SETTINGS_60,
         sandbox_count=count,
     )
 
