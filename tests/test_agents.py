@@ -4,7 +4,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from asf_control_plane.agents.service import load_catalog, published_agents
+from asf_control_plane.agents.service import CATALOG, load_catalog, published_agents
 from asf_control_plane.common import ProjectState
 from conftest import PROJECTS, create_project, set_state
 from fastapi.testclient import TestClient
@@ -294,4 +294,14 @@ def test_published_agents_carry_their_policy_and_skills(client: TestClient, engi
         agent.name: (agent.permission_policy, agent.skills)
         for agent in published[next(iter(published))]
     }
-    assert names == {"greeting-1": ("read_only", ()), "developer-1": ("code", ("verify-change",))}
+    developer = CATALOG["developer"]
+    assert names == {
+        "greeting-1": ("read_only", ()),
+        "developer-1": (developer.permission_policy, tuple(developer.skills)),
+    }
+
+
+@pytest.mark.parametrize("key", sorted(CATALOG))
+def test_each_definition_tells_its_agent_when_to_load_each_skill(key: str) -> None:
+    definition = CATALOG[key]
+    assert all(f"`{skill}`" in definition.system_prompt for skill in definition.skills)

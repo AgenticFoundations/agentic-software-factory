@@ -40,6 +40,7 @@ import type { ErrorType } from '../request';
  *
  * - `read_only`: Reads files and fetches branches; edits nothing.
  * - `docs_only`: Reads files, edits docs (StrictDoc, markdown) and pushes its branch; edits no code.
+ * - `verify`: Reads files, fetches branches and runs commands; edits and pushes nothing.
  * - `code`: Reads and edits docs and code, runs commands and pushes its branch.
  */
 export type AgentDefinitionPermissionPolicy = typeof AgentDefinitionPermissionPolicy[keyof typeof AgentDefinitionPermissionPolicy];
@@ -48,6 +49,7 @@ export type AgentDefinitionPermissionPolicy = typeof AgentDefinitionPermissionPo
 export const AgentDefinitionPermissionPolicy = {
   read_only: 'read_only',
   docs_only: 'docs_only',
+  verify: 'verify',
   code: 'code',
 } as const;
 
@@ -80,6 +82,7 @@ export interface AgentDefinition {
      *
      * - `read_only`: Reads files and fetches branches; edits nothing.
      * - `docs_only`: Reads files, edits docs (StrictDoc, markdown) and pushes its branch; edits no code.
+     * - `verify`: Reads files, fetches branches and runs commands; edits and pushes nothing.
      * - `code`: Reads and edits docs and code, runs commands and pushes its branch.
      */
   permission_policy: AgentDefinitionPermissionPolicy;

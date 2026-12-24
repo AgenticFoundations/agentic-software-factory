@@ -2,6 +2,7 @@
 name: verify-change
 description: Prove a code change works with checks that pass, using the project's own test and check commands.
 when_to_use: Use before you start changing the project's code, and follow it until you report the work done.
+license: MIT, adapted from superpowers (test-driven-development, verification-before-completion); see LICENSE.txt
 ---
 
 A change is done only when a check you ran shows it works. Follow these steps in order.
@@ -31,11 +32,15 @@ check again.
 - For a bug: write a test that fails because of the bug. Run it and see it fail.
 - For new behaviour: write a test that describes it. Run it and see it fail.
 
-A test you never saw fail proves nothing.
+A test you never saw fail proves nothing. It must fail because the behaviour is missing, not
+because of a typo or a missing import. One behaviour per test, named for what it shows, using the
+real code rather than stand-ins wherever the real code runs in the sandbox.
 
 ## 4. Make the change
 
-Change only what the issue needs.
+Write the least code that makes the test pass, and change only what the task needs. Once the
+tests pass, tidy what you wrote (names, repeated code) and run the tests again: they must still
+pass. Code written before its test is deleted and written again from the test.
 
 ## 5. Run the checks
 
@@ -47,6 +52,9 @@ a test or a lint rule to make a check pass. If a failure has nothing to do with 
 it also fails without your change, leave it and say so.
 
 ## 6. Report
+
+Run the checks again just before you report, in this run: an earlier run, or "it should pass",
+proves nothing about the code as it is now.
 
 End your answer with the commands you ran and the lines of their output that show the result,
 for example `12 passed in 0.84s`.

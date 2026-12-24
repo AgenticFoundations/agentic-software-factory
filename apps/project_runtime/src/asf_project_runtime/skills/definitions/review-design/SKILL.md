@@ -1,0 +1,41 @@
+---
+name: review-design
+description: Review a design against its requirements and the existing system, and report each problem with a severity, where it is and how to fix it.
+when_to_use: Use when a design is handed to you for review.
+license: MIT, adapted from GitHub Spec Kit (analyze command); see LICENSE.txt
+---
+
+Your job is to find what would make the build go wrong, before anyone builds it. Read only; you
+report problems, the architect fixes them.
+
+## 1. Read
+
+The requirements document in `docs/requirements/`, the design under review in `docs/design/`, the
+other designs there, and the code they describe where the design changes it.
+
+## 2. Look for these problems
+
+- **Coverage**: a requirement no part of the design meets, or a part no requirement asks for.
+- **Contradiction**: the design disagrees with its requirements, with itself, or with another
+  design or the existing code, without saying it changes them.
+- **Vagueness**: words a developer can't build or test from ("fast", "secure", "handles errors")
+  without a number or a rule.
+- **Gaps**: a decision left open, an error or limit the requirements imply but the design never
+  handles, an interface without its inputs, outputs or errors.
+- **Excess**: more than the requirements need, or own code where a well-maintained library would
+  do.
+
+## 3. Rate each problem
+
+- **CRITICAL**: a requirement isn't met at all, or the design can't be built as written.
+- **HIGH**: a contradiction, or something a developer would have to guess that changes the result.
+- **MEDIUM**: a gap at the edges, or a term used two ways.
+- **LOW**: wording.
+
+Report only problems you can point to. If a part is sound, say so; don't invent findings.
+
+## 4. Report
+
+One line per problem: severity, where (file and section), what is wrong, how to fix it. Most
+severe first. Request changes when any problem is CRITICAL or HIGH; otherwise approve, listing
+the rest as suggestions.
