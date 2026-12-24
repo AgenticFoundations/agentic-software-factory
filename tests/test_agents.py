@@ -299,9 +299,3 @@ def test_published_agents_carry_their_policy_and_skills(client: TestClient, engi
         "greeting-1": ("read_only", ()),
         "developer-1": (developer.permission_policy, tuple(developer.skills)),
     }
-
-
-@pytest.mark.parametrize("key", sorted(CATALOG))
-def test_each_definition_tells_its_agent_when_to_load_each_skill(key: str) -> None:
-    definition = CATALOG[key]
-    assert all(f"`{skill}`" in definition.system_prompt for skill in definition.skills)

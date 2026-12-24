@@ -6,7 +6,8 @@ license: MIT, adapted from superpowers (systematic-debugging); see LICENSE.txt
 ---
 
 Never fix what you don't understand. A guessed fix hides the bug and usually makes a new one. Go
-through these steps in order; don't change code before step 4.
+through these steps in order. Until step 4, change code only to look (prints, experiments) and
+undo it after.
 
 ## 1. Find the cause
 

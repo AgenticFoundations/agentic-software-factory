@@ -6,12 +6,14 @@ license: MIT, adapted from superpowers (verification-before-completion); see LIC
 ---
 
 A requirement is met only when you ran something and saw it work. Passing unit tests, or the
-developer's word, don't count as your evidence. You test; you don't fix the code.
+developer's word, don't count as your evidence. You test; you never add, change or delete a
+file.
 
 ## 1. Read
 
 The task, its acceptance criteria, the requirements in `docs/requirements/` it points to, and the
-change: `git fetch`, then check out the task's branch.
+design's "Testing and running" section in `docs/design/`. Note the branch you are on, then check
+out the commit named for testing.
 
 ## 2. Write the scenarios
 
@@ -21,11 +23,14 @@ empty or missing input, a wrong one, the largest one the requirements name.
 
 ## 3. Run them
 
-1. Install the project's dependencies and run its full check (follow `verify-change`, steps 1
-   and 2). A failing check fails the task.
-2. Run each scenario against the running software: start it the way its README says, then use
-   it the way a user would (call the endpoint, run the command, open the page).
+1. Install the project's dependencies exactly as locked (`npm ci`, `pnpm install
+   --frozen-lockfile`, `uv sync --locked`), then run the project's full check: the commands its
+   `Makefile`, `package.json`, `pyproject.toml` or CI already use. A failing check fails the task.
+2. Run each scenario against the running software: start it the way the design or the README
+   says, then use it the way a user would (call the endpoint, run the command, open the page).
 3. Keep each command and the lines of its output that show the result.
+4. Stop what you started, check out the branch you began on, and leave `git status` as you found
+   it.
 
 ## 4. Decide
 

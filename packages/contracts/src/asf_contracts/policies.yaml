@@ -1,8 +1,8 @@
 - name: read_only
-  description: Reads files and fetches branches; edits nothing.
+  description: Reads files; edits nothing.
 - name: docs_only
-  description: Reads files, edits docs (StrictDoc, markdown) and pushes its branch; edits no code.
-- name: verify
-  description: Reads files, fetches branches and runs commands; edits and pushes nothing.
+  description: Reads files, runs commands, edits docs (StrictDoc, markdown) and pushes its branch; edits no code.
+- name: read_and_run
+  description: Reads files and runs commands; edits and pushes nothing.
 - name: code
   description: Reads and edits docs and code, runs commands and pushes its branch.

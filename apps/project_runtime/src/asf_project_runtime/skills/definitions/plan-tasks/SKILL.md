@@ -2,7 +2,7 @@
 name: plan-tasks
 description: Break a finalized design into a short ordered list of tasks, each small enough to build and review on its own and clear enough to build without asking.
 when_to_use: Use when a finalized or changed design arrives, and when a finished or blocked task means the plan must change.
-license: MIT, adapted from GitHub Spec Kit (tasks command) and superpowers (writing-plans); see LICENSE.txt
+license: MIT, adapted from GitHub Spec Kit (tasks) and superpowers (writing-plans); see LICENSE.txt
 ---
 
 A developer builds each task without having seen the design discussion. A task holds the
@@ -17,8 +17,8 @@ a change to the design changes the existing tasks; it doesn't duplicate them.
 
 - One task per piece a reviewer could approve or reject on its own. Fold setup, configuration and
   docs into the task that needs them.
-- Order them so each builds on finished ones: shared foundations first, then one task per
-  requirement or user-facing behaviour, most important first.
+- Order them so each builds on finished ones: shared foundations first, then one task per user
+  story, in the order of their priority.
 - Each task ends with something that runs and is tested.
 
 ## 3. Write each task
@@ -34,6 +34,7 @@ it is tested.
 
 ## 4. Check the plan
 
-- Every requirement in the design has a task that meets it.
+- Every requirement in the design has a task that meets it. Count user stories and functional
+  requirements; skip a success measure that needs nothing built, and any requirement marked
+  `Deprecated`.
 - Names and interfaces used in one task match the task that makes them.
-- The plan is shorter than the code it describes.

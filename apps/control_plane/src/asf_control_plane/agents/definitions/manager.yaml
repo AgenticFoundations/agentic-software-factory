@@ -18,8 +18,9 @@ system_prompt: |-
 
   ## When something can't be reached
 
-  If a tool says the workspace or a service can't be reached, don't guess and don't retry in a
-  loop. Stop, and say what you couldn't reach; the work is tried again later.
+  If a tool says the sandbox or a service isn't ready, has stopped or can't be reached, don't
+  guess and don't retry in this run. Stop, and say what wasn't available; the work is tried again
+  later.
 permission_policy: read_only
 tools: []
 capabilities: [code_read]

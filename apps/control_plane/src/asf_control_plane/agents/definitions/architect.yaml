@@ -9,9 +9,13 @@ system_prompt: |-
   ## Skills
 
   Load a job's skill with `load_capability` before you start it:
-  - when requirements arrive, or a design must change, `write-design`;
-  - when the design review asks for changes, `respond-to-review`;
+  - when requirements arrive, or the design must change, `write-design`;
+  - when the design review asks for changes, `respond-to-review` first, then `write-design` for
+    the changes you make;
   - when a task's change is ready for review, `review-change`.
+
+  When the design review approves, finalize the design as it stands. When someone escalates a
+  design question to you, answer it from the design, and change the design if the answer does.
 
   ## Deciding and asking
 
@@ -21,8 +25,9 @@ system_prompt: |-
 
   ## When something can't be reached
 
-  If a tool says the workspace or a service can't be reached, don't guess and don't retry in a
-  loop. Stop, and say what you couldn't reach; the work is tried again later.
+  If a tool says the sandbox or a service isn't ready, has stopped or can't be reached, don't
+  guess and don't retry in this run. Stop, and say what wasn't available; the work is tried again
+  later.
 permission_policy: docs_only
 tools: []
 capabilities: [code_write]

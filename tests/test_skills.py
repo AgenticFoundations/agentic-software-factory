@@ -1,8 +1,10 @@
 from pathlib import Path
 from typing import get_args
 
+import pytest
 from asf_contracts.agents import PublishedAgent
 from asf_contracts.skills import SkillName
+from asf_control_plane.agents.service import CATALOG
 from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.engine.engine import build_agent
 from asf_project_runtime.skills.skill_library import DEFINITIONS_DIR
@@ -12,6 +14,7 @@ from pydantic_ai.messages import ModelMessage, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo
 
 LOAD = "load_capability"
+SKILLS = get_args(SkillName)
 VERIFY: SkillName = "verify-change"
 
 
@@ -93,3 +96,17 @@ async def test_a_loaded_skill_reaches_the_model(tmp_path: Path) -> None:
     )
     assert body.strip() not in before
     assert body.strip() in after
+
+
+def named_skills(text: str) -> set[str]:
+    return {name for name in SKILLS if f"`{name}`" in text}
+
+
+@pytest.mark.parametrize("key", sorted(CATALOG))
+def test_a_definition_names_exactly_its_skills_and_they_only_its_own(key: str) -> None:
+    definition = CATALOG[key]
+    assert named_skills(definition.system_prompt) == set(definition.skills)
+    for skill in definition.skills:
+        assert named_skills((DEFINITIONS_DIR / skill / "SKILL.md").read_text()) <= {
+            *definition.skills
+        }
