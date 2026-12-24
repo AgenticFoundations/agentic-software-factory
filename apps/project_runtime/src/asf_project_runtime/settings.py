@@ -3,7 +3,7 @@ from pathlib import Path
 from uuid import UUID
 
 import asf_logging.config
-from asf_contracts.project import load_project_settings
+from asf_contracts.project import DEFAULT_DRAFT_TIMEOUT_MINUTES, load_project_settings
 from pydantic import Field, HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -21,7 +21,7 @@ class AgentSettings(BaseSettings):
 
     # Unset when the runtime runs outside a project (locally), which then has no agents.
     agents_path: Path | None = None
-    # Unset outside a project, which then waits the control plane's default.
+    # Unset outside a project, which then waits the default time.
     project_settings_path: Path | None = None
 
 
@@ -53,12 +53,9 @@ class ConcurrencySettings(BaseSettings):
     max_model_requests_at_once: int = Field(default=1, ge=1)
 
 
-DEFAULT_DRAFT_TIMEOUT = timedelta(minutes=60)
-
-
 def requirements_draft_timeout(settings_file: Path | None) -> timedelta:
     # Read on each use: the control plane rewrites the file when the project's settings change.
     if settings_file is None:
-        return DEFAULT_DRAFT_TIMEOUT
+        return timedelta(minutes=DEFAULT_DRAFT_TIMEOUT_MINUTES)
     settings = load_project_settings(settings_file.read_text(encoding="utf-8"))
     return timedelta(minutes=settings.requirements_draft_timeout_minutes)

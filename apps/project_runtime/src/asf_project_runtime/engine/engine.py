@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from asf_contracts.agents import PublishedAgent
+from asf_contracts.capabilities import CHAT
 from asf_model_client import translate_model_errors
 from pydantic_ai import (
     Agent,
@@ -61,8 +62,9 @@ class RunRequest:
     # `None` declines. An open interaction without a response is declined, or superseded by the
     # prompt when there is one.
     responses: Mapping[str, str | None] = field(default_factory=dict[str, str | None])
-    # Collects the events the run's tools emit.
     outbox: Outbox = field(default_factory=Outbox)
+    # A run nobody watches can't ask the user, so it gets no `chat` and works on its own.
+    attended: bool = True
 
 
 def build_agent(
@@ -70,7 +72,10 @@ def build_agent(
     tools: ToolRegistry,
     capabilities: CapabilityRegistry,
     agent: PublishedAgent,
+    *,
+    attended: bool = True,
 ) -> Agent[Outbox, Any]:
+    names = agent.capabilities if attended else tuple(c for c in agent.capabilities if c != CHAT)
     # Instructions, not a system prompt: each run sends the agent's current ones, not those its
     # history recorded, so a changed definition reaches conversations it already has.
     return Agent(
@@ -79,7 +84,7 @@ def build_agent(
         # Asking the user ends the run with the call open; the user's response resumes it.
         output_type=[str, DeferredToolRequests],
         instructions=agent.system_prompt,
-        capabilities=[*capabilities.resolve(agent.capabilities), agent_skills(agent.skills)],
+        capabilities=[*capabilities.resolve(names), agent_skills(agent.skills)],
         toolsets=[tools.resolve(agent.tools, agent.tool_overrides)],
         retries={"tools": TOOL_RETRIES},
         tool_timeout=TOOL_SECONDS,
@@ -139,7 +144,7 @@ class Engine:
         carried = conversation.usage.requests if conversation is not None else 0
         with translate_model_errors():
             async with build_agent(
-                self._model, self._tools, self._capabilities, agent
+                self._model, self._tools, self._capabilities, agent, attended=request.attended
             ).run_stream_events(
                 request.prompt,
                 conversation=conversation,

@@ -11,7 +11,7 @@ router = APIRouter()
     "/questions",
     summary="List the open questions",
     description=(
-        "The questions the product manager keeps for the user while they are away, oldest first, "
+        "The questions the product manager still has for the user, all at once and oldest first, "
         "each with what it decided for now. A question leaves the list once the product manager "
         "resolves it with the user's answer."
     ),

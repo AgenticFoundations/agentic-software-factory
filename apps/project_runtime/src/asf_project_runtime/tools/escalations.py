@@ -1,39 +1,47 @@
 from typing import Annotated
 
 from pydantic import Field, JsonValue
-from pydantic_ai import RunContext
+from pydantic_ai import ModelRetry, RunContext
 
 from asf_project_runtime.tools.outbox import Outbox
 from asf_project_runtime.workgraph.base import Emitted
 from asf_project_runtime.workgraph.event_types import ESCALATION_ANSWERED, ESCALATION_RAISED
+
+NOBODY = "No one in the team is `{to}`; name a role's key, such as `architect`."
+NOT_ON_ESCALATION = "Your run isn't on an escalation; only a run on one answers it."
 
 
 async def raise_escalation(
     ctx: RunContext[Outbox],
     to: Annotated[
         str,
-        Field(description="Who answers: a role, such as `architect`, or an agent's name."),
+        Field(
+            description="Who answers: a role's key, such as `product-manager`, or an agent's name."
+        ),
     ],
     question: Annotated[
         str, Field(description="The question, with what you need to know and why.")
     ],
-    task: Annotated[str | None, Field(description="The task it is about, if any.")] = None,
 ) -> str:
     """Ask another member of the team a question only they can answer, and end your run.
 
     Your work goes on in a new run once they answer.
     """
+    outbox = ctx.deps
+    if outbox.resolve is not None and outbox.resolve(to) is None:
+        raise ModelRetry(NOBODY.format(to=to))
+    task = outbox.event.task if outbox.event is not None else None
     payload: dict[str, JsonValue] = {"to": to, "question": question}
-    ctx.deps.emitted.append(Emitted(ESCALATION_RAISED, task=task, payload=payload))
-    return "Raised; end your run now."
+    return outbox.end_run(Emitted(ESCALATION_RAISED, task=task, payload=payload))
 
 
 async def answer_escalation(
     ctx: RunContext[Outbox],
-    escalation_id: Annotated[int, Field(description="The escalation's event id.")],
     answer: Annotated[str, Field(description="Your answer, with its reason.")],
 ) -> str:
-    """Answer the escalation raised to you, and end your run."""
-    payload: dict[str, JsonValue] = {"reply_to": escalation_id, "answer": answer}
-    ctx.deps.emitted.append(Emitted(ESCALATION_ANSWERED, payload=payload))
-    return "Answered; end your run now."
+    """Answer the escalation your run is on, and end your run."""
+    escalation = ctx.deps.event
+    if escalation is None or escalation.type != ESCALATION_RAISED:
+        raise ModelRetry(NOT_ON_ESCALATION)
+    payload: dict[str, JsonValue] = {"reply_to": escalation.id, "answer": answer}
+    return ctx.deps.end_run(Emitted(ESCALATION_ANSWERED, task=escalation.task, payload=payload))

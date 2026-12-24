@@ -9,8 +9,6 @@ from asf_project_runtime.tools.outbox import Outbox
 from asf_project_runtime.workgraph.base import Emitted
 from asf_project_runtime.workgraph.event_types import REQUIREMENTS_DRAFTED, REQUIREMENTS_FINALIZED
 
-RECORDED = "Recorded."
-
 
 class RequirementsTools:
     def __init__(self, draft_timeout: Callable[[], timedelta]) -> None:
@@ -22,7 +20,10 @@ class RequirementsTools:
         document: Annotated[str, Field(description="The document's path in the workspace.")],
         commit: Annotated[str, Field(description="The commit that holds the change.")],
         changed_ids: Annotated[
-            list[str], Field(description="The ids of the requirements the change added or edited.")
+            list[str],
+            Field(
+                description="The ids of the requirements added or edited since the last hand-over."
+            ),
         ],
     ) -> str:
         """Record a change to a requirements document, once it is committed.
@@ -32,10 +33,9 @@ class RequirementsTools:
         """
         not_before = datetime.now(UTC) + self._draft_timeout()
         payload = _payload(document, commit, changed_ids)
-        ctx.deps.emitted.append(
+        return ctx.deps.record(
             Emitted(REQUIREMENTS_DRAFTED, payload=payload, not_before=not_before)
         )
-        return RECORDED
 
     async def finalize_requirements(
         self,
@@ -50,10 +50,9 @@ class RequirementsTools:
         ],
     ) -> str:
         """Hand the requirements the user confirmed to the team, which designs and builds them."""
-        ctx.deps.emitted.append(
+        return ctx.deps.record(
             Emitted(REQUIREMENTS_FINALIZED, payload=_payload(document, commit, changed_ids))
         )
-        return RECORDED
 
 
 def _payload(document: str, commit: str, changed_ids: list[str]) -> dict[str, JsonValue]:

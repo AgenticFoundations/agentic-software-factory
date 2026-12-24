@@ -13,10 +13,8 @@ class Handler(Protocol):
 class Team(Protocol):
     """The project's agents, as the work loop's handlers."""
 
-    def resolve(self, agent: str) -> str | None:
+    def resolve(self, name_or_role: str) -> str | None:
         """The name of the agent with this name, or else of the first with this role."""
         ...
 
-    def handler(self, name: str) -> Handler | None:
-        """The handler of the agent with this name."""
-        ...
+    def handler(self, name: str) -> Handler | None: ...

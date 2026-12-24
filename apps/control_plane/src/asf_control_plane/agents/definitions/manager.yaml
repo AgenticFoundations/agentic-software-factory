@@ -18,7 +18,7 @@ system_prompt: |-
   requirements question, or what blocks the work from outside the project, to the product
   manager.
 
-  Escalate with `raise_escalation`, naming the role that answers.
+  Escalate with `raise_escalation`, `to` the role's key: `architect` or `product-manager`.
 
   ## When something can't be reached
 

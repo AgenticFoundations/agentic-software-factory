@@ -53,7 +53,7 @@ export type HealthResponse = typeof HealthResponseValue;
 export interface OpenQuestion {
   /** The question's id, unique in the project. */
   id: number;
-  /** The question, in the user's words. */
+  /** The question, worded for the user. */
   question: string;
   /** What the product manager decided for now so the work goes on; `null` if nothing yet. */
   provisional_answer: string | null;
@@ -62,7 +62,7 @@ export interface OpenQuestion {
 }
 
 /**
- * The open questions.
+ * The questions the product manager still has for the user.
  */
 export interface OpenQuestionList {
   /** Open questions, oldest first. */
@@ -1708,7 +1708,7 @@ export const getListQuestionsUrl = (projectId: string,) => {
 }
 
 /**
- * The questions the product manager keeps for the user while they are away, oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
+ * The questions the product manager still has for the user, all at once and oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
  * @summary List the open questions
  */
 export const listQuestions = async (projectId: string, options?: Parameters<typeof request>[1]): Promise<OpenQuestionList> => {
@@ -1756,7 +1756,7 @@ export type ListQuestionsQueryError = ErrorType<ListQuestionsDefault>
 
 
 /**
- * The questions the product manager keeps for the user while they are away, oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
+ * The questions the product manager still has for the user, all at once and oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
  * @summary List the open questions
  */
 export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ListQuestionsDefault>>(
@@ -1770,7 +1770,7 @@ export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The questions the product manager keeps for the user while they are away, oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
+ * The questions the product manager still has for the user, all at once and oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
  * @summary List the open questions
  */
 export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ListQuestionsDefault>>(
@@ -1784,7 +1784,7 @@ export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The questions the product manager keeps for the user while they are away, oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
+ * The questions the product manager still has for the user, all at once and oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
  * @summary List the open questions
  */
 export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ListQuestionsDefault>>(
@@ -1792,7 +1792,7 @@ export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The questions the product manager keeps for the user while they are away, oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
+ * The questions the product manager still has for the user, all at once and oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
  * @summary List the open questions
  */
 export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ListQuestionsDefault>>(
@@ -1835,7 +1835,7 @@ export type ListQuestionsSuspenseQueryError = ErrorType<ListQuestionsDefault>
 
 
 /**
- * The questions the product manager keeps for the user while they are away, oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
+ * The questions the product manager still has for the user, all at once and oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
  * @summary List the open questions
  */
 export function useListQuestionsSuspense<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ListQuestionsDefault>>(
@@ -1843,7 +1843,7 @@ export function useListQuestionsSuspense<TData = Awaited<ReturnType<typeof listQ
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The questions the product manager keeps for the user while they are away, oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
+ * The questions the product manager still has for the user, all at once and oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
  * @summary List the open questions
  */
 export function useListQuestionsSuspense<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ListQuestionsDefault>>(
@@ -1851,7 +1851,7 @@ export function useListQuestionsSuspense<TData = Awaited<ReturnType<typeof listQ
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The questions the product manager keeps for the user while they are away, oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
+ * The questions the product manager still has for the user, all at once and oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
  * @summary List the open questions
  */
 export function useListQuestionsSuspense<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ListQuestionsDefault>>(
@@ -1859,7 +1859,7 @@ export function useListQuestionsSuspense<TData = Awaited<ReturnType<typeof listQ
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The questions the product manager keeps for the user while they are away, oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
+ * The questions the product manager still has for the user, all at once and oldest first, each with what it decided for now. A question leaves the list once the product manager resolves it with the user's answer.
  * @summary List the open questions
  */
 export function useListQuestionsSuspense<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ListQuestionsDefault>>(

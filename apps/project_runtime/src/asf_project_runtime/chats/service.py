@@ -1,8 +1,10 @@
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
+from typing import Protocol
 from uuid import UUID
 
+import structlog
 from ag_ui.core import BaseEvent, Message, RunAgentInput, ToolMessage, UserMessage
 from asf_contracts.capabilities import CHAT
 from pydantic_ai.messages import ModelRequest, UserContent, UserPromptPart, sanitize_messages
@@ -13,9 +15,16 @@ from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
 from asf_project_runtime.chats.errors import AgentCannotChatError, EmptyMessageError
 from asf_project_runtime.chats.event_stream import ChatEventStream
 from asf_project_runtime.engine.engine import RunRequest
-from asf_project_runtime.tools.outbox import EventSink, Outbox
+from asf_project_runtime.tools.outbox import Outbox
+from asf_project_runtime.workgraph.base import Emitted, Event
+
+log = structlog.stdlib.get_logger(__name__)
 
 type Turn = UserMessage | list[ToolMessage]
+
+
+class EventSink(Protocol):
+    async def emit(self, emitted: Sequence[Emitted], emitted_by: str) -> Sequence[Event]: ...
 
 
 @dataclass(frozen=True)
@@ -47,7 +56,7 @@ async def start_chat(
             outbox=outbox,
         )
     )
-    return _events(run_input, run, _Flush(outbox, sink, agent.definition.name))
+    return _events(run_input, run, outbox, sink, agent.definition.name)
 
 
 async def history(agent: ServedAgent, thread_id: str) -> Chat:
@@ -85,27 +94,35 @@ def _response(message: ToolMessage) -> str | None:
     return message.content if isinstance(message.content, str) else ""
 
 
-@dataclass(frozen=True)
-class _Flush:
-    outbox: Outbox
-    sink: EventSink
-    agent: str
-
-
 async def _events(
-    run_input: RunAgentInput, run: AsyncGenerator[NativeEvent], flush: _Flush
+    run_input: RunAgentInput,
+    run: AsyncGenerator[NativeEvent],
+    outbox: Outbox,
+    sink: EventSink,
+    agent: str,
 ) -> AsyncGenerator[BaseEvent]:
-    # Both closed at once when the client goes away, so the run stops then rather than whenever
-    # the generators are collected.
-    async with aclosing(run):
-        events = ChatEventStream(run_input).transform_stream(run)
-        try:
-            async for event in events:
-                yield event
-        finally:
-            await _close(events)
-    if flush.outbox.saved and flush.outbox.emitted:
-        await flush.sink.emit(flush.outbox.emitted, flush.agent)
+    try:
+        # Both closed at once when the client goes away, so the run stops then rather than
+        # whenever the generators are collected.
+        async with aclosing(run):
+            events = ChatEventStream(run_input).transform_stream(run)
+            try:
+                async for event in events:
+                    yield event
+            finally:
+                await _close(events)
+    finally:
+        # Even once the client has gone: the turn is saved, so its events belong to the work.
+        if outbox.saved and outbox.emitted:
+            await _flush(outbox, sink, agent)
+
+
+async def _flush(outbox: Outbox, sink: EventSink, agent: str) -> None:
+    try:
+        await sink.emit(outbox.emitted, agent)
+    except Exception:
+        # The user has seen the turn finish; the stream still ends cleanly.
+        log.exception("chat_events_lost", log_id="b07c52", agent=agent)
 
 
 async def _close(events: AsyncIterator[object]) -> None:

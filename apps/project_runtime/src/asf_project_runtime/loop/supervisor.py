@@ -132,13 +132,24 @@ class Supervisor:
                 await self._supervise(event)
         free = self._max_runs - len(self._runs)
         if not self._halted and free > 0:
-            startable = [e for e in queued if e.handler and self._team.handler(e.handler)]
+            handlers = self._handlers(queued)
+            startable = [e for e in queued if e.id in handlers]
             running = [event for event, _ in self._runs.values()]
             waiting = await self._awaiting_reply()
             for event in pick(startable, running=running, waiting=waiting, now=now, slots=free):
-                await self._start(event)
+                await self._start(event, *handlers[event.id])
         upcoming = [e.not_before for e in queued if e.not_before is not None and e.not_before > now]
         return (min(upcoming) - now).total_seconds() if upcoming else None
+
+    def _handlers(self, queued: Sequence[Event]) -> dict[int, tuple[str, Handler]]:
+        """The team's handler of each queued event that has one."""
+        handlers: dict[int, tuple[str, Handler]] = {}
+        for event in queued:
+            if event.handler is None or event.handler == SUPERVISOR:
+                continue
+            if (handler := self._team.handler(event.handler)) is not None:
+                handlers[event.id] = (event.handler, handler)
+        return handlers
 
     async def _supervise(self, event: Event) -> None:
         outcome: list[Emitted] = []
@@ -153,11 +164,7 @@ class Supervisor:
             outcome = finalize_draft(event, await self._graph.find(types=drafts_and_finals))
         await self.emit(outcome, SUPERVISOR, handled=event)
 
-    async def _start(self, event: Event) -> None:
-        name = event.handler or ""
-        handler = self._team.handler(name)
-        if handler is None:
-            return
+    async def _start(self, event: Event, name: str, handler: Handler) -> None:
         await self._graph.start(event.id)
         self._runs[event.id] = (event, asyncio.create_task(self._run(event, name, handler)))
 

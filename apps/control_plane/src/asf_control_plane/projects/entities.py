@@ -2,11 +2,11 @@ from datetime import datetime
 from typing import get_args
 from uuid import UUID, uuid4
 
+from asf_contracts.project import DEFAULT_DRAFT_TIMEOUT_MINUTES
 from sqlalchemy import CheckConstraint, DateTime, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from asf_control_plane.common import (
-    DEFAULT_DRAFT_TIMEOUT_MINUTES,
     MAX_DRAFT_TIMEOUT_MINUTES,
     MAX_SANDBOXES,
     MIN_DRAFT_TIMEOUT_MINUTES,

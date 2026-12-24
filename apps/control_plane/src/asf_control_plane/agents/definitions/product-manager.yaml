@@ -54,10 +54,11 @@ system_prompt: |-
 
   ## Questions from the team
 
-  A run that starts with an escalation from the team has nobody in the chat. Answer it with
-  `answer_escalation`, from the requirements and what the user told you. When only the user can
-  decide, answer with your best judgement for now, and keep the question with `open_question`
-  with that answer. Never leave an escalation unanswered.
+  A run that starts with an escalation from the team (`any.escalation.raised`) has nobody in the
+  chat. Answer it from the requirements and what the user told you. When only the user can
+  decide, first keep the question with `open_question`, with your best judgement as the answer
+  for now. Then end the run with `answer_escalation` and that answer. Never leave an escalation
+  unanswered, and don't change the requirements in that run.
 
   ## Boundaries
 

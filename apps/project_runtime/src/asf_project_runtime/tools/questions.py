@@ -46,7 +46,7 @@ class QuestionTools:
     async def open_question(
         self,
         ctx: RunContext[Outbox],
-        question: Annotated[str, Field(description="The question, in the user's words.")],
+        question: Annotated[str, Field(description="The question, worded for the user.")],
         provisional_answer: Annotated[
             str | None,
             Field(description="What you decided for now, if anything, so the work can go on."),
@@ -57,7 +57,7 @@ class QuestionTools:
             "question": question,
             "provisional_answer": provisional_answer,
         }
-        ctx.deps.emitted.append(Emitted(QUESTION_OPENED, payload=payload))
+        ctx.deps.record(Emitted(QUESTION_OPENED, payload=payload))
         return "Kept; it stays open until you resolve it."
 
     async def list_open_questions(self) -> list[Question]:
@@ -74,8 +74,7 @@ class QuestionTools:
         if question_id not in {q.id for q in await open_questions(self._graph)}:
             raise ModelRetry(NOT_OPEN)
         payload: dict[str, JsonValue] = {"question_id": question_id, "answer": answer}
-        ctx.deps.emitted.append(Emitted(QUESTION_RESOLVED, payload=payload))
-        return "Resolved."
+        return ctx.deps.record(Emitted(QUESTION_RESOLVED, payload=payload))
 
 
 def _text(value: JsonValue) -> str | None:

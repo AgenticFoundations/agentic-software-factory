@@ -5,24 +5,26 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 from asf_contracts.agents import PublishedAgent
+from asf_contracts.project import DEFAULT_DRAFT_TIMEOUT_MINUTES
 from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
 from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.engine.engine import Engine, RunRequest
 from asf_project_runtime.loop.catalog import event_catalog
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.loop.team import ProjectTeam
-from asf_project_runtime.settings import DEFAULT_DRAFT_TIMEOUT, requirements_draft_timeout
+from asf_project_runtime.settings import requirements_draft_timeout
 from asf_project_runtime.tools.outbox import Outbox
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
 from asf_project_runtime.workgraph.sqlite import SqliteWorkGraph
 from conftest import DRAFT_TIMEOUT, FakeSandboxRunner, project_runtime_app, replying, tool_registry
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
+from pydantic_ai import ModelRetry
 from pydantic_ai.messages import (
     ModelMessage,
-    RetryPromptPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -38,7 +40,9 @@ REQUIREMENTS = {
 }
 
 
-def member(number: int, name: str, role: str, tools: list[str]) -> dict[str, Any]:
+def member(
+    number: int, name: str, role: str, tools: list[str], capabilities: Sequence[str] = ()
+) -> dict[str, Any]:
     # The role doubles as the system prompt, so the scripted model knows whose run it is in.
     return {
         "id": f"00000000-0000-4000-8000-00000000000{number}",
@@ -46,28 +50,38 @@ def member(number: int, name: str, role: str, tools: list[str]) -> dict[str, Any
         "name": name,
         "system_prompt": role,
         "tools": tools,
-        "capabilities": [],
+        "capabilities": list(capabilities),
         "skills": [],
         "permission_policy": "read_only",
     }
 
 
 ARCHITECT_TOOLS = ["submit_design", "finalize_design", "answer_escalation", "raise_escalation"]
+PM_TOOLS = [
+    "record_requirements_draft",
+    "finalize_requirements",
+    "open_question",
+    "list_open_questions",
+    "resolve_question",
+    "answer_escalation",
+]
 TEAM = [
     member(1, "architect-1", "architect", ARCHITECT_TOOLS),
     member(2, "challenger", "challenger", ["approve_design", "request_design_changes"]),
-    member(3, "product-manager-1", "product-manager", ["answer_escalation", "open_question"]),
+    member(3, "product-manager-1", "product-manager", PM_TOOLS, ["chat"]),
     member(4, "manager-1", "manager", []),
 ]
 
-# Whose run it is (its role) and the run's prompt; the tool call it makes, if any.
+# Whose run it is (its role) and what the run was told, its prompt and the last tool error; the
+# tool call it makes, if any.
 Script = Callable[[str, str], ToolCallPart | None]
 
 
-def prompt_of(messages: list[ModelMessage]) -> str:
-    return next(
-        str(part.content) for m in messages for part in m.parts if isinstance(part, UserPromptPart)
-    )
+def told(messages: list[ModelMessage]) -> str:
+    parts = [part for m in messages for part in m.parts]
+    prompt = next(str(p.content) for p in parts if isinstance(p, UserPromptPart))
+    retries = [str(p.content) for p in parts if isinstance(p, ToolReturnPart) and p.retry]
+    return "\n\n".join([prompt, *retries[-1:]])
 
 
 def design_loop(role: str, prompt: str) -> ToolCallPart | None:
@@ -85,13 +99,13 @@ def design_loop(role: str, prompt: str) -> ToolCallPart | None:
     return None
 
 
-def engine(tmp_path: Path, script: Script) -> Engine:
+def engine(tmp_path: Path, script: Script, offered: list[set[str]] | None = None) -> Engine:
     def reply(messages: list[ModelMessage], info: AgentInfo) -> str | ToolCallPart:
-        if any(
-            isinstance(part, ToolReturnPart | RetryPromptPart) for m in messages for part in m.parts
-        ):
+        if offered is not None:
+            offered.append({tool.name for tool in info.function_tools})
+        if any(isinstance(p, ToolReturnPart) and not p.retry for m in messages for p in m.parts):
             return "Done."
-        call = script(info.instructions or "", prompt_of(messages))
+        call = script(info.instructions or "", told(messages))
         return "Nothing to do." if call is None else call
 
     return Engine(
@@ -104,16 +118,20 @@ def engine(tmp_path: Path, script: Script) -> Engine:
 
 @asynccontextmanager
 async def project(
-    tmp_path: Path, script: Script, team: Sequence[dict[str, Any]] = TEAM
-) -> AsyncIterator[SqliteWorkGraph]:
+    tmp_path: Path, script: Script, offered: list[set[str]] | None = None
+) -> AsyncIterator[Supervisor]:
     definitions = tmp_path / "agents.yaml"
-    definitions.write_text(yaml.safe_dump(list(team)))
+    definitions.write_text(yaml.safe_dump(TEAM))
     graph = SqliteWorkGraph(tmp_path / "events.sqlite")
-    registry = AgentRegistry(definitions, engine(tmp_path, script))
+    registry = AgentRegistry(definitions, engine(tmp_path, script, offered))
     supervisor = Supervisor(graph, event_catalog(), ProjectTeam(registry, graph), max_runs=1)
     async with supervisor.running():
         await supervisor.emit([Emitted("pm.requirements.finalized")], "product-manager-1")
-        yield graph
+        yield supervisor
+
+
+def graph_of(tmp_path: Path) -> SqliteWorkGraph:
+    return SqliteWorkGraph(tmp_path / "events.sqlite")
 
 
 async def wait_for(graph: SqliteWorkGraph, event_type: str) -> list[Event]:
@@ -124,7 +142,8 @@ async def wait_for(graph: SqliteWorkGraph, event_type: str) -> list[Event]:
 
 
 async def test_the_design_goes_through_review_until_it_is_finalized(tmp_path: Path) -> None:
-    async with project(tmp_path, design_loop) as graph:
+    graph = graph_of(tmp_path)
+    async with project(tmp_path, design_loop):
         (finalized,) = await wait_for(graph, "architect.design.finalized")
     flow = [(e.type, e.emitted_by) for e in await graph.find()]
     assert flow == [
@@ -146,8 +165,8 @@ async def test_a_run_is_told_its_event_and_its_own_earlier_result(tmp_path: Path
             prompts.append(prompt)
         return design_loop(role, prompt)
 
-    async with project(tmp_path, record) as graph:
-        await wait_for(graph, "architect.design.finalized")
+    async with project(tmp_path, record):
+        await wait_for(graph_of(tmp_path), "architect.design.finalized")
     first, second = prompts
     assert '"commit": "c1"' in first
     assert "Your earlier result" not in first
@@ -155,48 +174,98 @@ async def test_a_run_is_told_its_event_and_its_own_earlier_result(tmp_path: Path
     assert '"response": "Fixed."' in second
 
 
-async def test_an_escalation_to_a_role_reaches_the_agent_in_that_role(tmp_path: Path) -> None:
+async def test_earlier_results_of_other_requirements_are_not_shown(tmp_path: Path) -> None:
+    prompts: list[str] = []
+
+    def record(role: str, prompt: str) -> ToolCallPart | None:
+        if role == "challenger":
+            prompts.append(prompt)
+        return design_loop(role, prompt)
+
+    graph = graph_of(tmp_path)
+    async with project(tmp_path, record) as supervisor:
+        await wait_for(graph, "architect.design.finalized")
+        await supervisor.emit([Emitted("pm.requirements.finalized")], "product-manager-1")
+        async with asyncio.timeout(5):
+            while len(prompts) < 3:
+                await asyncio.sleep(0.01)
+    assert "Your earlier result" not in prompts[2]
+
+
+async def test_an_escalation_to_a_role_is_answered_by_the_agent_in_that_role(
+    tmp_path: Path,
+) -> None:
+    offered: list[set[str]] = []
+
     def escalate(role: str, prompt: str) -> ToolCallPart | None:
         if role == "architect" and "pm.requirements.finalized" in prompt:
             return ToolCallPart("raise_escalation", {"to": "product-manager", "question": "Who?"})
         if role == "product-manager":
-            event_id = int(prompt.split("Event ")[1].split(" ")[0])
-            return ToolCallPart("answer_escalation", {"escalation_id": event_id, "answer": "All."})
+            return ToolCallPart("answer_escalation", {"answer": "All."})
         return None
 
-    async with project(tmp_path, escalate) as graph:
+    graph = graph_of(tmp_path)
+    async with project(tmp_path, escalate, offered):
         (answer,) = await wait_for(graph, "any.escalation.answered")
     (raised,) = await graph.find(types=["any.escalation.raised"])
     assert (raised.handler, answer.handler) == ("product-manager-1", "architect-1")
+    assert answer.payload == {"reply_to": raised.id, "answer": "All."}
+    # Nobody reads the run, so it can't ask the user.
+    assert all("ask_user_question" not in tools for tools in offered)
 
 
-async def test_an_escalation_to_an_agent_the_project_lacks_fails_the_run(tmp_path: Path) -> None:
-    def escalate(role: str, _prompt: str) -> ToolCallPart | None:
-        if role == "architect":
-            return ToolCallPart("raise_escalation", {"to": "accountant", "question": "Cost?"})
+async def test_an_escalation_to_someone_the_project_lacks_is_refused_in_the_run(
+    tmp_path: Path,
+) -> None:
+    def escalate(role: str, prompt: str) -> ToolCallPart | None:
+        if role != "architect":
+            return None
+        to = "product-manager" if "No one in the team is `accountant`" in prompt else "accountant"
+        return ToolCallPart("raise_escalation", {"to": to, "question": "Cost?"})
+
+    graph = graph_of(tmp_path)
+    async with project(tmp_path, escalate):
+        (raised,) = await wait_for(graph, "any.escalation.raised")
+    assert raised.handler == "product-manager-1"
+
+
+async def test_a_challenger_sending_back_only_low_findings_is_told_to_approve(
+    tmp_path: Path,
+) -> None:
+    low = {"severity": "low", "where": "Data", "problem": "Terse.", "fix": "Explain."}
+
+    def review(role: str, prompt: str) -> ToolCallPart | None:
+        if role == "architect" and "pm.requirements.finalized" in prompt:
+            return ToolCallPart("submit_design", DOCUMENT)
+        if role == "challenger" and "approve the design" in prompt:
+            return ToolCallPart("approve_design", {"suggestions": [low]})
+        if role == "challenger":
+            return ToolCallPart("request_design_changes", {"findings": [low]})
         return None
 
-    async with project(tmp_path, escalate) as graph:
-        async with asyncio.timeout(5):
-            while (await graph.find(types=["pm.requirements.finalized"]))[0].not_before is None:
-                await asyncio.sleep(0.01)
-    assert await graph.find(types=["any.escalation.raised"]) == []
+    graph = graph_of(tmp_path)
+    async with project(tmp_path, review):
+        (approved,) = await wait_for(graph, "challenger.design.approved")
+    assert approved.payload == {"suggestions": [low]}
+    assert await graph.find(types=["challenger.design.changes_requested"]) == []
+
+
+def test_a_run_hands_the_work_on_once() -> None:
+    outbox = Outbox()
+    outbox.end_run(Emitted("architect.design.drafted"))
+    with pytest.raises(ModelRetry):
+        outbox.end_run(Emitted("architect.design.drafted"))
+    assert len(outbox.emitted) == 1
 
 
 def pm(tmp_path: Path, script: Script) -> ServedAgent:
-    definition = member(
-        3,
-        "product-manager-1",
-        "product-manager",
-        [
-            "record_requirements_draft",
-            "finalize_requirements",
-            "open_question",
-            "list_open_questions",
-            "resolve_question",
-        ],
-    )
+    definition = member(3, "product-manager-1", "product-manager", PM_TOOLS)
     return ServedAgent(PublishedAgent.model_validate(definition), engine(tmp_path, script))
+
+
+def calling(call: ToolCallPart) -> Script:
+    """A PM run that makes the call once, and stops when it is refused."""
+    return lambda _role, told: call if told == "Go." else None
 
 
 async def run(agent: ServedAgent, outbox: Outbox, run_id: str = "r1") -> None:
@@ -211,7 +280,7 @@ async def test_a_draft_waits_the_projects_timeout(tmp_path: Path) -> None:
     outbox = Outbox()
     before = datetime.now(UTC)
     await run(
-        pm(tmp_path, lambda *_: ToolCallPart("record_requirements_draft", REQUIREMENTS)), outbox
+        pm(tmp_path, calling(ToolCallPart("record_requirements_draft", REQUIREMENTS))), outbox
     )
     (draft,) = outbox.emitted
     assert (draft.type, draft.payload, outbox.saved) == (
@@ -225,7 +294,7 @@ async def test_a_draft_waits_the_projects_timeout(tmp_path: Path) -> None:
 
 async def test_the_user_confirming_finalizes_the_requirements(tmp_path: Path) -> None:
     outbox = Outbox()
-    await run(pm(tmp_path, lambda *_: ToolCallPart("finalize_requirements", REQUIREMENTS)), outbox)
+    await run(pm(tmp_path, calling(ToolCallPart("finalize_requirements", REQUIREMENTS))), outbox)
     assert [(e.type, e.payload, e.not_before) for e in outbox.emitted] == [
         ("pm.requirements.finalized", REQUIREMENTS, None)
     ]
@@ -239,20 +308,26 @@ def opened(question: str, provisional_answer: str | None) -> NewEvent:
 async def test_an_open_question_is_kept_until_it_is_resolved(tmp_path: Path) -> None:
     ask = {"question": "Guests?", "provisional_answer": "Not for now."}
     asked = Outbox()
-    await run(pm(tmp_path, lambda *_: ToolCallPart("open_question", ask)), asked)
+    await run(pm(tmp_path, calling(ToolCallPart("open_question", ask))), asked)
     assert [(e.type, e.payload) for e in asked.emitted] == [("pm.question.opened", ask)]
     graph = SqliteWorkGraph(tmp_path / "events.sqlite")
     (question,) = await graph.append([opened("Guests?", "Not for now.")])
     answer = {"question_id": question.id, "answer": "Yes, one."}
     resolved = Outbox()
-    await run(pm(tmp_path, lambda *_: ToolCallPart("resolve_question", answer)), resolved, "r2")
+    await run(pm(tmp_path, calling(ToolCallPart("resolve_question", answer))), resolved, "r2")
     assert [(e.type, e.payload) for e in resolved.emitted] == [("pm.question.resolved", answer)]
+
+
+async def test_only_a_run_on_an_escalation_answers_one(tmp_path: Path) -> None:
+    outbox = Outbox()
+    await run(pm(tmp_path, calling(ToolCallPart("answer_escalation", {"answer": "Yes."}))), outbox)
+    assert outbox.emitted == []
 
 
 async def test_only_an_open_question_can_be_resolved(tmp_path: Path) -> None:
     answer = {"question_id": 7, "answer": "Yes."}
     outbox = Outbox()
-    await run(pm(tmp_path, lambda *_: ToolCallPart("resolve_question", answer)), outbox)
+    await run(pm(tmp_path, calling(ToolCallPart("resolve_question", answer))), outbox)
     assert outbox.emitted == []
 
 
@@ -277,4 +352,4 @@ def test_the_draft_timeout_is_the_projects_or_the_default(tmp_path: Path) -> Non
     settings = tmp_path / "project.yaml"
     settings.write_text(yaml.safe_dump({"requirements_draft_timeout_minutes": 15}))
     assert requirements_draft_timeout(settings).total_seconds() == 15 * 60
-    assert requirements_draft_timeout(None) == DEFAULT_DRAFT_TIMEOUT
+    assert requirements_draft_timeout(None).total_seconds() == DEFAULT_DRAFT_TIMEOUT_MINUTES * 60

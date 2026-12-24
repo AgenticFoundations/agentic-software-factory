@@ -27,10 +27,11 @@ from asf_project_runtime.engine.errors import (
     RunIdTakenError,
 )
 from asf_project_runtime.interactions.kinds import ASK_USER
+from asf_project_runtime.loop.errors import InvalidOutcomeError
 from asf_project_runtime.sandboxes.base import SandboxRunner
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
-from asf_project_runtime.workgraph.base import Emitted
+from asf_project_runtime.workgraph.base import Emitted, Event
 from conftest import (
     FakeSandboxRunner,
     Reply,
@@ -737,8 +738,9 @@ def test_a_missing_sandbox_fails_only_the_tool_call(start: Start) -> None:
 class RecordingSink:
     emitted: list[tuple[Sequence[Emitted], str]] = field(default_factory=list)
 
-    async def emit(self, emitted: Sequence[Emitted], emitted_by: str) -> None:
+    async def emit(self, emitted: Sequence[Emitted], emitted_by: str) -> list[Event]:
         self.emitted.append((emitted, emitted_by))
+        return []
 
 
 def pm(
@@ -796,6 +798,21 @@ async def test_a_failed_turn_appends_nothing(tmp_path: Path) -> None:
     ]
     assert events[-1].type == "RUN_ERROR"
     assert sink.emitted == []
+
+
+class RefusingSink(RecordingSink):
+    async def emit(self, emitted: Sequence[Emitted], emitted_by: str) -> list[Event]:
+        await super().emit(emitted, emitted_by)
+        raise InvalidOutcomeError
+
+
+async def test_a_turn_whose_events_the_work_refuses_still_finishes(tmp_path: Path) -> None:
+    store = SqliteConversationStore(database=tmp_path / "chat.sqlite")
+    agent = pm(drafting(lambda _m, _i: "Drafted."), store, DRAFTING_PM)
+    sink = RefusingSink()
+    events = [event async for event in await start_turn(agent, "Hi", sink)]
+    assert events[-1].type == "RUN_FINISHED"
+    assert len(sink.emitted) == 1
 
 
 async def test_a_turn_cut_off_midway_is_not_saved(tmp_path: Path) -> None:

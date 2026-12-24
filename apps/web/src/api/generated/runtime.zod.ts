@@ -26,7 +26,7 @@ export type HealthResponseOutput = zod.output<typeof HealthResponse>;
 
 export const OpenQuestion = zod.object({
   "id": zod.int().describe('The question\'s id, unique in the project.'),
-  "question": zod.string().describe('The question, in the user\'s words.'),
+  "question": zod.string().describe('The question, worded for the user.'),
   "provisional_answer": zod.union([zod.string(),zod.null()]).describe('What the product manager decided for now so the work goes on; `null` if nothing yet.'),
   "asked_at": zod.iso.datetime({"offset":true}).describe('When it was asked, in ISO 8601 with its UTC offset.')
 }).describe('A question the product manager keeps to go through with the user.')
@@ -37,11 +37,11 @@ export type OpenQuestionOutput = zod.output<typeof OpenQuestion>;
 export const OpenQuestionList = zod.object({
   "items": zod.array(zod.object({
   "id": zod.int().describe('The question\'s id, unique in the project.'),
-  "question": zod.string().describe('The question, in the user\'s words.'),
+  "question": zod.string().describe('The question, worded for the user.'),
   "provisional_answer": zod.union([zod.string(),zod.null()]).describe('What the product manager decided for now so the work goes on; `null` if nothing yet.'),
   "asked_at": zod.iso.datetime({"offset":true}).describe('When it was asked, in ISO 8601 with its UTC offset.')
 }).describe('A question the product manager keeps to go through with the user.')).describe('Open questions, oldest first.')
-}).describe('The open questions.')
+}).describe('The questions the product manager still has for the user.')
 
 export type OpenQuestionList = zod.input<typeof OpenQuestionList>;
 export type OpenQuestionListOutput = zod.output<typeof OpenQuestionList>;

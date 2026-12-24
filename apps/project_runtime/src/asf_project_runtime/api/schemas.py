@@ -44,7 +44,7 @@ class OpenQuestion(BaseModel):
 
     id: int = Field(description="The question's id, unique in the project.", examples=[42])
     question: str = Field(
-        description="The question, in the user's words.",
+        description="The question, worded for the user.",
         examples=["Should members be able to book for a guest?"],
     )
     provisional_answer: str | None = Field(
@@ -59,7 +59,7 @@ class OpenQuestion(BaseModel):
 
 
 class OpenQuestionList(BaseModel):
-    """The open questions."""
+    """The questions the product manager still has for the user."""
 
     items: list[OpenQuestion] = Field(description="Open questions, oldest first.")
 

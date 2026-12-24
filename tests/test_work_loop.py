@@ -97,8 +97,8 @@ class FakeTeam:
     agents: Mapping[str, Handler]
     names: frozenset[str] = TEAM
 
-    def resolve(self, agent: str) -> str | None:
-        return agent if agent in self.names | self.agents.keys() else None
+    def resolve(self, name_or_role: str) -> str | None:
+        return name_or_role if name_or_role in self.names | self.agents.keys() else None
 
     def handler(self, name: str) -> Handler | None:
         return self.agents.get(name)
