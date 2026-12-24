@@ -156,7 +156,7 @@ One process, one event loop. Layers, highest first — a layer never imports one
 
 ## Work loop
 
-Agents work by events: each run handles one event and ends by emitting the next ones. The events table is the work graph; the board and the timeline will be read from it (planned). The catalog (`loop/catalog.yaml`) lists every event: its priority (0 runs first) and its handler, an agent, the agent a payload field names, the agent that raised the escalation a reply answers, the task's developer, or a supervisor rule. An event without a handler is a record: it shows, and nobody acts on it. Adding an event or changing who handles it is a catalog entry; the supervisor refuses, at startup, a catalog that leaves out an event its rules use.
+Agents work by events: each run handles one event and ends by emitting the next ones. The events table is the work graph; the board and the timeline will be read from it (planned). The catalog (`loop/catalog.yaml`) lists every event: its priority (0 runs first) and its handler, an agent, the agent a payload field names, the agent that raised the escalation a reply answers, the task's developer, or a supervisor rule. An event without a handler is a record: it shows, and nobody acts on it. Adding an event or changing who handles it is a catalog entry; the supervisor refuses, at startup, a catalog that leaves out an event the supervisor names.
 
 ```mermaid
 erDiagram
@@ -174,7 +174,7 @@ erDiagram
     }
 ```
 
-The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler (records besides it are free), or with a deferral plus the deferring agent's own reopened work; anything else, an event routed to nobody, or a failed run leaves the event to run again a minute later. Runs are all or nothing: one cut off by a halt or a restart runs again from its start. The loop never polls: it wakes on every append and when the next `not_before` comes.
+The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler (records besides it are free), with a deferral plus the deferring agent's own reopened work, or with a record that ends a flow when nothing is left to do (a review that changes nothing). Anything else, an event its payload routes to nobody, to the supervisor or to the user, or a failed run leaves the event to run again a minute later. Runs are all or nothing: one cut off by a halt or a restart runs again from its start. The loop never polls: it wakes on every append and when the next `not_before` comes.
 
 ```mermaid
 flowchart LR
@@ -216,7 +216,7 @@ flowchart TD
     busy -->|"yes"| wait
     busy -->|"no"| asked{"its handler waits on<br/>an escalation it raised?"}
     asked -->|"yes, and this is not<br/>an escalation to it"| wait
-    asked -->|"no"| order["highest priority first, then oldest,<br/>into the free slots (max_runs_at_once)"]
+    asked -->|"no, or an escalation to it"| order["highest priority first, then oldest,<br/>into the free slots (max_runs_at_once)"]
 ```
 
 Events for a supervisor rule skip the pick rule: they are handled as soon as they are due, halted or not.

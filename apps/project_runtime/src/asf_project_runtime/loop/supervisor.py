@@ -13,7 +13,7 @@ from asf_project_runtime.loop.event_types import (
     ESCALATION_DEFERRED,
     ESCALATION_RAISED,
     HALT_REQUESTED,
-    NAMED,
+    NAMED_BY_THE_SUPERVISOR,
     REQUIREMENTS_DRAFTED,
     REQUIREMENTS_FINALIZED,
     RESUME_REQUESTED,
@@ -52,7 +52,7 @@ class Supervisor:
         *,
         max_runs: int,
     ) -> None:
-        if missing := NAMED - catalog.events.keys():
+        if missing := NAMED_BY_THE_SUPERVISOR - catalog.events.keys():
             raise ValueError(CATALOG_MISSING.format(events=sorted(missing)))
         supervised = {name for name, spec in catalog.events.items() if spec.handler == SUPERVISOR}
         if supervised != SUPERVISOR_HANDLED:
@@ -94,9 +94,9 @@ class Supervisor:
         `handled` is marked done in the same append.
         """
         async with self._emitting:
-            events = [await self._new_event(event, emitted_by) for event in emitted]
+            events = [await self._new_event(one, emitted_by) for one in emitted]
             events += [
-                await self._new_event(event, SUPERVISOR) for event in await self._scheduled(emitted)
+                await self._new_event(one, SUPERVISOR) for one in await self._scheduled(emitted)
             ]
             appended = await self._graph.append(
                 events, handled=None if handled is None else handled.id
@@ -187,15 +187,13 @@ class Supervisor:
         return None
 
     def _check_outcome(self, outcome: Sequence[Emitted], name: str) -> None:
-        specs = [self._catalog.events.get(event.type) for event in outcome]
-        handled = [
-            (event.type, spec)
-            for event, spec in zip(outcome, specs, strict=True)
-            if spec is not None and spec.handler is not None
-        ]
+        specs = [(emitted.type, self._catalog.events.get(emitted.type)) for emitted in outcome]
+        handled = [(type_, spec) for type_, spec in specs if spec and spec.handler is not None]
         if len(handled) == 1:
             return
-        others = [spec for event_type, spec in handled if event_type != ESCALATION_DEFERRED]
+        if not handled and any(spec and spec.ends_flow for _, spec in specs):
+            return
+        others = [spec for type_, spec in handled if type_ != ESCALATION_DEFERRED]
         if (
             len(handled) == 2
             and len(others) == 1
@@ -216,46 +214,47 @@ class Supervisor:
         """The scheduled events these complete."""
         due: list[Emitted] = []
         for schedule in self._catalog.schedules:
-            added = sum(event.type == schedule.of for event in emitted)
+            added = sum(one.type == schedule.of for one in emitted)
             if added:
                 before = len(await self._graph.find(types=[schedule.of]))
                 if (before + added) // schedule.every > before // schedule.every:
                     due.append(Emitted(schedule.append))
         return due
 
-    async def _new_event(self, event: Emitted, emitted_by: str) -> NewEvent:
-        spec = self._catalog.events.get(event.type)
+    async def _new_event(self, emitted: Emitted, emitted_by: str) -> NewEvent:
+        spec = self._catalog.events.get(emitted.type)
         if spec is None:
             raise InvalidOutcomeError
         return NewEvent(
-            type=event.type,
+            type=emitted.type,
             emitted_by=emitted_by,
-            handler=await self._route(event, spec.handler),
+            handler=await self._route(emitted, spec.handler),
             priority=spec.priority,
-            task=event.task,
-            payload=event.payload,
-            not_before=event.not_before,
+            task=emitted.task,
+            payload=emitted.payload,
+            not_before=emitted.not_before,
         )
 
-    async def _route(self, event: Emitted, route: Route | None) -> str | None:
+    async def _route(self, emitted: Emitted, route: Route | None) -> str | None:
         match route:
             case None:
                 return None
             case "supervisor":
                 return SUPERVISOR
             case NamedAgent(agent=agent):
-                return agent
+                name = agent
             case AgentFromPayload(agent_field=field):
-                name = event.payload.get(field)
+                name = emitted.payload.get(field)
             case "asker":
-                asked = event.payload.get("reply_to")
+                asked = emitted.payload.get("reply_to")
                 raised = await self._graph.find(types=[ESCALATION_RAISED])
                 name = next((e.emitted_by for e in raised if e.id == asked), None)
             case "task_assignee":
                 assignments = await self._graph.find(types=[TASK_ASSIGNED])
-                latest = [e for e in assignments if e.task == event.task][-1:]
+                latest = [e for e in assignments if e.task == emitted.task][-1:]
                 name = latest[0].payload.get("assignee") if latest else None
-        # Only the catalog sends events to the supervisor's rules, and nothing to the user.
+        # Only the catalog's own supervisor route reaches the supervisor's rules; nothing goes to
+        # the user.
         if not isinstance(name, str) or name in {SUPERVISOR, USER}:
             raise InvalidOutcomeError
         return name

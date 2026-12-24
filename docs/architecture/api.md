@@ -3,7 +3,7 @@
 Two APIs, both designed and versioned by ASF:
 
 - **Control plane API** (`/api/v1`): what users and the UI call. Projects, agents, admin.
-- **Runtime API**: each project runtime's own endpoints: chat for users, and halting the agents' work for the control plane. Users reach its public routes through the control plane at `/api/v1/projects/{project_id}/runtime/...`; the control plane forwards requests without interpreting them.
+- **Runtime API**: each project runtime's own endpoints: chat for users, and halting and resuming the agents' work for the control plane. Users reach its public routes through the control plane at `/api/v1/projects/{project_id}/runtime/...`; the control plane forwards requests without interpreting them.
 
 The live, detailed reference is the control plane's OpenAPI docs at `/docs` (Swagger) and `/redoc`.
 
@@ -53,9 +53,9 @@ Admins see every provisioned resource, never project content.
 | `GET` | `/readyz` | Readiness check: the database answers (unversioned) |
 | `POST` | `/ping-model` | Send a test prompt to a role's model |
 
-## Runtime API (through the proxy)
+## Runtime API
 
-Paths as the runtime serves them; through the proxy, drop `/public` (`/api/v1/projects/{project_id}/runtime/healthz`).
+Public routes, which users reach through the proxy. Paths as the runtime serves them; through the proxy, drop `/public` (`/api/v1/projects/{project_id}/runtime/healthz`).
 
 | Method | Path | Does |
 |---|---|---|

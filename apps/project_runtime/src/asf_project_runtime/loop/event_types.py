@@ -12,8 +12,8 @@ ESCALATION_DEFERRED = "any.escalation.deferred"
 
 # The events the supervisor's own rules handle.
 SUPERVISOR_HANDLED = frozenset({HALT_REQUESTED, RESUME_REQUESTED, REQUIREMENTS_DRAFTED})
-# Every event the code names; the catalog must define them all.
-NAMED = frozenset(
+# The catalog must define every event the code names.
+NAMED_BY_THE_SUPERVISOR = frozenset(
     {
         *SUPERVISOR_HANDLED,
         REQUIREMENTS_FINALIZED,

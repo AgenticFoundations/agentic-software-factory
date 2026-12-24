@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 CATALOG_FILE = Path(__file__).with_name("catalog.yaml")
 PRIORITY_WITH_HANDLER = "an event has a priority exactly when it has a handler"
+DEFERRAL_TO_NAMED_AGENT = "an event that comes with a deferral goes to a named agent"
+FLOW_END_IS_RECORD = "only a record ends a flow"
 UNKNOWN_SCHEDULED = "schedule names an unknown event: {schedule}"
 
 
@@ -29,11 +31,17 @@ class EventSpec(CatalogModel):
     handler: Route | None = None
     # May come with a deferral, as the deferring agent's own next step.
     with_deferral: bool = False
+    # A record a run may end with alone, when its work leaves nothing for anyone to do next.
+    ends_flow: bool = False
 
     @model_validator(mode="after")
-    def _priority_with_handler(self) -> Self:
+    def _routable(self) -> Self:
         if (self.priority is None) != (self.handler is None):
             raise ValueError(PRIORITY_WITH_HANDLER)
+        if self.with_deferral and not isinstance(self.handler, NamedAgent):
+            raise ValueError(DEFERRAL_TO_NAMED_AGENT)
+        if self.ends_flow and self.handler is not None:
+            raise ValueError(FLOW_END_IS_RECORD)
         return self
 
 

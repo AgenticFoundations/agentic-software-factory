@@ -244,7 +244,8 @@ async def test_each_event_goes_to_its_handler_with_what_its_emitter_wrote(
             False,
             id="deferral-with-other-work",
         ),
-        pytest.param([Emitted("manager.task.created")], False, id="no-handled-event"),
+        pytest.param([Emitted("architect.review.no_change")], True, id="record-that-ends-a-flow"),
+        pytest.param([Emitted("manager.task.created")], False, id="only-records-that-go-on"),
         pytest.param(
             [Emitted("architect.design.drafted"), Emitted("architect.design.drafted")],
             False,
@@ -413,8 +414,7 @@ async def test_a_later_draft_or_finalize_leaves_a_draft_without_effect(
 ) -> None:
     soon = datetime.now(UTC) + timedelta(seconds=0.1)
     async with work_loop(graph, {}) as loop:
-        (draft,) = await loop.emit(Emitted("pm.requirements.drafted", not_before=soon))
-        await loop.emit(later)
+        draft, _ = await loop.emit(Emitted("pm.requirements.drafted", not_before=soon), later)
         await loop.wait_done(draft.id)
     finalized = await graph.find(types=["pm.requirements.finalized"])
     assert all(e.emitted_by == "product-manager" for e in finalized)
@@ -501,7 +501,7 @@ async def _started(count: int, *agents: FakeAgent) -> bool:
         pytest.param(
             lambda events: {k: v for k, v in events.items() if k != "manager.task.deleted"},
             "must define",
-            id="leaves-out-an-event-the-rules-use",
+            id="leaves-out-an-event-the-supervisor-names",
         ),
     ],
 )
@@ -522,6 +522,14 @@ def test_the_supervisor_refuses_a_catalog_its_rules_cannot_work_with(
         pytest.param({"events": {"a.b.c": {"priority": 1}}}, id="priority-without-handler"),
         pytest.param({"events": {"a.b.c": {"handler": "asker"}}}, id="handler-without-priority"),
         pytest.param(
+            {"events": {"a.b.c": {"priority": 1, "handler": "asker", "with_deferral": True}}},
+            id="deferral-to-an-agent-found-at-run-time",
+        ),
+        pytest.param(
+            {"events": {"a.b.c": {"priority": 1, "handler": "asker", "ends_flow": True}}},
+            id="flow-end-with-a-handler",
+        ),
+        pytest.param(
             {"events": {"a.b.c": {}}, "schedules": [{"every": 2, "of": "a.b.c", "append": "x"}]},
             id="schedule-of-unknown-event",
         ),
@@ -530,6 +538,14 @@ def test_the_supervisor_refuses_a_catalog_its_rules_cannot_work_with(
 def test_a_catalog_that_cannot_route_its_events_is_refused(catalog: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         EventCatalog.model_validate(catalog)
+
+
+async def test_a_requeue_leaves_an_event_whose_outcome_landed(graph: SqliteWorkGraph) -> None:
+    (event,) = await graph.append([NewEvent("pm.requirements.finalized", "pm", "architect", 2)])
+    await graph.start(event.id)
+    await graph.append([NewEvent("architect.design.drafted", "architect")], handled=event.id)
+    await graph.requeue(event.id, None)
+    assert next(e for e in await graph.find() if e.id == event.id).status == "done"
 
 
 def test_the_migrations_create_the_tables_the_code_uses(tmp_path: Path) -> None:
