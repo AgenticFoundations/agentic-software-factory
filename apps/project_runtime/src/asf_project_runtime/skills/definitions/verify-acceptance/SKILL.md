@@ -6,8 +6,8 @@ license: MIT, adapted from superpowers (verification-before-completion); see LIC
 ---
 
 A requirement is met only when you ran something and saw it work. Passing unit tests, or the
-developer's word, don't count as your evidence. You test; you never add, change or delete a
-file.
+developer's word, don't count as your evidence. You test; you never change the project's
+code, tests or documents.
 
 ## 1. Read
 
@@ -15,7 +15,7 @@ The task, its acceptance criteria, the requirements in `docs/requirements/` it p
 design's "Testing and running" section in `docs/design/`. Note the branch you are on, then check
 out the commit named for testing.
 
-## 2. Write the scenarios
+## 2. List the scenarios
 
 For each acceptance criterion, write one scenario a user would go through: the starting state,
 what they do, what they must see. Add the cases the requirements imply most users will hit: an
@@ -37,7 +37,7 @@ empty or missing input, a wrong one, the largest one the requirements name.
 - **Approve** when every scenario passed.
 - **Request changes** when one failed: for each, the scenario, what you saw, and what the
   requirement says should happen.
-- **Blocked** when you couldn't test at all (the software doesn't start, or a scenario needs
-  something the sandbox can't reach): say what stopped you.
+- **Blocked** only when something outside the change stops you (a scenario needs something the
+  sandbox can't reach): say what. Software that doesn't start fails the task.
 
-Report the commands you ran and their results. Never approve on a run you didn't do in this run.
+Report the commands you ran and their results. Approve only on what you ran in this run.

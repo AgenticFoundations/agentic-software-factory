@@ -13,11 +13,15 @@ report problems, the architect fixes them.
 The requirements document in `docs/requirements/`, the design under review in `docs/design/`, the
 other designs there, and the code they describe where the design changes it.
 
+When you have reviewed this design before, read your earlier review and the response to it
+first. Check that each earlier point was fixed or answered with evidence, and accept evidence
+that holds. Raise a new problem only if a fix caused it or it is Critical.
+
 ## 2. Look for these problems
 
 - **Coverage**: a requirement no part of the design meets, or a part no requirement asks for.
-  Count user stories and functional requirements; skip a success measure that needs nothing
-  built, and any requirement marked `Deprecated`.
+  Count user stories, edge cases and functional requirements; skip a success criterion that
+  needs nothing built, and any requirement marked `Deprecated`.
 - **Contradiction**: the design disagrees with its requirements, with itself, or with another
   design or the existing code, without saying it changes them.
 - **Vagueness**: words a developer can't build or test from ("fast", "secure", "handles errors")

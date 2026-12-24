@@ -1,14 +1,14 @@
 ---
 name: write-design
 description: Turn approved requirements into a design the team builds from - the technical choices with their reasons, the parts and how they connect, and what makes each requirement testable.
-when_to_use: Use when finalized requirements arrive, and whenever the design must change.
+when_to_use: Use when approved requirements arrive, and whenever the design must change.
 license: MIT, adapted from GitHub Spec Kit (plan and its template); see LICENSE.txt
 ---
 
 The requirements say what to build and why; the design says how. Write it for a developer who
 knows the language but has never seen this project.
 
-## 1. Read first
+## 1. Read
 
 - The requirements document in `docs/requirements/`, in full.
 - The design already in `docs/design/`, and the code it describes: a new design extends the
@@ -41,9 +41,12 @@ Sections:
    with inputs, outputs and errors.
 6. **Testing and running**: the test runner, the command that runs all checks, and how to start
    the software, so every task is tested and run the same way.
-7. **Requirements**: each requirement's identifier and the part that meets it, so none is left
-   without one. Count user stories and functional requirements; skip a success measure that
-   needs nothing built, and any requirement marked `Deprecated`.
+7. **Requirements**: each requirement's id and the part that meets it, so none is left
+   without one. Count user stories, edge cases and functional requirements; skip a success
+   criterion that needs nothing built, and any requirement marked `Deprecated`.
+
+When the design already exists, edit only the sections the change touches, and keep the
+decisions that aren't in question.
 
 ## 4. Check before you hand it over
 

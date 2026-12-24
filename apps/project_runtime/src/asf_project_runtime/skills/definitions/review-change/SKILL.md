@@ -10,16 +10,22 @@ review; the developer fixes. Don't edit the change yourself.
 
 ## 1. Read
 
-- The task: what it asks for and how it is accepted.
+- The task: what it asks for and its acceptance criteria.
 - The design in `docs/design/` and the requirements it points to.
 - The change itself: the diff between the main branch and the commit named for review, and its
   commit messages. Read each changed file in full, not only the changed lines.
+- To run the project's checks: note the branch you are on, check out that commit, install the
+  dependencies exactly as locked, run the checks, then check out your branch again.
+
+When you have reviewed this change before, read your earlier review and the response to it
+first. Check that each earlier point was fixed or answered with evidence, and accept evidence
+that holds. Raise a new problem only if a fix caused it or it is Critical.
 
 ## 2. Look for these problems
 
 - **The task**: something it asks for is missing, or something it doesn't ask for was added.
 - **The design**: the change departs from it without an improvement you can name. A problem in
-  the design itself is a design question, not the developer's.
+  the design itself is yours to fix in the design; don't hold it against the change.
 - **Correctness**: wrong logic, unhandled errors a user would meet, inputs the requirements imply
   but nothing handles.
 - **Tests**: a new behaviour without a test that would fail if it broke, or a project check that

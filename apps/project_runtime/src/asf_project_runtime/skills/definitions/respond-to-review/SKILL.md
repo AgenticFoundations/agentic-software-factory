@@ -12,8 +12,8 @@ context; so can you. Check before you change.
 
 Read all of the feedback before acting on any of it. Restate each point as one concrete change
 ("the timeout must be read from settings"). If a point is unclear, don't fix the clear ones
-first: points are often related. Raise the unclear ones as an escalation to the reviewer, and
-change nothing yet.
+first: points are often related. Change nothing yet, and list each unclear point in your report
+with what you need to know.
 
 ## 2. Check each point against the work
 
@@ -22,7 +22,7 @@ For each point, look at the work (the design or the code) and the requirements, 
 - Is it true for this project, as it is now?
 - Would the change break something that works?
 - Was it done this way for a reason (a requirement, the design, a test)?
-- Does it add something nobody needs? If nothing uses it, removing beats polishing.
+- Does it polish something nothing uses? Then remove it instead.
 
 ## 3. Fix the sound points
 
@@ -31,12 +31,12 @@ for code; check a design again against its requirements.
 
 ## 4. Push back on the wrong ones
 
-When a point is wrong for this project, say so with the evidence: the requirement, the design
-decision, the test or the code that shows it. Don't make a change you think is wrong to avoid the
-disagreement, and don't argue a point the evidence shows is right.
+The first time a point is wrong for this project, say so with the evidence: the requirement,
+the design decision, the test or the code that shows it. Don't make a change you think is wrong
+to avoid the disagreement, and don't argue a point the evidence shows is right.
 
 Push back on a point once. If the reviewer raises it again, make the change, unless it breaks a
-requirement: then escalate it to the product manager instead of arguing a third round.
+requirement: then escalate it to the product manager instead of arguing another round.
 
 ## 5. Report
 

@@ -21,20 +21,23 @@ a change to the design changes the existing tasks; it doesn't duplicate them.
   story, in the order of their priority.
 - Each task ends with something that runs and is tested.
 
+A blocked task is never assigned again unchanged: change it, split it, drop it, or escalate to
+the product manager what only the user can decide.
+
 ## 3. Write each task
 
 - **Title**: what it delivers, in a few words.
 - **What**: the parts of the design it builds, the files it creates or changes, and the names,
   inputs and outputs other tasks rely on.
-- **Accepted when**: the checks that prove it, as scenarios a tester can run, each traced to a
-  requirement identifier.
+- **Acceptance criteria**: the checks that prove it, as scenarios a tester can run, each traced
+  to a requirement id.
 
 No placeholders ("handle edge cases", "add validation") and no code: name the behaviour and how
 it is tested.
 
 ## 4. Check the plan
 
-- Every requirement in the design has a task that meets it. Count user stories and functional
-  requirements; skip a success measure that needs nothing built, and any requirement marked
-  `Deprecated`.
+- Every requirement in the design has a task that meets it. Count user stories, edge cases and
+  functional requirements; skip a success criterion that needs nothing built, and any
+  requirement marked `Deprecated`.
 - Names and interfaces used in one task match the task that makes them.

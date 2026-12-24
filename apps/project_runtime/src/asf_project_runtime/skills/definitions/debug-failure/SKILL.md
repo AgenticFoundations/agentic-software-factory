@@ -1,13 +1,13 @@
 ---
 name: debug-failure
 description: Find the root cause of a bug, a failing test or a failing check before changing any code, then fix that cause once.
-when_to_use: Use when a test or check fails, when something behaves differently from what the requirements say, and before you propose any fix for it.
+when_to_use: Use when a test or check fails unexpectedly (not a new test you wrote to fail), when something behaves differently from what the requirements say, and before you propose any fix for it.
 license: MIT, adapted from superpowers (systematic-debugging); see LICENSE.txt
 ---
 
 Never fix what you don't understand. A guessed fix hides the bug and usually makes a new one. Go
-through these steps in order. Until step 4, change code only to look (prints, experiments) and
-undo it after.
+through these steps in order. Until "Fix it", change code only to look (prints, experiments),
+and undo it after.
 
 ## 1. Find the cause
 

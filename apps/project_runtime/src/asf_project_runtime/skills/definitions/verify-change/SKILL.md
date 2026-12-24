@@ -24,8 +24,9 @@ If the project has no tests yet, add a test runner the way the project's languag
 ## 2. Install what the checks need
 
 If a check fails because a dependency is missing, install the project's dependencies with its
-own tool (`npm ci`, `pnpm install`, `uv sync`, `pip install -r requirements.txt`), then run the
-check again.
+own tool, exactly as locked (`npm ci`, `pnpm install --frozen-lockfile`, `uv sync --locked`,
+`pip install -r requirements.txt`), then run the check again. Change a lockfile only when the
+task adds or updates a dependency.
 
 ## 3. Write the test first
 
@@ -40,7 +41,7 @@ real code rather than stand-ins wherever the real code runs in the sandbox.
 
 Write the least code that makes the test pass, and change only what the task needs. Once the
 tests pass, tidy what you wrote (names, repeated code) and run the tests again: they must still
-pass. Code you wrote in this run before its test is deleted and written again from the test.
+pass. If you wrote code before its test, delete it and write it again from the test.
 
 ## 5. Run the checks
 
@@ -53,8 +54,8 @@ it also fails without your change, leave it and say so.
 
 ## 6. Report
 
-Run the checks again just before you report, in this run: an earlier run, or "it should pass",
-proves nothing about the code as it is now. Go through the task's acceptance criteria one by one
+Report only from checks run after your last edit: an earlier run, or "it should pass", proves
+nothing about the code as it is now. Go through the task's acceptance criteria one by one
 and name the check that shows each is met.
 
 End your answer with the commands you ran and the lines of their output that show the result,
