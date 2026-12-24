@@ -64,7 +64,7 @@ The runtime talks to roles, not products. Each role has exactly one adapter file
 | Role | Today's product |
 |---|---|
 | **Sandbox service** — where the project's commands run | OpenSandbox |
-| **Work graph** — the issues, dependencies, comments and claims the agents talk through | Beads: bd 1.4.0 in server mode against a Dolt SQL server sidecar in the runtime pod |
+| **Work graph** — the events the agents talk through | An events table in SQLite (SQLAlchemy, Alembic) |
 | **Agent framework** | PydanticAI + Pydantic AI Harness |
 
 ```mermaid
@@ -73,7 +73,7 @@ flowchart LR
     subgraph pod["Runtime pod"]
         rt -->|"agent workspaces via SandboxRunner"| obs["OpenSandboxRunner"]
         rt -->|"conversations"| conv[("SQLite<br/>data volume")]
-        rt -.->|"bd, server mode (planned)"| dolt[("Dolt sidecar<br/>127.0.0.1<br/>runtime volume")]
+        rt -->|"events via WorkGraph"| events[("SQLite<br/>data volume")]
     end
     rt -->|"model calls"| gw[(LLM gateway)]
     obs -->|"SDK and workspace backend"| sbs["Sandbox service"]
@@ -154,9 +154,72 @@ changing one line there.
 
 One process, one event loop. Layers, highest first — a layer never imports one above it (the import-linter contract enforces it); the folder and file names are the contract. See [apps/project_runtime/AGENTS.md](../../apps/project_runtime/AGENTS.md) for the folders and their rules. The pieces not built yet are marked planned.
 
-## The Dolt sidecar and bd server mode (planned)
+## Work loop
 
-Several agents write to the work graph at the same time, and embedded Dolt allows one writer, so the runtime pod runs a Dolt SQL server sidecar beside the runtime. It listens on 127.0.0.1 only, and its data lives on the runtime volume. bd connects to it in server mode (`bd init --server --external`), with the password from the environment. Nothing deploys the sidecar yet; the runtime image already ships bd 1.4.0 with the checksum of the release it installs.
+Agents work by events: each run handles one event and ends by emitting the next ones. The events table is the work graph; the board and the timeline are read from it. The catalog (`loop/catalog.yaml`) lists every event: its priority (0 runs first) and its handler, an agent, the agent a payload field names, the agent that raised the escalation a reply answers, the task's developer, or a supervisor rule. An event without a handler is a record: it shows, and nobody acts on it. Adding an event or changing who handles it is a catalog entry.
+
+The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler (records besides it are free), or with a deferral plus the deferring agent's own reopened work; anything else, or a failed run, leaves the event to run again a minute later. Runs are all or nothing: one cut off by a stop or a restart runs again from its start. Its own rules handle a few events without a run:
+
+- stop and resume, from the control plane: a stop cancels the run going and starts nothing new until resume; it holds across restarts;
+- a requirements draft whose timeout passed is finalized as written, unless a newer draft or a finalize came after it;
+- a commit the Architect already approved goes straight to QA;
+- an event about a deleted task is done with no effect.
+
+A schedule appends an event every so many of another kind, in the same append: every fifth completed task schedules an architecture review.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: appended with a handler
+    [*] --> done: appended as a record
+    queued --> running: picked
+    running --> done: outcome appended
+    running --> queued: stopped, restarted or failed
+```
+
+```mermaid
+flowchart TD
+    q["queued events"] --> due{"due?"}
+    due -->|"no"| wait["waits"]
+    due -->|"yes"| busy{"its handler or its task<br/>has a run going?"}
+    busy -->|"yes"| wait
+    busy -->|"no"| asked{"its handler waits on<br/>an escalation it raised?"}
+    asked -->|"yes, and this is not<br/>an escalation to it"| wait
+    asked -->|"no"| order["highest priority first, then oldest,<br/>into the free slots (max_runs_at_once)"]
+```
+
+```mermaid
+classDiagram
+    class WorkGraph {
+        <<interface>>
+        +append(events, finishing) list~Event~
+        +start(event_id)
+        +requeue(event_id, not_before)
+        +find(status, types) list~Event~
+    }
+    class SqliteWorkGraph
+    class Supervisor {
+        +running()
+        +emit(emitted, emitted_by, finishing) list~Event~
+        +halt()
+        +resume()
+    }
+    class Handler {
+        <<interface>>
+        +handle(event) list~Emitted~
+    }
+    class EventCatalog {
+        +events
+        +schedules
+    }
+    WorkGraph <|.. SqliteWorkGraph : implements
+    Supervisor --> WorkGraph : appends and finds
+    Supervisor --> EventCatalog : routes by
+    Supervisor --> Handler : runs
+    dependencies --> SqliteWorkGraph : creates
+    dependencies --> Supervisor : creates
+```
+
+Chats and the work loop share one limit on model requests at a time (`ASF_MAX_MODEL_REQUESTS`); `ASF_MAX_RUNS_AT_ONCE` sets the loop's slots. Agents handle no events yet, so today the loop runs only the supervisor's rules.
 
 ## The sandbox image (planned; the control plane still defaults to python:3.12-slim)
 

@@ -18,6 +18,10 @@ dependencies = [
     "httpx",
     "opensandbox",
     "pydantic-settings",
+    "sqlalchemy",
+    "alembic",
+    "pyyaml",
+    "anyio",
 ]
 
 [build-system]

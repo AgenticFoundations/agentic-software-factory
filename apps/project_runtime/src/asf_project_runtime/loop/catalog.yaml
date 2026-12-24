@@ -1,0 +1,41 @@
+# Every event agents and the supervisor exchange: its priority (0 runs first) and its handler. An
+# event without a handler is a record: it shows on the board and the timeline, and nobody acts on
+# it. A handler is an agent, an agent named in the payload (`agent_in`), the agent that raised the
+# escalation it replies to (`asker`), the task's developer (`task_owner`) or a supervisor rule.
+events:
+  user.project.stop_requested: {priority: 0, handler: supervisor}
+  user.project.resume_requested: {priority: 0, handler: supervisor}
+
+  pm.requirements.drafted: {priority: 2, handler: supervisor}
+  pm.requirements.finalized: {priority: 2, handler: {agent: architect}}
+  architect.design.drafted: {priority: 2, handler: {agent: challenger}}
+  challenger.design.changes_requested: {priority: 2, handler: {agent: architect}}
+  challenger.design.approved: {priority: 2, handler: {agent: architect}}
+  architect.design.finalized: {priority: 2, handler: {agent: manager}}
+  architect.design.reopened: {priority: 2, handler: {agent: architect}, reopens: true}
+  manager.plan.reopened: {priority: 2, handler: {agent: manager}, reopens: true}
+
+  any.escalation.raised: {priority: 2, handler: {agent_in: to}}
+  any.escalation.answered: {priority: 2, handler: asker}
+  any.escalation.deferred: {priority: 2, handler: asker}
+
+  manager.task.created: {}
+  manager.task.updated: {}
+  manager.task.deleted: {}
+  manager.task.assigned: {priority: 4, handler: {agent_in: assignee}}
+  developer.task.in_progress: {}
+  developer.task.ready_for_review: {priority: 3, handler: {agent: architect}}
+  architect.task.changes_requested: {priority: 3, handler: task_owner}
+  architect.task.approved: {priority: 3, handler: {agent: qa}}
+  qa.task.changes_requested: {priority: 3, handler: task_owner}
+  qa.task.approved: {priority: 3, handler: task_owner}
+  qa.task.blocked: {priority: 3, handler: task_owner}
+  developer.task.completed: {priority: 4, handler: {agent: manager}}
+  developer.task.blocked: {priority: 4, handler: {agent: manager}}
+
+  schedule.architecture.review_due: {priority: 4, handler: {agent: architect}}
+  architect.review.no_change: {}
+
+# Each appends its event once every `every` events of type `of`, in the same append.
+schedules:
+  - {every: 5, of: developer.task.completed, append: schedule.architecture.review_due}

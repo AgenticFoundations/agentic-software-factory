@@ -1,4 +1,3 @@
-import os
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -29,8 +28,6 @@ ALEMBIC_INI = "apps/control_plane/alembic.ini"
 LOCAL = "http://localhost"
 PROJECTS = "/api/v1/projects"
 DEMO = {"slug": "demo", "name": "Demo"}
-# CI puts the pinned bd on PATH; developers install it with brew.
-BD_BIN = os.environ.get("BD_BIN", "bd")
 
 Overrides = Mapping[Callable[..., Any], Callable[..., Any]]
 Start = Callable[[FastAPI], TestClient]

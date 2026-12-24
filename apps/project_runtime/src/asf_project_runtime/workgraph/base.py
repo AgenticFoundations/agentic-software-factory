@@ -1,0 +1,63 @@
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal, Protocol
+
+from pydantic import JsonValue
+
+EventStatus = Literal["queued", "running", "done"]
+
+
+@dataclass(frozen=True)
+class NewEvent:
+    type: str
+    # The agent whose run emitted it, or `user` or `supervisor`.
+    emitted_by: str
+    # The agent, or `supervisor`, that handles it; a record nobody acts on has none and is stored
+    # as done.
+    handler: str | None = None
+    # Lower runs first.
+    priority: int | None = None
+    task: str | None = None
+    payload: Mapping[str, JsonValue] = field(default_factory=dict[str, JsonValue])
+    # Not handled before this time.
+    not_before: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Event:
+    # Ascending in the order events were appended.
+    id: int
+    type: str
+    status: EventStatus
+    emitted_by: str
+    handler: str | None
+    priority: int | None
+    task: str | None
+    payload: Mapping[str, JsonValue]
+    not_before: datetime | None
+    created_at: datetime
+
+
+class WorkGraph(Protocol):
+    """The project's append-only events: only an event's status ever changes."""
+
+    async def append(
+        self, events: Sequence[NewEvent], *, finishing: int | None = None
+    ) -> list[Event]:
+        """Adds the events and, in the same transaction, marks `finishing` done."""
+        ...
+
+    async def start(self, event_id: int) -> None:
+        """Marks a queued event running."""
+        ...
+
+    async def requeue(self, event_id: int, not_before: datetime | None) -> None:
+        """Puts a running event back in the queue, due again at `not_before`."""
+        ...
+
+    async def find(
+        self, *, status: EventStatus | None = None, types: Collection[str] | None = None
+    ) -> list[Event]:
+        """Events matching every filter given, oldest first."""
+        ...

@@ -1,6 +1,6 @@
 # Architecture overview
 
-ASF runs AI coding agents in isolated environments. Users create **projects**; each project gets its own **runtime** (where the agents think) and a pool of **sandboxes** (where commands run). A single **control plane** provisions all of it and is the only entry point for users. How the runtime itself is designed — its roles, layout and layers, the Dolt sidecar and the sandbox image: [the runtime architecture](runtime.md).
+ASF runs AI coding agents in isolated environments. Users create **projects**; each project gets its own **runtime** (where the agents think) and a pool of **sandboxes** (where commands run). A single **control plane** provisions all of it and is the only entry point for users. How the runtime itself is designed — its roles, layout and layers, the work loop and the sandbox image: [the runtime architecture](runtime.md).
 
 ## Components
 

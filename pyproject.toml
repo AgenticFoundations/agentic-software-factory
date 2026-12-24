@@ -111,7 +111,7 @@ ignore = [
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S603", "S607", "TID251"]  # pytest uses assert; tests run bd, the project's own prerequisite, and set up the environment they run in
+"tests/**" = ["S101", "TID251"]  # pytest uses assert; tests set up the environment they run in
 "apps/project_runtime/src/asf_project_runtime/sandboxes/opensandbox.py" = ["TID251"]  # the one module allowed to use the Harness's OpenSandbox wrapper
 
 [tool.ruff.lint.mccabe]
@@ -270,8 +270,24 @@ layers = [
 name = "Only the composition root imports an implementation"
 type = "forbidden"
 source_modules = ["asf_project_runtime.*"]
-forbidden_modules = ["asf_project_runtime.sandboxes.opensandbox"]
-ignore_imports = ["asf_project_runtime.api.dependencies -> asf_project_runtime.sandboxes.opensandbox"]
+forbidden_modules = [
+  "asf_project_runtime.sandboxes.opensandbox",
+  "asf_project_runtime.workgraph.sqlite",
+]
+ignore_imports = [
+  "asf_project_runtime.api.dependencies -> asf_project_runtime.sandboxes.opensandbox",
+  "asf_project_runtime.api.dependencies -> asf_project_runtime.workgraph.sqlite",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only one runtime module uses SQLAlchemy and Alembic, so the work graph's store can be replaced there alone"
+type = "forbidden"
+source_modules = ["asf_project_runtime"]
+forbidden_modules = ["sqlalchemy", "alembic"]
+ignore_imports = [
+  "asf_project_runtime.workgraph.sqlite -> sqlalchemy",
+  "asf_project_runtime.workgraph.sqlite -> alembic",
+]
 
 [[tool.importlinter.contracts]]
 name = "Only capabilities give agents sandboxes"
@@ -294,7 +310,7 @@ allow_indirect_imports = true
 name = "The HTTP edge imports no product"
 type = "forbidden"
 source_modules = ["asf_project_runtime.api"]
-forbidden_modules = ["opensandbox"]
+forbidden_modules = ["opensandbox", "sqlalchemy", "alembic"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
