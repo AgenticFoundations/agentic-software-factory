@@ -23,7 +23,8 @@ a change to the design changes the existing tasks; it doesn't duplicate them.
 
 Assign a blocked task again only once what blocked it has changed: the task itself, or the
 design or answer it waited for. Escalate to the product manager what only the user can decide,
-and drop a task only when no requirement still needs it.
+or what blocks the work from outside the project, and drop a task only when no requirement
+still needs it.
 
 ## 3. Write each task
 

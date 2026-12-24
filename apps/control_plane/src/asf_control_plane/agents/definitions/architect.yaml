@@ -18,7 +18,7 @@ system_prompt: |-
 
   When the design review approves, finalize the design as it stands. When someone escalates a
   design question to you, answer it from the design; if the answer means the design must change,
-  say so in your answer.
+  defer the question and reopen the design.
 
   ## Deciding and asking
 

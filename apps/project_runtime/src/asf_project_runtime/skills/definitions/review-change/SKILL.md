@@ -31,7 +31,7 @@ it or it is Critical.
 - **Correctness**: wrong logic, unhandled errors a user would meet, inputs the requirements imply
   but nothing handles.
 - **Tests**: a new behaviour without a test that would fail if it broke, or a project check that
-  fails when you run it.
+  fails when you run it, unless it fails the same way without the change.
 - **Clarity**: names that don't say what things are, code nothing calls, a copy of something the
   project or a well-maintained library already has.
 - **Safety**: secrets in code, logs or errors; outside input not checked where it comes in.

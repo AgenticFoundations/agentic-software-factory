@@ -16,7 +16,7 @@ design's "Testing and running" section in `docs/design/`. Note the branch you ar
 out the commit named for testing.
 
 When you have tested this task before, read your earlier result and the developer's response
-first, and accept evidence that holds.
+first: accept a pushed-back point when its evidence holds, and run every scenario again.
 
 ## 2. List the scenarios
 
