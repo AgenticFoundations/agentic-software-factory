@@ -3612,7 +3612,7 @@ export const getUpdateProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Changes the fields given; the others keep their values. A deleted project can't be changed.
+ * Changes a project's settings. A deleted project can't be changed.
  * @summary Update a project
  */
 export const updateProject = async (projectId: string,
@@ -3666,7 +3666,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateProjectMutationVariables = {projectId: string;data: ProjectUpdate}
 
     /**
- * Changes the fields given; the others keep their values. A deleted project can't be changed.
+ * Changes a project's settings. A deleted project can't be changed.
  * @summary Update a project
  */
 export const useUpdateProject = <TError = ErrorType<UpdateProject404 | UpdateProject409 | UpdateProject422 | UpdateProjectDefault>,

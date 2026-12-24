@@ -123,7 +123,7 @@ Editing a project's settings, and adding or removing its agents, is accepted in 
 ```mermaid
 stateDiagram-v2
     direction LR
-    [*] --> due : the state, its agents, max_sandboxes or its settings changed, or a retry or recheck is due
+    [*] --> due : the state, its agents, max_sandboxes or the draft timeout changed, or a retry or recheck is due
     due --> attempted : on the next pass (transitions first, then a few rechecks)
     attempted --> settled : resources in line (the in-progress state moves on)
     attempted --> retrying : attempt failed, state_reason set

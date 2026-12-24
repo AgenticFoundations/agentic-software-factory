@@ -42,7 +42,8 @@ class ProjectRecord(Base):
     state: Mapped[ProjectState] = mapped_column(String(20), default="creating")
     state_reason: Mapped[str | None] = mapped_column(Text)
     max_sandboxes: Mapped[int]
-    # The previous release, still running during a rollout, inserts projects without it.
+    # A control plane one release behind, still serving during a rollout, inserts projects
+    # without it.
     requirements_draft_timeout_minutes: Mapped[int] = mapped_column(
         server_default=text(str(DEFAULT_DRAFT_TIMEOUT_MINUTES))
     )

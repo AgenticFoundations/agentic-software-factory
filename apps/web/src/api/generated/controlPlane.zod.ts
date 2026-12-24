@@ -63,7 +63,7 @@ export const CreateProjectBody = zod.object({
 
 
 /**
- * Changes the fields given; the others keep their values. A deleted project can't be changed.
+ * Changes a project's settings. A deleted project can't be changed.
  * @summary Update a project
  */
 export const updateProjectBodyNameOneMin = 1;

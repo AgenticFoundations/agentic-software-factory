@@ -7,9 +7,9 @@ import { DeleteProject } from "@/components/DeleteProject";
 import { Detail } from "@/components/Detail";
 import { isProjectEditable } from "@/components/projectEditable";
 import {
-  RequirementsDraftTimeoutInput,
   ProjectDescriptionInput,
   ProjectNameInput,
+  RequirementsDraftTimeoutInput,
   SandboxLimitInput,
 } from "@/components/ProjectFieldInputs";
 import { StartProject, StopProject } from "@/components/ProjectLifecycleAction";
@@ -124,7 +124,7 @@ export function ProjectSettings(): JSX.Element {
           </SettingsSection>
           <SettingsSection
             title="Requirements"
-            description="The product manager drafts requirements with you and waits for your confirmation before work starts."
+            description="The product manager drafts the requirements with you; work starts from what you confirm."
           >
             <ProjectSettingsForm
               project={project}

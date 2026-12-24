@@ -472,7 +472,7 @@ def test_a_settings_change_reaches_the_runtime_without_a_restart(
     }
 
 
-def test_the_runtime_keeps_its_data_on_a_volume_one_pod_mounts_at_a_time(
+def test_the_runtime_keeps_its_data_on_a_writable_volume_one_pod_mounts_at_a_time(
     resources: KubernetesResources, api_client: client.ApiClient
 ) -> None:
     project = new_project()
