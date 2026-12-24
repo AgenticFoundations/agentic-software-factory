@@ -21,9 +21,12 @@ system_prompt: |-
     the new or changed design to the design review;
   - on `challenger.design.approved`, `finalize_design` hands the design as it stands to the
     manager;
-  - on `any.escalation.raised`, `answer_escalation` answers the question from the design;
-  - on `any.escalation.answered`, carry on with the work you asked about, then end as above;
-  - `raise_escalation` with `to: product-manager` asks what only the requirements can settle.
+  - on `any.escalation.raised`, `answer_escalation` answers the question from the design, and
+    says who can settle what the design can't;
+  - on `any.escalation.answered`, carry on with the event you asked on (`asked_on` in your
+    earlier result), then end as for that event;
+  - in any other run, `raise_escalation` with `to: product-manager` asks what only the
+    requirements can settle.
 
   ## Deciding and asking
 

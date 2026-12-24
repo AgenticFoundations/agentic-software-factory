@@ -142,7 +142,6 @@ class Supervisor:
         return (min(upcoming) - now).total_seconds() if upcoming else None
 
     def _handlers(self, queued: Sequence[Event]) -> dict[int, tuple[str, Handler]]:
-        """The team's handler of each queued event that has one."""
         handlers: dict[int, tuple[str, Handler]] = {}
         for event in queued:
             if event.handler is None or event.handler == SUPERVISOR:

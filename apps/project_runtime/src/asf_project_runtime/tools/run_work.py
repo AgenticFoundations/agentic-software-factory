@@ -11,8 +11,8 @@ ONE_RESULT = "Your run already recorded its result; reply with one short line to
 
 
 @dataclass
-class Outbox:
-    """A run's place in the work: the event it is on, if any, and the events its tools emitted.
+class RunWork:
+    """A run's part in the work: the event it is on, if any, and the events its tools emitted.
 
     The emitted events count only once the run is saved.
     """
@@ -20,18 +20,18 @@ class Outbox:
     # None in a chat run, which no event started.
     event: Event | None = None
     # The name of the agent a role or name stands for, or None for one the project doesn't
-    # have; unset where nothing is routed from the run.
+    # have; unset in a chat run, whose agents name nobody.
     resolve: Callable[[str], str | None] | None = None
     emitted: list[Emitted] = field(default_factory=list[Emitted])
     saved: bool = False
     _ended: bool = field(default=False, init=False)
 
-    def record(self, emitted: Emitted) -> str:
+    def add(self, emitted: Emitted) -> str:
         self.emitted.append(emitted)
         return RECORDED
 
-    def end_run(self, emitted: Emitted) -> str:
-        """Records the run's result: the one event that hands the work on."""
+    def hand_on(self, emitted: Emitted) -> str:
+        """Adds the run's result: the one event that hands the work on and ends the run."""
         if self._ended:
             raise ModelRetry(ONE_RESULT)
         self._ended = True

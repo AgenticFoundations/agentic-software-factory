@@ -13,7 +13,7 @@ from asf_project_runtime.capabilities.chat_capability import ChatCapability
 from asf_project_runtime.capabilities.code_read_capability import CodeReadCapability
 from asf_project_runtime.capabilities.code_write_capability import CodeWriteCapability
 from asf_project_runtime.engine.engine import build_agent
-from asf_project_runtime.tools.outbox import Outbox
+from asf_project_runtime.tools.run_work import RunWork
 from conftest import FakeSandboxRunner, replying, tool_registry
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo
@@ -48,7 +48,7 @@ async def seen_by_model(
         }
     )
     registry = project_capabilities(FakeSandboxRunner(tmp_path))
-    await build_agent(replying(reply), tool_registry(), registry, agent).run("Go.", deps=Outbox())
+    await build_agent(replying(reply), tool_registry(), registry, agent).run("Go.", deps=RunWork())
     return seen[-1]
 
 
@@ -132,7 +132,7 @@ async def test_every_agent_the_control_plane_ships_runs(tmp_path: Path, key: str
     )
     registry = project_capabilities(FakeSandboxRunner(tmp_path))
     result = await build_agent(replying(lambda *_: "Done."), tool_registry(), registry, agent).run(
-        "Go.", deps=Outbox()
+        "Go.", deps=RunWork()
     )
     assert result.output == "Done."
 

@@ -5,7 +5,7 @@ from typing import Annotated
 from pydantic import Field, JsonValue
 from pydantic_ai import ModelRetry, RunContext
 
-from asf_project_runtime.tools.outbox import Outbox
+from asf_project_runtime.tools.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, WorkGraph
 from asf_project_runtime.workgraph.event_types import QUESTION_OPENED, QUESTION_RESOLVED
 
@@ -45,7 +45,7 @@ class QuestionTools:
 
     async def open_question(
         self,
-        ctx: RunContext[Outbox],
+        ctx: RunContext[RunWork],
         question: Annotated[str, Field(description="The question, worded for the user.")],
         provisional_answer: Annotated[
             str | None,
@@ -57,7 +57,7 @@ class QuestionTools:
             "question": question,
             "provisional_answer": provisional_answer,
         }
-        ctx.deps.record(Emitted(QUESTION_OPENED, payload=payload))
+        ctx.deps.add(Emitted(QUESTION_OPENED, payload=payload))
         return "Kept; it stays open until you resolve it."
 
     async def list_open_questions(self) -> list[Question]:
@@ -66,7 +66,7 @@ class QuestionTools:
 
     async def resolve_question(
         self,
-        ctx: RunContext[Outbox],
+        ctx: RunContext[RunWork],
         question_id: Annotated[int, Field(description="The question's id, as listed.")],
         answer: Annotated[str, Field(description="The user's answer.")],
     ) -> str:
@@ -74,7 +74,7 @@ class QuestionTools:
         if question_id not in {q.id for q in await open_questions(self._graph)}:
             raise ModelRetry(NOT_OPEN)
         payload: dict[str, JsonValue] = {"question_id": question_id, "answer": answer}
-        return ctx.deps.record(Emitted(QUESTION_RESOLVED, payload=payload))
+        return ctx.deps.add(Emitted(QUESTION_RESOLVED, payload=payload))
 
 
 def _text(value: JsonValue) -> str | None:

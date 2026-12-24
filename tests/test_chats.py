@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import anyio
 import httpx
 import httpx2
 import pytest
@@ -812,6 +813,33 @@ async def test_a_turn_whose_events_the_work_refuses_still_finishes(tmp_path: Pat
     sink = RefusingSink()
     events = [event async for event in await start_turn(agent, "Hi", sink)]
     assert events[-1].type == "RUN_FINISHED"
+    assert len(sink.emitted) == 1
+
+
+@dataclass
+class SlowSink(RecordingSink):
+    started: anyio.Event = field(default_factory=anyio.Event)
+
+    async def emit(self, emitted: Sequence[Emitted], emitted_by: str) -> list[Event]:
+        self.started.set()
+        await anyio.sleep(0.05)
+        return await super().emit(emitted, emitted_by)
+
+
+async def test_a_saved_turns_events_survive_the_client_leaving(tmp_path: Path) -> None:
+    store = SqliteConversationStore(database=tmp_path / "chat.sqlite")
+    agent = pm(drafting(lambda _m, _i: "Drafted."), store, DRAFTING_PM)
+    sink = SlowSink()
+
+    async def consume() -> None:
+        async for _ in await start_turn(agent, "Hi", sink):
+            pass
+
+    # The way the server stops a stream whose client has gone: by cancelling its task group.
+    async with anyio.create_task_group() as group:
+        group.start_soon(consume)
+        await sink.started.wait()
+        group.cancel_scope.cancel()
     assert len(sink.emitted) == 1
 
 

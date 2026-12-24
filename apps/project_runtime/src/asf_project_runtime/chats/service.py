@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
+import anyio
 import structlog
 from ag_ui.core import BaseEvent, Message, RunAgentInput, ToolMessage, UserMessage
 from asf_contracts.capabilities import CHAT
@@ -15,7 +16,7 @@ from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
 from asf_project_runtime.chats.errors import AgentCannotChatError, EmptyMessageError
 from asf_project_runtime.chats.event_stream import ChatEventStream
 from asf_project_runtime.engine.engine import RunRequest
-from asf_project_runtime.tools.outbox import Outbox
+from asf_project_runtime.tools.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, Event
 
 log = structlog.stdlib.get_logger(__name__)
@@ -43,7 +44,7 @@ def chat_agent(registry: AgentRegistry, agent_id: UUID) -> ServedAgent:
 async def start_chat(
     agent: ServedAgent, run_input: RunAgentInput, turn: Turn, sink: EventSink
 ) -> AsyncGenerator[BaseEvent]:
-    outbox = Outbox()
+    work = RunWork()
     run = await agent.start_run(
         RunRequest(
             conversation_id=run_input.thread_id,
@@ -53,10 +54,10 @@ async def start_chat(
             responses={}
             if isinstance(turn, UserMessage)
             else {response.tool_call_id: _response(response) for response in turn},
-            outbox=outbox,
+            work=work,
         )
     )
-    return _events(run_input, run, outbox, sink, agent.definition.name)
+    return _events(run_input, run, work, sink, agent.definition.name)
 
 
 async def history(agent: ServedAgent, thread_id: str) -> Chat:
@@ -97,7 +98,7 @@ def _response(message: ToolMessage) -> str | None:
 async def _events(
     run_input: RunAgentInput,
     run: AsyncGenerator[NativeEvent],
-    outbox: Outbox,
+    work: RunWork,
     sink: EventSink,
     agent: str,
 ) -> AsyncGenerator[BaseEvent]:
@@ -112,14 +113,16 @@ async def _events(
             finally:
                 await _close(events)
     finally:
-        # Even once the client has gone: the turn is saved, so its events belong to the work.
-        if outbox.saved and outbox.emitted:
-            await _flush(outbox, sink, agent)
+        # Even once the client has gone, which cancels the stream: the turn is saved, so its
+        # events belong to the work.
+        if work.saved and work.emitted:
+            with anyio.CancelScope(shield=True):
+                await _flush(work, sink, agent)
 
 
-async def _flush(outbox: Outbox, sink: EventSink, agent: str) -> None:
+async def _flush(work: RunWork, sink: EventSink, agent: str) -> None:
     try:
-        await sink.emit(outbox.emitted, agent)
+        await sink.emit(work.emitted, agent)
     except Exception:
         # The user has seen the turn finish; the stream still ends cleanly.
         log.exception("chat_events_lost", log_id="b07c52", agent=agent)

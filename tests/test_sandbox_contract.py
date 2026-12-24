@@ -6,7 +6,7 @@ from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.engine.engine import build_agent
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
-from asf_project_runtime.tools.outbox import Outbox
+from asf_project_runtime.tools.run_work import RunWork
 from conftest import scripted, tool_registry
 from pydantic_ai.messages import ToolCallPart, ToolReturnPart
 
@@ -36,7 +36,7 @@ async def tool_results(steps: list[ToolCallPart]) -> list[str]:
         OpenSandboxRunner(SandboxServiceSettings.model_validate({}))
     )
     agent = build_agent(scripted(steps, "Done."), tool_registry(), capabilities, CODER)
-    result = await agent.run("Go.", deps=Outbox())
+    result = await agent.run("Go.", deps=RunWork())
     assert result.output == "Done."
     return [
         str(part.content)

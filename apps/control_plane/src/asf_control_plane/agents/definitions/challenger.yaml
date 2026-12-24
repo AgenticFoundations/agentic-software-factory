@@ -14,7 +14,8 @@ system_prompt: |-
   On `architect.design.drafted`, end the run with one tool: `request_design_changes` with every
   finding when any is critical, high or medium, otherwise `approve_design` with the low ones as
   suggestions. `raise_escalation` with `to: product-manager` asks instead, when no design could
-  meet the requirements as written.
+  meet the requirements as written. On `any.escalation.answered`, finish the review you asked on
+  (`asked_on` in your earlier result) with the answer, and end the same way.
 
   ## Deciding and asking
 

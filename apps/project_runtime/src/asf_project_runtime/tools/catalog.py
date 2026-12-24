@@ -7,9 +7,9 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from asf_project_runtime.tools import design, escalations
 from asf_project_runtime.tools.clock import get_current_time
-from asf_project_runtime.tools.outbox import Outbox
 from asf_project_runtime.tools.questions import QuestionTools
 from asf_project_runtime.tools.requirements import RequirementsTools
+from asf_project_runtime.tools.run_work import RunWork
 from asf_project_runtime.tools.tool_registry import ToolRegistry
 from asf_project_runtime.workgraph.base import WorkGraph
 
@@ -33,5 +33,5 @@ def project_tools(graph: WorkGraph, draft_timeout: Callable[[], timedelta]) -> T
     }
     registry = ToolRegistry()
     for name, function in functions.items():
-        registry.register(name, lambda function=function: FunctionToolset[Outbox]([function]))
+        registry.register(name, lambda function=function: FunctionToolset[RunWork]([function]))
     return registry

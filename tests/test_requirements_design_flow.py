@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,7 +16,7 @@ from asf_project_runtime.loop.catalog import event_catalog
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.loop.team import ProjectTeam
 from asf_project_runtime.settings import requirements_draft_timeout
-from asf_project_runtime.tools.outbox import Outbox
+from asf_project_runtime.tools.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
 from asf_project_runtime.workgraph.sqlite import SqliteWorkGraph
 from conftest import DRAFT_TIMEOUT, FakeSandboxRunner, project_runtime_app, replying, tool_registry
@@ -134,9 +134,9 @@ def graph_of(tmp_path: Path) -> SqliteWorkGraph:
     return SqliteWorkGraph(tmp_path / "events.sqlite")
 
 
-async def wait_for(graph: SqliteWorkGraph, event_type: str) -> list[Event]:
+async def wait_for(graph: SqliteWorkGraph, event_type: str, count: int = 1) -> list[Event]:
     async with asyncio.timeout(5):
-        while not (found := await graph.find(types=[event_type])):
+        while len(found := await graph.find(types=[event_type])) < count:
             await asyncio.sleep(0.01)
     return found
 
@@ -175,21 +175,21 @@ async def test_a_run_is_told_its_event_and_its_own_earlier_result(tmp_path: Path
 
 
 async def test_earlier_results_of_other_requirements_are_not_shown(tmp_path: Path) -> None:
-    prompts: list[str] = []
+    prompts: list[tuple[str, str]] = []
 
     def record(role: str, prompt: str) -> ToolCallPart | None:
-        if role == "challenger":
-            prompts.append(prompt)
+        prompts.append((role, prompt))
         return design_loop(role, prompt)
 
     graph = graph_of(tmp_path)
     async with project(tmp_path, record) as supervisor:
         await wait_for(graph, "architect.design.finalized")
+        del prompts[:]
         await supervisor.emit([Emitted("pm.requirements.finalized")], "product-manager-1")
-        async with asyncio.timeout(5):
-            while len(prompts) < 3:
-                await asyncio.sleep(0.01)
-    assert "Your earlier result" not in prompts[2]
+        await wait_for(graph, "challenger.design.changes_requested", count=2)
+    first_runs = dict(reversed(prompts))
+    assert "Your earlier result" not in first_runs["architect"]
+    assert "Your earlier result" not in first_runs["challenger"]
 
 
 async def test_an_escalation_to_a_role_is_answered_by_the_agent_in_that_role(
@@ -210,6 +210,7 @@ async def test_an_escalation_to_a_role_is_answered_by_the_agent_in_that_role(
     (raised,) = await graph.find(types=["any.escalation.raised"])
     assert (raised.handler, answer.handler) == ("product-manager-1", "architect-1")
     assert answer.payload == {"reply_to": raised.id, "answer": "All."}
+    assert raised.payload["asked_on"] == {"type": "pm.requirements.finalized", "payload": {}}
     # Nobody reads the run, so it can't ask the user.
     assert all("ask_user_question" not in tools for tools in offered)
 
@@ -251,11 +252,11 @@ async def test_a_challenger_sending_back_only_low_findings_is_told_to_approve(
 
 
 def test_a_run_hands_the_work_on_once() -> None:
-    outbox = Outbox()
-    outbox.end_run(Emitted("architect.design.drafted"))
+    work = RunWork()
+    work.hand_on(Emitted("architect.design.drafted"))
     with pytest.raises(ModelRetry):
-        outbox.end_run(Emitted("architect.design.drafted"))
-    assert len(outbox.emitted) == 1
+        work.hand_on(Emitted("architect.design.drafted"))
+    assert len(work.emitted) == 1
 
 
 def pm(tmp_path: Path, script: Script) -> ServedAgent:
@@ -268,22 +269,20 @@ def calling(call: ToolCallPart) -> Script:
     return lambda _role, told: call if told == "Go." else None
 
 
-async def run(agent: ServedAgent, outbox: Outbox, run_id: str = "r1") -> None:
+async def run(agent: ServedAgent, work: RunWork, run_id: str = "r1") -> None:
     request = RunRequest(
-        conversation_id=run_id, run_id=run_id, parent_run_id=None, prompt="Go.", outbox=outbox
+        conversation_id=run_id, run_id=run_id, parent_run_id=None, prompt="Go.", work=work
     )
     async for _ in await agent.start_run(request):
         pass
 
 
 async def test_a_draft_waits_the_projects_timeout(tmp_path: Path) -> None:
-    outbox = Outbox()
+    work = RunWork()
     before = datetime.now(UTC)
-    await run(
-        pm(tmp_path, calling(ToolCallPart("record_requirements_draft", REQUIREMENTS))), outbox
-    )
-    (draft,) = outbox.emitted
-    assert (draft.type, draft.payload, outbox.saved) == (
+    await run(pm(tmp_path, calling(ToolCallPart("record_requirements_draft", REQUIREMENTS))), work)
+    (draft,) = work.emitted
+    assert (draft.type, draft.payload, work.saved) == (
         "pm.requirements.drafted",
         REQUIREMENTS,
         True,
@@ -293,9 +292,9 @@ async def test_a_draft_waits_the_projects_timeout(tmp_path: Path) -> None:
 
 
 async def test_the_user_confirming_finalizes_the_requirements(tmp_path: Path) -> None:
-    outbox = Outbox()
-    await run(pm(tmp_path, calling(ToolCallPart("finalize_requirements", REQUIREMENTS))), outbox)
-    assert [(e.type, e.payload, e.not_before) for e in outbox.emitted] == [
+    work = RunWork()
+    await run(pm(tmp_path, calling(ToolCallPart("finalize_requirements", REQUIREMENTS))), work)
+    assert [(e.type, e.payload, e.not_before) for e in work.emitted] == [
         ("pm.requirements.finalized", REQUIREMENTS, None)
     ]
 
@@ -307,28 +306,65 @@ def opened(question: str, provisional_answer: str | None) -> NewEvent:
 
 async def test_an_open_question_is_kept_until_it_is_resolved(tmp_path: Path) -> None:
     ask = {"question": "Guests?", "provisional_answer": "Not for now."}
-    asked = Outbox()
+    asked = RunWork()
     await run(pm(tmp_path, calling(ToolCallPart("open_question", ask))), asked)
     assert [(e.type, e.payload) for e in asked.emitted] == [("pm.question.opened", ask)]
     graph = SqliteWorkGraph(tmp_path / "events.sqlite")
     (question,) = await graph.append([opened("Guests?", "Not for now.")])
     answer = {"question_id": question.id, "answer": "Yes, one."}
-    resolved = Outbox()
+    resolved = RunWork()
     await run(pm(tmp_path, calling(ToolCallPart("resolve_question", answer))), resolved, "r2")
     assert [(e.type, e.payload) for e in resolved.emitted] == [("pm.question.resolved", answer)]
 
 
+def on(event_type: str, payload: Mapping[str, JsonValue] | None = None) -> RunWork:
+    """The work of a run on an event of this type, as the work loop starts it."""
+    event = Event(
+        id=7,
+        type=event_type,
+        status="running",
+        emitted_by="architect-1",
+        handler="product-manager-1",
+        priority=2,
+        task=None,
+        payload=payload or {},
+        not_before=None,
+        created_at=datetime.now(UTC),
+    )
+    return RunWork(event=event, resolve=lambda name: name)
+
+
+async def test_requirements_change_only_in_the_chat(tmp_path: Path) -> None:
+    work = on("any.escalation.raised")
+    await run(pm(tmp_path, calling(ToolCallPart("record_requirements_draft", REQUIREMENTS))), work)
+    assert work.emitted == []
+
+
+async def test_an_escalation_is_answered_not_passed_on(tmp_path: Path) -> None:
+    def answer(_role: str, told: str) -> ToolCallPart:
+        if "answer_escalation" in told:
+            return ToolCallPart("answer_escalation", {"answer": "Ask QA about the rest."})
+        return ToolCallPart("raise_escalation", {"to": "qa", "question": "Which browsers?"})
+
+    architect = ServedAgent(PublishedAgent.model_validate(TEAM[0]), engine(tmp_path, answer))
+    work = on("any.escalation.raised")
+    await run(architect, work)
+    assert [(e.type, e.payload) for e in work.emitted] == [
+        ("any.escalation.answered", {"reply_to": 7, "answer": "Ask QA about the rest."})
+    ]
+
+
 async def test_only_a_run_on_an_escalation_answers_one(tmp_path: Path) -> None:
-    outbox = Outbox()
-    await run(pm(tmp_path, calling(ToolCallPart("answer_escalation", {"answer": "Yes."}))), outbox)
-    assert outbox.emitted == []
+    work = RunWork()
+    await run(pm(tmp_path, calling(ToolCallPart("answer_escalation", {"answer": "Yes."}))), work)
+    assert work.emitted == []
 
 
 async def test_only_an_open_question_can_be_resolved(tmp_path: Path) -> None:
     answer = {"question_id": 7, "answer": "Yes."}
-    outbox = Outbox()
-    await run(pm(tmp_path, calling(ToolCallPart("resolve_question", answer))), outbox)
-    assert outbox.emitted == []
+    work = RunWork()
+    await run(pm(tmp_path, calling(ToolCallPart("resolve_question", answer))), work)
+    assert work.emitted == []
 
 
 def test_the_open_questions_are_listed_oldest_first(tmp_path: Path) -> None:

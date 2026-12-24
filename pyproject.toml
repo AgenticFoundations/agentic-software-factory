@@ -280,20 +280,19 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "The work loop's supervisor knows the team only as its interface, so how agents run can change behind it"
+name = "The work loop knows agents only through its Team interface; only loop.team runs them"
 type = "forbidden"
-source_modules = [
-  "asf_project_runtime.loop.supervisor",
-  "asf_project_runtime.loop.pick",
-  "asf_project_runtime.loop.rules",
-  "asf_project_runtime.loop.handler",
-  "asf_project_runtime.loop.catalog",
-]
+source_modules = ["asf_project_runtime.loop.*"]
 forbidden_modules = [
   "asf_project_runtime.loop.team",
   "asf_project_runtime.agents",
   "asf_project_runtime.engine",
   "asf_project_runtime.tools",
+]
+ignore_imports = [
+  "asf_project_runtime.loop.team -> asf_project_runtime.agents.agent_registry",
+  "asf_project_runtime.loop.team -> asf_project_runtime.engine.engine",
+  "asf_project_runtime.loop.team -> asf_project_runtime.tools.run_work",
 ]
 
 [[tool.importlinter.contracts]]

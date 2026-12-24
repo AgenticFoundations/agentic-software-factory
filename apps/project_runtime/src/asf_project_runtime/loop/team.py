@@ -5,13 +5,13 @@ from uuid import uuid4
 from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
 from asf_project_runtime.engine.engine import RunRequest
 from asf_project_runtime.loop.handler import Handler
-from asf_project_runtime.tools.outbox import Outbox
+from asf_project_runtime.tools.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, Event, WorkGraph
 from asf_project_runtime.workgraph.event_types import REQUIREMENTS_FINALIZED
 
 UNATTENDED = (
     "Nobody reads your replies in this run: do the work, then end it with the tool that records "
-    "your result. Records such as `open_question` may come before it."
+    "your result. Other tools may come before it."
 )
 
 
@@ -44,7 +44,7 @@ class AgentHandler:
         self._resolve = resolve
 
     async def handle(self, event: Event) -> Sequence[Emitted]:
-        outbox = Outbox(event=event, resolve=self._resolve)
+        work = RunWork(event=event, resolve=self._resolve)
         run = await self._agent.start_run(
             RunRequest(
                 # A new conversation for every run, kept so each run can be read back.
@@ -52,13 +52,13 @@ class AgentHandler:
                 run_id=uuid4().hex,
                 parent_run_id=None,
                 prompt=await self._prompt(event),
-                outbox=outbox,
+                work=work,
                 attended=False,
             )
         )
         async for _ in run:
             pass
-        return outbox.emitted
+        return work.emitted
 
     async def _prompt(self, event: Event) -> str:
         lines = [f"Event {event.id} arrived for you: {event.type}, from {event.emitted_by}."]
@@ -73,11 +73,11 @@ class AgentHandler:
 
     async def _earlier_result(self, event: Event) -> Event | None:
         events = await self._graph.find()
-        # Work without a task is the design of the requirements last finalized: what came before
-        # them belongs to other work.
+        # Work without a task counts from the requirements last finalized, this event included:
+        # what came before belongs to earlier work.
         start = 0
         if event.task is None:
-            finals = [e.id for e in events if e.type == REQUIREMENTS_FINALIZED and e.id < event.id]
+            finals = [e.id for e in events if e.type == REQUIREMENTS_FINALIZED and e.id <= event.id]
             start = max(finals, default=0)
         mine = [
             e
