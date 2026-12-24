@@ -165,7 +165,7 @@ class Supervisor:
                     await self.emit(rule_outcome, SUPERVISOR, handled=event)
                 else:
                     outcome = await self._handlers[name].handle(event)
-                    self._check_outcome(outcome, name)
+                    self._check_outcome(outcome, event, name)
                     await self.emit(outcome, name, handled=event)
             except asyncio.CancelledError:
                 await self._graph.requeue(event.id, None)
@@ -186,12 +186,12 @@ class Supervisor:
             return reuse_approval(event, approvals)
         return None
 
-    def _check_outcome(self, outcome: Sequence[Emitted], name: str) -> None:
+    def _check_outcome(self, outcome: Sequence[Emitted], answered: Event, name: str) -> None:
         specs = [(emitted.type, self._catalog.events.get(emitted.type)) for emitted in outcome]
         handled = [(type_, spec) for type_, spec in specs if spec and spec.handler is not None]
         if len(handled) == 1:
             return
-        if not handled and any(spec and spec.ends_flow for _, spec in specs):
+        if len(specs) == 1 and specs[0][1] and answered.type in specs[0][1].ends_flow_of:
             return
         others = [spec for type_, spec in handled if type_ != ESCALATION_DEFERRED]
         if (

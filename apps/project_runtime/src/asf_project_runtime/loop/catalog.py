@@ -9,6 +9,7 @@ PRIORITY_WITH_HANDLER = "an event has a priority exactly when it has a handler"
 DEFERRAL_TO_NAMED_AGENT = "an event that comes with a deferral goes to a named agent"
 FLOW_END_IS_RECORD = "only a record ends a flow"
 UNKNOWN_SCHEDULED = "schedule names an unknown event: {schedule}"
+UNKNOWN_FLOW = "{record} ends the flow of an unknown event"
 
 
 class CatalogModel(BaseModel):
@@ -31,8 +32,8 @@ class EventSpec(CatalogModel):
     handler: Route | None = None
     # May come with a deferral, as the deferring agent's own next step.
     with_deferral: bool = False
-    # A record a run may end with alone, when its work leaves nothing for anyone to do next.
-    ends_flow: bool = False
+    # The events a run may answer with this record alone, when nothing is left for anyone to do.
+    ends_flow_of: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _routable(self) -> Self:
@@ -40,7 +41,7 @@ class EventSpec(CatalogModel):
             raise ValueError(PRIORITY_WITH_HANDLER)
         if self.with_deferral and not isinstance(self.handler, NamedAgent):
             raise ValueError(DEFERRAL_TO_NAMED_AGENT)
-        if self.ends_flow and self.handler is not None:
+        if self.ends_flow_of and self.handler is not None:
             raise ValueError(FLOW_END_IS_RECORD)
         return self
 
@@ -60,6 +61,9 @@ class EventCatalog(CatalogModel):
         for schedule in self.schedules:
             if schedule.of not in self.events or schedule.append not in self.events:
                 raise ValueError(UNKNOWN_SCHEDULED.format(schedule=schedule))
+        for record, spec in self.events.items():
+            if not set(spec.ends_flow_of) <= self.events.keys():
+                raise ValueError(UNKNOWN_FLOW.format(record=record))
         return self
 
 

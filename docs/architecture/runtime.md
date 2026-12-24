@@ -174,7 +174,7 @@ erDiagram
     }
 ```
 
-The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler (records besides it are free), with a deferral plus the deferring agent's own reopened work, or with a record that ends a flow when nothing is left to do (a review that changes nothing). Anything else, an event its payload routes to nobody, to the supervisor or to the user, or a failed run leaves the event to run again a minute later. Runs are all or nothing: one cut off by a halt or a restart runs again from its start. The loop never polls: it wakes on every append and when the next `not_before` comes.
+The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler (records besides it are free), with a deferral plus the deferring agent's own reopened work, or with only a record that ends the flow of the event it answers, when nothing is left to do (a review that changes nothing). Anything else, an event its payload routes to nobody, to the supervisor or to the user, or a failed run leaves the event to run again a minute later. Runs are all or nothing: one cut off by a halt or a restart runs again from its start. The loop never polls: it wakes on every append and when the next `not_before` comes.
 
 ```mermaid
 flowchart LR

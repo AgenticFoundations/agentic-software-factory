@@ -244,7 +244,9 @@ async def test_each_event_goes_to_its_handler_with_what_its_emitter_wrote(
             False,
             id="deferral-with-other-work",
         ),
-        pytest.param([Emitted("architect.review.no_change")], True, id="record-that-ends-a-flow"),
+        pytest.param(
+            [Emitted("architect.review.no_change")], False, id="record-that-ends-another-flow"
+        ),
         pytest.param([Emitted("manager.task.created")], False, id="only-records-that-go-on"),
         pytest.param(
             [Emitted("architect.design.drafted"), Emitted("architect.design.drafted")],
@@ -294,6 +296,16 @@ async def test_a_run_ends_with_one_handled_event_or_runs_again_later(
             await until(lambda: _retried(loop, finalized.id))
     emitted = [e.type for e in await graph.find()][2:]
     assert emitted == ([e.type for e in outcome] if valid else [])
+
+
+async def test_a_review_that_changes_nothing_ends_its_flow(graph: SqliteWorkGraph) -> None:
+    architect = FakeAgent(lambda _event: [Emitted("architect.review.no_change")])
+    async with work_loop(graph, {"architect": architect}) as loop:
+        (review,) = await loop.emit(
+            Emitted("schedule.architecture.review_due"), emitted_by="supervisor"
+        )
+        await loop.wait_done(review.id)
+    assert [e.type for e in await graph.find()][1:] == ["architect.review.no_change"]
 
 
 async def _retried(loop: Loop, event_id: int) -> bool:
@@ -526,9 +538,15 @@ def test_the_supervisor_refuses_a_catalog_its_rules_cannot_work_with(
             id="deferral-to-an-agent-found-at-run-time",
         ),
         pytest.param(
-            {"events": {"a.b.c": {"priority": 1, "handler": "asker", "ends_flow": True}}},
+            {
+                "events": {
+                    "a.b.c": {"priority": 1, "handler": "asker"},
+                    "a.b.d": {"priority": 1, "handler": "asker", "ends_flow_of": ["a.b.c"]},
+                }
+            },
             id="flow-end-with-a-handler",
         ),
+        pytest.param({"events": {"a.b.d": {"ends_flow_of": ["x"]}}}, id="end-of-unknown-flow"),
         pytest.param(
             {"events": {"a.b.c": {}}, "schedules": [{"every": 2, "of": "a.b.c", "append": "x"}]},
             id="schedule-of-unknown-event",
