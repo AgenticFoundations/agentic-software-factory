@@ -18,14 +18,15 @@ Look for the commands the project already uses, in this order:
 - `README.md` or `CONTRIBUTING.md`
 
 Use those commands as written. Don't invent a check of your own when the project has one.
-If the project has no tests yet, add a test runner the way the project's language usually does
-(for example `pytest` for Python, `vitest` for a Vite project); it counts as part of the change.
+If the project has no tests yet, add the test runner the design's "Testing and running" section
+names, or else the one the project's language usually uses (for example `pytest` for Python,
+`vitest` for a Vite project); it counts as part of the change.
 
 ## 2. Install what the checks need
 
 If a check fails because a dependency is missing, install the project's dependencies with its
-own tool, exactly as locked (`npm ci`, `pnpm install --frozen-lockfile`, `uv sync --locked`,
-`pip install -r requirements.txt`), then run the check again. Change a lockfile only when the
+own tool, exactly as locked (`npm ci`, `pnpm install --frozen-lockfile`, `uv sync --locked`),
+then run the check again. Change a lockfile only when the
 task adds or updates a dependency.
 
 ## 3. Write the test first

@@ -15,17 +15,21 @@ The task, its acceptance criteria, the requirements in `docs/requirements/` it p
 design's "Testing and running" section in `docs/design/`. Note the branch you are on, then check
 out the commit named for testing.
 
+When you have tested this task before, read your earlier result and the developer's response
+first, and accept evidence that holds.
+
 ## 2. List the scenarios
 
-For each acceptance criterion, write one scenario a user would go through: the starting state,
-what they do, what they must see. Add the cases the requirements imply most users will hit: an
+Each acceptance criterion of the task is a scenario: the starting state, what the user does,
+what they must see. Add the cases the requirements imply most users will hit: an
 empty or missing input, a wrong one, the largest one the requirements name.
 
 ## 3. Run them
 
 1. Install the project's dependencies exactly as locked (`npm ci`, `pnpm install
    --frozen-lockfile`, `uv sync --locked`), then run the project's full check: the commands its
-   `Makefile`, `package.json`, `pyproject.toml` or CI already use. A failing check fails the task.
+   `Makefile`, `package.json`, `pyproject.toml` or CI already use. A failing check fails the
+   task, unless it fails the same way without the change.
 2. Run each scenario against the running software: start it the way the design or the README
    says, then use it the way a user would (call the endpoint, run the command, open the page).
 3. Keep each command and the lines of its output that show the result.
@@ -37,7 +41,7 @@ empty or missing input, a wrong one, the largest one the requirements name.
 - **Approve** when every scenario passed.
 - **Request changes** when one failed: for each, the scenario, what you saw, and what the
   requirement says should happen.
-- **Blocked** only when something outside the change stops you (a scenario needs something the
-  sandbox can't reach): say what. Software that doesn't start fails the task.
+- **Blocked** only when something outside the change stops you (an install or a scenario needs
+  something the sandbox can't reach): say what. Software that doesn't start fails the task.
 
 Report the commands you ran and their results. Approve only on what you ran in this run.

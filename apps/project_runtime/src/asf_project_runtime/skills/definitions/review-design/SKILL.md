@@ -14,8 +14,9 @@ The requirements document in `docs/requirements/`, the design under review in `d
 other designs there, and the code they describe where the design changes it.
 
 When you have reviewed this design before, read your earlier review and the response to it
-first. Check that each earlier point was fixed or answered with evidence, and accept evidence
-that holds. Raise a new problem only if a fix caused it or it is Critical.
+first. Answer each question the response asks, check that each earlier point was fixed or
+answered with evidence, and accept evidence that holds. Raise a new problem only if a fix caused
+it or it is Critical.
 
 ## 2. Look for these problems
 
@@ -43,5 +44,5 @@ Report only problems you can point to. If a part is sound, say so; don't invent 
 ## 4. Report
 
 One line per problem: severity, file and section, what is wrong, why it matters, how to fix it.
-Most severe first. Request changes when any problem is Critical or High; otherwise approve,
-listing the rest as suggestions.
+Most severe first. Request changes when any problem is Critical, High or Medium; otherwise
+approve, listing the rest as suggestions.

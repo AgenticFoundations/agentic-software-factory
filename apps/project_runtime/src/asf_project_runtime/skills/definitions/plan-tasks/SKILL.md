@@ -21,8 +21,9 @@ a change to the design changes the existing tasks; it doesn't duplicate them.
   story, in the order of their priority.
 - Each task ends with something that runs and is tested.
 
-A blocked task is never assigned again unchanged: change it, split it, drop it, or escalate to
-the product manager what only the user can decide.
+Assign a blocked task again only once what blocked it has changed: the task itself, or the
+design or answer it waited for. Escalate to the product manager what only the user can decide,
+and drop a task only when no requirement still needs it.
 
 ## 3. Write each task
 

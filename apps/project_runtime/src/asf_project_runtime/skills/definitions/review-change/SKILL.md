@@ -18,14 +18,16 @@ review; the developer fixes. Don't edit the change yourself.
   dependencies exactly as locked, run the checks, then check out your branch again.
 
 When you have reviewed this change before, read your earlier review and the response to it
-first. Check that each earlier point was fixed or answered with evidence, and accept evidence
-that holds. Raise a new problem only if a fix caused it or it is Critical.
+first. Answer each question the response asks, check that each earlier point was fixed or
+answered with evidence, and accept evidence that holds. Raise a new problem only if a fix caused
+it or it is Critical.
 
 ## 2. Look for these problems
 
 - **The task**: something it asks for is missing, or something it doesn't ask for was added.
 - **The design**: the change departs from it without an improvement you can name. A problem in
-  the design itself is yours to fix in the design; don't hold it against the change.
+  the design itself is a design question: note it in your review, and don't hold it against the
+  change.
 - **Correctness**: wrong logic, unhandled errors a user would meet, inputs the requirements imply
   but nothing handles.
 - **Tests**: a new behaviour without a test that would fail if it broke, or a project check that
@@ -45,6 +47,6 @@ Report only problems you can point to. If the change is sound, say so; don't inv
 
 ## 4. Report
 
-One line per problem: severity, file and line, what is wrong, why it matters, how to fix it. Most
-severe first. Request changes when any problem is Critical or High; otherwise approve, listing
-the rest as suggestions.
+One line per problem: severity, file and line, what is wrong, why it matters, how to fix it.
+Most severe first. Request changes when any problem is Critical, High or Medium; otherwise
+approve, listing the rest as suggestions.

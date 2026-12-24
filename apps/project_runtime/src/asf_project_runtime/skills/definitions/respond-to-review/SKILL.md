@@ -31,11 +31,11 @@ for code; check a design again against its requirements.
 
 ## 4. Push back on the wrong ones
 
-The first time a point is wrong for this project, say so with the evidence: the requirement,
-the design decision, the test or the code that shows it. Don't make a change you think is wrong
+When a point is wrong for this project, say so once, with the evidence: the requirement, the
+design decision, the test or the code that shows it. Don't make a change you think is wrong
 to avoid the disagreement, and don't argue a point the evidence shows is right.
 
-Push back on a point once. If the reviewer raises it again, make the change, unless it breaks a
+If the reviewer raises a point you pushed back on again, make the change, unless it breaks a
 requirement: then escalate it to the product manager instead of arguing another round.
 
 ## 5. Report
