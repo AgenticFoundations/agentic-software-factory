@@ -57,7 +57,7 @@ class EventCatalog(CatalogModel):
     schedules: tuple[Schedule, ...] = ()
 
     @model_validator(mode="after")
-    def _schedules_name_known_events(self) -> Self:
+    def _names_known_events(self) -> Self:
         for schedule in self.schedules:
             if schedule.of not in self.events or schedule.append not in self.events:
                 raise ValueError(UNKNOWN_SCHEDULED.format(schedule=schedule))

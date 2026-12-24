@@ -298,14 +298,31 @@ async def test_a_run_ends_with_one_handled_event_or_runs_again_later(
     assert emitted == ([e.type for e in outcome] if valid else [])
 
 
-async def test_a_review_that_changes_nothing_ends_its_flow(graph: SqliteWorkGraph) -> None:
-    architect = FakeAgent(lambda _event: [Emitted("architect.review.no_change")])
+@pytest.mark.parametrize(
+    ("outcome", "valid"),
+    [
+        pytest.param([Emitted("architect.review.no_change")], True, id="alone"),
+        pytest.param(
+            [Emitted("architect.review.no_change"), Emitted("manager.task.created")],
+            False,
+            id="beside-a-record-that-goes-on",
+        ),
+    ],
+)
+async def test_a_review_that_changes_nothing_ends_its_flow_alone(
+    graph: SqliteWorkGraph, outcome: list[Emitted], valid: bool
+) -> None:
+    architect = FakeAgent(lambda _event: outcome)
     async with work_loop(graph, {"architect": architect}) as loop:
         (review,) = await loop.emit(
             Emitted("schedule.architecture.review_due"), emitted_by="supervisor"
         )
-        await loop.wait_done(review.id)
-    assert [e.type for e in await graph.find()][1:] == ["architect.review.no_change"]
+        if valid:
+            await loop.wait_done(review.id)
+        else:
+            await until(lambda: _retried(loop, review.id))
+    emitted = [e.type for e in await graph.find()][1:]
+    assert emitted == ([e.type for e in outcome] if valid else [])
 
 
 async def _retried(loop: Loop, event_id: int) -> bool:
