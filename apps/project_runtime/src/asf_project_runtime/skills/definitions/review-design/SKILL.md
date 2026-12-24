@@ -15,8 +15,8 @@ other designs there, and the code they describe where the design changes it.
 
 When you have reviewed this design before, read your earlier review and the response to it
 first. Answer each question the response asks, check that each earlier point was fixed or
-answered with evidence, and accept evidence that holds. Raise a new problem only if a fix caused
-it or it is Critical.
+answered with evidence, and accept evidence that holds. Raise a new problem only in what
+changed since your earlier review, or if it is Critical.
 
 ## 2. Look for these problems
 

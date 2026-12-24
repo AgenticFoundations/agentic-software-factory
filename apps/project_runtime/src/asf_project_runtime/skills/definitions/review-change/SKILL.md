@@ -19,8 +19,8 @@ review; the developer fixes. Don't edit the change yourself.
 
 When you have reviewed this change before, read your earlier review and the response to it
 first. Answer each question the response asks, check that each earlier point was fixed or
-answered with evidence, and accept evidence that holds. Raise a new problem only if a fix caused
-it or it is Critical.
+answered with evidence, and accept evidence that holds. Raise a new problem only in what
+changed since your earlier review, or if it is Critical.
 
 ## 2. Look for these problems
 
