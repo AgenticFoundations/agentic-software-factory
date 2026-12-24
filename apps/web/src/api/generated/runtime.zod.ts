@@ -24,12 +24,34 @@ export const HealthResponse = zod.object({
 export type HealthResponse = zod.input<typeof HealthResponse>;
 export type HealthResponseOutput = zod.output<typeof HealthResponse>;
 
+export const OpenQuestion = zod.object({
+  "id": zod.int().describe('The question\'s id, unique in the project.'),
+  "question": zod.string().describe('The question, in the user\'s words.'),
+  "provisional_answer": zod.union([zod.string(),zod.null()]).describe('What the product manager decided for now so the work goes on; `null` if nothing yet.'),
+  "asked_at": zod.iso.datetime({"offset":true}).describe('When it was asked, in ISO 8601 with its UTC offset.')
+}).describe('A question the product manager keeps to go through with the user.')
+
+export type OpenQuestion = zod.input<typeof OpenQuestion>;
+export type OpenQuestionOutput = zod.output<typeof OpenQuestion>;
+
+export const OpenQuestionList = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.int().describe('The question\'s id, unique in the project.'),
+  "question": zod.string().describe('The question, in the user\'s words.'),
+  "provisional_answer": zod.union([zod.string(),zod.null()]).describe('What the product manager decided for now so the work goes on; `null` if nothing yet.'),
+  "asked_at": zod.iso.datetime({"offset":true}).describe('When it was asked, in ISO 8601 with its UTC offset.')
+}).describe('A question the product manager keeps to go through with the user.')).describe('Open questions, oldest first.')
+}).describe('The open questions.')
+
+export type OpenQuestionList = zod.input<typeof OpenQuestionList>;
+export type OpenQuestionListOutput = zod.output<typeof OpenQuestionList>;
+
 export const ProjectAgent = zod.object({
   "id": zod.uuid().describe('The agent\'s id in the project.'),
   "agent_key": zod.string().describe('Key of the agent definition it is an instance of.'),
   "name": zod.string().describe('Name unique within the project.'),
   "system_prompt": zod.string().describe('Instructions the agent starts every task with.'),
-  "tools": zod.array(zod.literal("get_current_time")).describe('Single tools the agent may call, besides those its capabilities bring.'),
+  "tools": zod.array(zod.enum(['get_current_time', 'record_requirements_draft', 'finalize_requirements', 'open_question', 'list_open_questions', 'resolve_question', 'raise_escalation', 'answer_escalation', 'submit_design', 'finalize_design', 'approve_design', 'request_design_changes'])).describe('Single tools the agent may call, besides those its capabilities bring.'),
   "capabilities": zod.array(zod.enum(['chat', 'code_read', 'code_write'])).describe('What the agent can do; each capability brings its own tools.')
 }).describe('An agent added to the project.')
 
@@ -42,7 +64,7 @@ export const ProjectAgentList = zod.object({
   "agent_key": zod.string().describe('Key of the agent definition it is an instance of.'),
   "name": zod.string().describe('Name unique within the project.'),
   "system_prompt": zod.string().describe('Instructions the agent starts every task with.'),
-  "tools": zod.array(zod.literal("get_current_time")).describe('Single tools the agent may call, besides those its capabilities bring.'),
+  "tools": zod.array(zod.enum(['get_current_time', 'record_requirements_draft', 'finalize_requirements', 'open_question', 'list_open_questions', 'resolve_question', 'raise_escalation', 'answer_escalation', 'submit_design', 'finalize_design', 'approve_design', 'request_design_changes'])).describe('Single tools the agent may call, besides those its capabilities bring.'),
   "capabilities": zod.array(zod.enum(['chat', 'code_read', 'code_write'])).describe('What the agent can do; each capability brings its own tools.')
 }).describe('An agent added to the project.')).describe('Agents ordered by name.')
 }).describe('The agents the runtime serves.')
@@ -661,3 +683,19 @@ export const GetChatDefault = zod.looseObject({
 
 export type GetChatDefault = zod.input<typeof GetChatDefault>;
 export type GetChatDefaultOutput = zod.output<typeof GetChatDefault>;
+
+export const listQuestionsDefaultTypeDefault = `about:blank`;
+export const listQuestionsDefaultStatusMin = 100;
+export const listQuestionsDefaultStatusMax = 599;
+
+
+export const ListQuestionsDefault = zod.looseObject({
+  "type": zod.string().default(listQuestionsDefaultTypeDefault).describe('A URI reference that uniquely identifies the problem type only in the context of the provided API. Opposed to the specification in RFC-9457, it is neither recommended to be dereferenceable and point to a human-readable documentation nor globally unique for the problem type'),
+  "title": zod.string().optional().describe('A short summary of the problem type. Written in English and readable for engineers, usually not suited for non technical stakeholders and not localized.'),
+  "status": zod.int().min(listQuestionsDefaultStatusMin).max(listQuestionsDefaultStatusMax).optional().describe('The HTTP status code generated by the origin server for this occurrence of the problem'),
+  "detail": zod.string().optional().describe('A human readable explanation specific to this occurrence of the problem that is helpful to locate the problem and give advice on how to proceed. Written in English and readable for engineers, usually not suited for non technical stakeholders and not localized.'),
+  "instance": zod.string().optional().describe('A URI reference that identifies the specific occurrence of the problem, e.g. by adding a fragment identifier or sub-path to the problem type. May be used to locate the root of this problem in the source code.')
+}).describe('A "problem detail" carrying machine-readable details of errors in HTTP response content.')
+
+export type ListQuestionsDefault = zod.input<typeof ListQuestionsDefault>;
+export type ListQuestionsDefaultOutput = zod.output<typeof ListQuestionsDefault>;

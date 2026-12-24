@@ -13,8 +13,8 @@ from asf_project_runtime.capabilities.chat_capability import ChatCapability
 from asf_project_runtime.capabilities.code_read_capability import CodeReadCapability
 from asf_project_runtime.capabilities.code_write_capability import CodeWriteCapability
 from asf_project_runtime.engine.engine import build_agent
-from asf_project_runtime.tools.catalog import project_tools
-from conftest import FakeSandboxRunner, replying
+from asf_project_runtime.tools.outbox import Outbox
+from conftest import FakeSandboxRunner, replying, tool_registry
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo
 
@@ -48,7 +48,7 @@ async def seen_by_model(
         }
     )
     registry = project_capabilities(FakeSandboxRunner(tmp_path))
-    await build_agent(replying(reply), project_tools(), registry, agent).run("Go.")
+    await build_agent(replying(reply), tool_registry(), registry, agent).run("Go.", deps=Outbox())
     return seen[-1]
 
 
@@ -131,8 +131,8 @@ async def test_every_agent_the_control_plane_ships_runs(tmp_path: Path, key: str
         permission_policy=definition.permission_policy,
     )
     registry = project_capabilities(FakeSandboxRunner(tmp_path))
-    result = await build_agent(replying(lambda *_: "Done."), project_tools(), registry, agent).run(
-        "Go."
+    result = await build_agent(replying(lambda *_: "Done."), tool_registry(), registry, agent).run(
+        "Go.", deps=Outbox()
     )
     assert result.output == "Done."
 
@@ -141,7 +141,7 @@ def test_every_name_the_contract_allows_is_registered(tmp_path: Path) -> None:
     capability_names = get_args(CapabilityName)
     registry = project_capabilities(FakeSandboxRunner(tmp_path))
     assert len(registry.resolve(capability_names)) == len(capability_names)
-    project_tools().resolve(get_args(ToolName))
+    tool_registry().resolve(get_args(ToolName))
 
 
 def test_a_name_registered_twice_is_refused() -> None:

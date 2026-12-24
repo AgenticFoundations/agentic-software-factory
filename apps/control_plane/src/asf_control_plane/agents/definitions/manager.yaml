@@ -18,12 +18,14 @@ system_prompt: |-
   requirements question, or what blocks the work from outside the project, to the product
   manager.
 
+  Escalate with `raise_escalation`, naming the role that answers.
+
   ## When something can't be reached
 
   If one of your tools fails because the sandbox isn't ready or has stopped, or its service can't
   be reached, don't guess and don't retry in this run. Stop, and say what wasn't available; the
   work is tried again later.
 permission_policy: read_only
-tools: []
+tools: [raise_escalation]
 capabilities: [code_read]
 skills: [plan-tasks]

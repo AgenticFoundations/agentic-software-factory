@@ -15,13 +15,13 @@ import-linter contract in the root pyproject.toml enforces it): api, then chats 
 agents, then engine, then tools, capabilities or skills, then interactions, then workgraph or sandboxes.
 - `api/`: the thin HTTP edge — routes per resource, request and response models in `schemas.py`, each error's HTTP status in the one table in `responses.py`, and the objects built once at startup reach routes as the lifespan dependencies in `dependencies.py`; no business logic.
 - `chats/`: chat with the project's chat agents over AG-UI: one turn per request, a run of the agent streamed back; it only translates between AG-UI and runs.
-- `loop/`: the work loop: the event catalog, the supervisor that runs each event's handler and its own few rules; it only schedules, never runs git itself.
+- `loop/`: the work loop: the event catalog, the supervisor that runs each event's handler and its own few rules, and the team, the project's agents as handlers; it only schedules, never runs git itself.
 - `agents/`: the agent registry, the project's agents as the control plane defines them, each handed out with the interface everything above uses to run it.
 - `engine/`: the agent loop: builds an agent from its definition, runs it on a conversation from the conversation store and saves the run.
-- `tools/`: the tool registry: single tools an agent's definition lists, one tool per entry.
+- `tools/`: the tool registry: single tools an agent's definition lists, one tool per entry; the event tools add to the run's outbox.
 - `capabilities/`: the capability registry: what an agent's definition lists under capabilities (`chat`, `code_read`, `code_write`), each bringing its own tools; the code ones work in the project's sandbox.
 - `skills/`: the skills the runtime ships, one folder with a `SKILL.md` each under `definitions/`, and the capability that offers an agent the ones its definition lists.
 - `interactions/`: the kinds of question an agent can ask the user: each one's tool, request and response formats, and how a response becomes the tool result.
-- `workgraph/`: the work graph, the events the agents talk through; SQLite today, in workgraph/sqlite.py, with its migrations.
+- `workgraph/`: the work graph, the events the agents talk through, and the event type names code uses; SQLite today, in workgraph/sqlite.py, with its migrations.
 - `sandboxes/`: the SandboxRunner interface (base.py) and its OpenSandbox implementation (opensandbox.py).
 - `settings.py`: the runtime's configuration.

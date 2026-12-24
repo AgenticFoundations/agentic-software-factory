@@ -6,7 +6,7 @@ The runtime runs one project's agents and owns the project's conversations and d
 
 The runtime reads its agents from the `runtime-config` ConfigMap the control plane publishes. An agent whose permission policy, tools, capabilities or skills this harness doesn't know is not served; the project's other agents are.
 
-The agent registry reads the definitions file on every call and parses it again only when its content changed, so an agent added or removed shows without a restart. Definitions it can't parse leave the agents it already serves; with none served yet, or no file to read, the request fails. It hands each agent out as a `ServedAgent`: a snapshot of the definition with the one interface the rest of the runtime uses, start a run on a conversation or read a conversation's history. Chat uses it; the supervisor will.
+The agent registry reads the definitions file on every call and parses it again only when its content changed, so an agent added or removed shows without a restart. Definitions it can't parse leave the agents it already serves; with none served yet, or no file to read, the request fails. It hands each agent out as a `ServedAgent`: a snapshot of the definition with the one interface the rest of the runtime uses, start a run on a conversation or read a conversation's history. Chat and the work loop use it.
 
 The engine is the agent loop behind that interface. For each run it builds the agent, loads the conversation from the store (scoped to the agent, so another agent's conversation is refused as not found), checks that the caller continues from the run the conversation last ended with (runs are saved whole, so any other means the caller's view is out of date, and the run is refused before it starts), turns the user's responses to open interactions into checked tool results, runs with its own time and step budget, and saves the run only when it finishes; a run another run beat to the save is refused. Runs never pause: asking the user ends the run with the call open, and a later run resumes it. Every run settles all open interactions: the ones it doesn't answer are declined, or, when the run has a new message from the user, superseded by it (the model is told the message may answer the question in the user's own words).
 
@@ -17,12 +17,14 @@ An agent is a PydanticAI `Agent` built from its definition: its system prompt as
 - **Capabilities** each bring a fixed set of tools under the tools' own names:
   - `chat` (`ask_user_question`): the Harness `AskUser`, multiple-choice questions to the user, carried out by the user's client. A call ends the run with the call open, and the client sends the user's answer, an `AskUserResponse` as JSON, as the tool's result in its next turn; a tool message with `error` declines. The runtime checks the answer against the open question (only options offered, one pick for a single-select question) before the model sees it, and refuses one that doesn't fit. A client can't add tools of its own.
   - `code_write` (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`, `shell`): the Harness `Coder`, with its coding guidance and its safeguards for long runs (old tool results cleared at 70% of the model's context window, taken as 200,000 tokens for a model the Harness doesn't know, such as our gateway alias; malformed tool calls repaired, loops noticed, a final answer at the last allowed step). An agent that also has `chat` is told to ask only when a choice is really the user's; any other is told nobody will answer and to work on its own. `code_read` (`read_file`, `list_files`, `grep`) is the read-only case, the Harness `FileSystem` in read-only mode; a definition lists one of the two. Both work in one of the project's sandboxes. The run's workspace comes through the `SandboxRunner` interface and is closed when the run ends. The sandbox is found and attached on first use: a run continues in the sandbox its conversation last used while that one is ready, and otherwise takes the project's oldest ready one. A run that never touches it never asks the sandbox service, and a sandbox that is missing or fails fails only the tool call, which the agent reads like any other result. The agent loop and the routes never see sandboxes.
-- **Tools** (`get_current_time`) are single tools, one per registry entry, so a definition can pick them one by one. A definition may give a tool another name or description; the model sees those, and its calls still reach the tool.
+- **Tools** are single tools, one per registry entry, so a definition can pick them one by one: `get_current_time`, and the event tools through which a run records its result for the team (`record_requirements_draft`, `submit_design`, `approve_design`, `raise_escalation`, ...) or keeps a question for the user (`open_question`, `list_open_questions`, `resolve_question`). An event tool doesn't append: it adds the event to the run's outbox, which counts only once the run is saved. A definition may give a tool another name or description; the model sees those, and its calls still reach the tool.
 - **Skills** (each for one kind of job, such as `write-requirements` or `verify-change`) are instructions an agent loads only when it needs them, so its system prompt stays short. Each is a folder with a `SKILL.md` (the Agent Skills format) that ships in the runtime image, so what an agent loads is always what its harness runs; the definition only names which ones the agent gets. The Harness `Skills` capability offers the agent only those: the model sees each one's name and description in its instructions and loads one with `load_capability`, after which its text stays in the conversation. Skills are read from the runtime's own files, never the sandbox, so a project's code can't add or change one. Skills adapted from public projects keep their licence in a `LICENSE.txt` beside the `SKILL.md`.
 
 ## Chat
 
-The user talks to the product manager in chat (the greeting agent also chats, to show that an agent's instructions reach the model); it collects the business requirements, asks the user plain questions through `ask_user_question`, and keeps the requirements as documents in the project's repository with its requirements skills. Only agents with the `chat` capability chat. Other agents work on events through the supervisor, which does not use AG-UI.
+The user talks to the product manager in chat (the greeting agent also chats, to show that an agent's instructions reach the model); it collects the business requirements, asks the user plain questions through `ask_user_question`, and keeps the requirements as documents in the project's repository with its requirements skills. Only agents with the `chat` capability chat. Other agents work on events through the supervisor, which does not use AG-UI. The events a saved turn's tools emitted, such as a requirements draft, go to the supervisor once the turn is saved; a turn that isn't saved emits nothing.
+
+While the user is away the product manager keeps the questions only they can answer as open questions, each with what it decided for now so the work goes on; resolving one with the user's answer closes it. Both are records in the work graph, and the chat shows how many are open.
 
 Chat is plain AG-UI over server-sent events: a turn carries what the user typed (one `user` message, the run's prompt) or their responses to the agent's questions (one `tool` message per question), and becomes a run of the agent under the turn's `runId`; PydanticAI's AG-UI event stream turns the run's events back into AG-UI. The stream is the run, and the conversation store is the only state. The store is the Harness `SqliteConversationStore` in the runtime's data folder, on the project's `data` volume, so history survives the pod being replaced. The client names the run it continues from as `parentRunId` (the last run when it loaded the conversation, or its own previous turn once that ended in `RUN_FINISHED`); a mismatch is refused with 409 and the client reloads, and a run id the conversation already has is refused too. Loading a conversation returns its messages as JSON, each under an id the store keeps for good, and its last run. The history is loaded from the store, scoped to the agent, so a thread under another agent is refused as not found, like one never started. A turn is saved only when it finishes: one cut off by a closed connection or a failure leaves no trace, and the client sends it again. A new message while a question is open supersedes the question. Two turns at once on one thread both run; the second to finish is refused when it saves. Each turn has its own time and step budget. A keep-alive comment every 15 seconds holds the connection while the agent works. Failures arrive as a `RUN_ERROR` with a fixed message, never the library's or the gateway's own text.
 
@@ -156,7 +158,7 @@ One process, one event loop. Layers, highest first — a layer never imports one
 
 ## Work loop
 
-Behind the product manager, a team of roles (architect, challenger, manager, developers, QA) hands the work along by events: each run handles one event and ends by emitting the next ones. The events table is the work graph; the board and the timeline will be read from it (planned). The catalog (`loop/catalog.yaml`) lists every event: its priority (0 runs first) and its handler, an agent, the agent a payload field names, the agent that raised the escalation a reply answers, the task's developer, or a supervisor rule. An event without a handler is a record: it shows, and nobody acts on it. Adding an event or changing who handles it is a catalog entry; the supervisor refuses, at startup, a catalog that leaves out an event the supervisor names.
+Behind the product manager, a team of roles (architect, challenger, manager, developers, QA) hands the work along by events: each run handles one event and ends by emitting the next ones. The events table is the work graph; the board and the timeline will be read from it (planned). The catalog (`loop/catalog.yaml`) lists every event: its priority (0 runs first) and its handler, an agent, the agent a payload field names, the agent that raised the escalation a reply answers, the task's developer, or a supervisor rule. An event without a handler is a record: it shows, and nobody acts on it. A handler is an agent's name: a role in the catalog or a payload resolves to the agent with that name, or else to the project's first agent in that role; a project without one fails the run that emitted it. Adding an event or changing who handles it is a catalog entry; the supervisor refuses, at startup, a catalog that leaves out an event the supervisor names.
 
 ```mermaid
 erDiagram
@@ -241,6 +243,13 @@ classDiagram
         <<interface>>
         +handle(event) list~Emitted~
     }
+    class Team {
+        <<interface>>
+        +resolve(agent) name
+        +handler(name) Handler
+    }
+    class ProjectTeam
+    class AgentHandler
     class EventCatalog {
         +events
         +schedules
@@ -248,12 +257,17 @@ classDiagram
     WorkGraph <|.. SqliteWorkGraph : implements
     Supervisor --> WorkGraph : appends and finds
     Supervisor --> EventCatalog : routes by
-    Supervisor --> Handler : runs
+    Supervisor --> Team : routes and runs through
+    Team <|.. ProjectTeam : implements
+    Handler <|.. AgentHandler : implements
+    ProjectTeam --> AgentHandler : hands out
     dependencies --> SqliteWorkGraph : creates
     dependencies --> Supervisor : creates
 ```
 
-Chats and the work loop share one limit on model requests at a time (`ASF_MAX_MODEL_REQUESTS_AT_ONCE`); `ASF_MAX_RUNS_AT_ONCE` sets the loop's slots. Agents handle no events yet, so today only the halt, resume and draft timeout rules run.
+An agent's run on an event is a new conversation, kept so it can be read back. Its prompt is the event (type, sender, task and payload) and the agent's own last result in the same work, such as the review it gave the earlier draft; nobody reads its replies, so it ends by calling the one tool that records its result, and its outbox is the run's outcome.
+
+Chats and the work loop share one limit on model requests at a time (`ASF_MAX_MODEL_REQUESTS_AT_ONCE`); `ASF_MAX_RUNS_AT_ONCE` sets the loop's slots.
 
 ## The sandbox image (planned; the control plane still defaults to python:3.12-slim)
 

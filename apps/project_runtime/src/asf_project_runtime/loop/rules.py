@@ -1,8 +1,10 @@
 from collections.abc import Sequence
 
-from asf_project_runtime.loop.event_types import REQUIREMENTS_FINALIZED, TASK_ARCHITECT_APPROVED
-from asf_project_runtime.loop.handler import Emitted
-from asf_project_runtime.workgraph.base import Event
+from asf_project_runtime.workgraph.base import Emitted, Event
+from asf_project_runtime.workgraph.event_types import (
+    REQUIREMENTS_FINALIZED,
+    TASK_ARCHITECT_APPROVED,
+)
 
 
 def finalize_draft(draft: Event, drafts_and_finals: Sequence[Event]) -> list[Emitted]:

@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -101,6 +101,30 @@ function serveChat(...replies: ((turn: Turn) => Response)[]): Turn[] {
   return turns;
 }
 
+function serveQuestions(questions: readonly string[]): { asked: number } {
+  serveChat();
+  const seen = { asked: 0 };
+  server.use(
+    http.get(`${runtimeUrl}/agents`, () =>
+      HttpResponse.json({
+        items: [{ ...runtimeAgent, tools: ["list_open_questions"] }],
+      }),
+    ),
+    http.get(`${runtimeUrl}/questions`, () => {
+      seen.asked += 1;
+      return HttpResponse.json({
+        items: questions.map((question, id) => ({
+          id,
+          question,
+          provisional_answer: null,
+          asked_at: "2026-12-24T09:00:00Z",
+        })),
+      });
+    }),
+  );
+  return seen;
+}
+
 async function openChat(): Promise<HTMLElement> {
   stubViewport(true);
   openPath(`/projects/${project.id}`);
@@ -159,6 +183,24 @@ describe("agent chat", () => {
     const panel = await openChat();
     const chat = within(panel);
     expect(await chat.findByText("No agent here chats")).toBeInTheDocument();
+  });
+
+  it("tells the user how many questions wait for them", async () => {
+    serveQuestions(["Guests?", "Refunds?"]);
+    const chat = within(await openChat());
+    expect(
+      await chat.findByText(/2 questions are waiting for you/),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no banner when no question waits", async () => {
+    const seen = serveQuestions([]);
+    const chat = within(await openChat());
+    await waitFor(() => {
+      expect(seen.asked).toBe(1);
+    });
+    await chat.findByRole("textbox", { name: "Message greeting-1" });
+    expect(chat.queryByText(/waiting for you/)).not.toBeInTheDocument();
   });
 
   it("offers a retry when the runtime can't be reached", async () => {

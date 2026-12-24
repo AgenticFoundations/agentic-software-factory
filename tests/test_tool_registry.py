@@ -3,9 +3,8 @@ from typing import Any
 
 import pytest
 from asf_contracts.agents import ToolOverride
-from asf_project_runtime.tools.catalog import project_tools
 from asf_project_runtime.tools.tool_registry import ToolRegistry
-from conftest import replying, scripted
+from conftest import replying, scripted, tool_registry
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo
@@ -103,7 +102,7 @@ def test_an_unknown_name_is_refused() -> None:
 
 async def test_the_current_time_tool_answers_in_utc() -> None:
     model = scripted([ToolCallPart("get_current_time", {}, tool_call_id="t")], "Done.")
-    result = await Agent(model, toolsets=[project_tools().resolve(["get_current_time"])]).run(
+    result = await Agent(model, toolsets=[tool_registry().resolve(["get_current_time"])]).run(
         "What time is it?"
     )
     [returned] = [

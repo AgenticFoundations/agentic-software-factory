@@ -13,7 +13,7 @@ from pydantic_ai.ui.ag_ui import AGUIAdapter
 from asf_project_runtime.agents.agent_registry import ServedAgent
 from asf_project_runtime.agents.errors import AgentNotFoundError
 from asf_project_runtime.api import schemas
-from asf_project_runtime.api.dependencies import AgentRegistryDep
+from asf_project_runtime.api.dependencies import AgentRegistryDep, SupervisorDep
 from asf_project_runtime.api.responses import error_responses
 from asf_project_runtime.chats import service
 from asf_project_runtime.chats.errors import AgentCannotChatError, EmptyMessageError, NotJsonError
@@ -46,7 +46,9 @@ ChatAgentDep = Annotated[ServedAgent, Depends(chat_agent)]
 
 
 # A dependency, so a turn the agent refuses gets its status before the stream starts.
-async def chat_turn(request: Request, agent: ChatAgentDep) -> AsyncGenerator[BaseEvent]:
+async def chat_turn(
+    request: Request, agent: ChatAgentDep, supervisor: SupervisorDep
+) -> AsyncGenerator[BaseEvent]:
     # Only JSON, as PydanticAI's own request handling allows: a cross-site page can send other
     # types without the browser asking first.
     media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -68,7 +70,7 @@ async def chat_turn(request: Request, agent: ChatAgentDep) -> AsyncGenerator[Bas
         raise _invalid("threadId", "A thread id can't be empty or `new`.", run_input.thread_id)
     if not run_input.run_id:
         raise _invalid("runId", "A run id can't be empty.", run_input.run_id)
-    return await service.start_chat(agent, run_input, _turn(run_input.messages))
+    return await service.start_chat(agent, run_input, _turn(run_input.messages), supervisor)
 
 
 def _turn(messages: list[Message]) -> service.Turn:

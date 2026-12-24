@@ -33,6 +33,7 @@ from asf_project_runtime.engine.errors import (
 )
 from asf_project_runtime.interactions.kinds import INTERACTIONS
 from asf_project_runtime.skills.skill_library import agent_skills
+from asf_project_runtime.tools.outbox import Outbox
 from asf_project_runtime.tools.tool_registry import ToolRegistry
 
 # Bounds what each response can generate on the shared gateway.
@@ -60,6 +61,8 @@ class RunRequest:
     # `None` declines. An open interaction without a response is declined, or superseded by the
     # prompt when there is one.
     responses: Mapping[str, str | None] = field(default_factory=dict[str, str | None])
+    # Collects the events the run's tools emit.
+    outbox: Outbox = field(default_factory=Outbox)
 
 
 def build_agent(
@@ -67,11 +70,12 @@ def build_agent(
     tools: ToolRegistry,
     capabilities: CapabilityRegistry,
     agent: PublishedAgent,
-) -> Agent[None, Any]:
+) -> Agent[Outbox, Any]:
     # Instructions, not a system prompt: each run sends the agent's current ones, not those its
     # history recorded, so a changed definition reaches conversations it already has.
     return Agent(
         model,
+        deps_type=Outbox,
         # Asking the user ends the run with the call open; the user's response resumes it.
         output_type=[str, DeferredToolRequests],
         instructions=agent.system_prompt,
@@ -142,12 +146,14 @@ class Engine:
                 conversation_id=None if conversation is not None else request.conversation_id,
                 run_id=request.run_id,
                 deferred_tool_results=results,
+                deps=request.outbox,
                 timeout=RUN_SECONDS,
                 usage_limits=UsageLimits(request_limit=carried + RUN_REQUESTS),
             ) as events:
                 async for event in events:
                     if isinstance(event, AgentRunResultEvent):
                         await self._save(agent, event.result)
+                        request.outbox.saved = True
                     yield event
 
     async def _save(self, agent: PublishedAgent, result: AgentRunResult[Any]) -> None:

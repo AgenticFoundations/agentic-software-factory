@@ -14,11 +14,13 @@ import {
   getGetChatQueryKey,
   type ProjectAgent,
   ProjectAgentCapabilitiesItem,
+  ProjectAgentToolsItem,
   useListAgents,
 } from "@/api/generated/runtime";
 import { ApiError } from "@/api/request";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { EmptyState } from "@/components/EmptyState";
+import { OpenQuestionsBanner } from "@/components/OpenQuestionsBanner";
 import { RetryAlert } from "@/components/RetryAlert";
 import { useCurrentProject } from "@/components/useCurrentProject";
 
@@ -104,20 +106,25 @@ function Conversation({
       </Centered>
     );
   return (
-    <Suspense fallback={<Loading label="Loading the conversation" />}>
-      <ChatThread
-        // A reload starts the thread again from the conversation as the runtime saved it.
-        key={chat.dataUpdatedAt}
-        projectId={projectId}
-        agentId={agent.id}
-        agentName={agent.name}
-        threadId={threadId}
-        chat={chat.data}
-        onReload={() => {
-          void chat.refetch();
-        }}
-      />
-    </Suspense>
+    <>
+      {agent.tools.includes(ProjectAgentToolsItem.list_open_questions) && (
+        <OpenQuestionsBanner projectId={projectId} />
+      )}
+      <Suspense fallback={<Loading label="Loading the conversation" />}>
+        <ChatThread
+          // A reload starts the thread again from the conversation as the runtime saved it.
+          key={chat.dataUpdatedAt}
+          projectId={projectId}
+          agentId={agent.id}
+          agentName={agent.name}
+          threadId={threadId}
+          chat={chat.data}
+          onReload={() => {
+            void chat.refetch();
+          }}
+        />
+      </Suspense>
+    </>
   );
 }
 

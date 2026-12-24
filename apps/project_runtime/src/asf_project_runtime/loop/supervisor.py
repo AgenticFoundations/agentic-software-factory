@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -8,25 +8,24 @@ import structlog
 
 from asf_project_runtime.loop.catalog import AgentFromPayload, EventCatalog, NamedAgent, Route
 from asf_project_runtime.loop.errors import InvalidOutcomeError
-from asf_project_runtime.loop.event_types import (
+from asf_project_runtime.loop.handler import Handler, Team
+from asf_project_runtime.loop.pick import is_due, pick, run_order
+from asf_project_runtime.loop.rules import concerns_deleted_task, finalize_draft, reuse_approval
+from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent, WorkGraph
+from asf_project_runtime.workgraph.event_types import (
     ESCALATION_ANSWERED,
     ESCALATION_DEFERRED,
     ESCALATION_RAISED,
     HALT_REQUESTED,
-    NAMED_BY_THE_SUPERVISOR,
+    NAMED_EVENTS,
     REQUIREMENTS_DRAFTED,
     REQUIREMENTS_FINALIZED,
     RESUME_REQUESTED,
-    SUPERVISOR_HANDLED,
     TASK_ARCHITECT_APPROVED,
     TASK_ASSIGNED,
     TASK_DELETED,
     TASK_READY_FOR_REVIEW,
 )
-from asf_project_runtime.loop.handler import Emitted, Handler
-from asf_project_runtime.loop.pick import is_due, pick, run_order
-from asf_project_runtime.loop.rules import concerns_deleted_task, finalize_draft, reuse_approval
-from asf_project_runtime.workgraph.base import Event, NewEvent, WorkGraph
 
 log = structlog.stdlib.get_logger(__name__)
 
@@ -36,6 +35,8 @@ CATALOG_MISSING = "the catalog must define {events}"
 CATALOG_MISMATCH = "the catalog's supervisor events must be {events}"
 # A failed run's event, or a failed pass of the loop, is tried again after this long.
 RETRY_DELAY = timedelta(minutes=1)
+# The events the supervisor's own rules handle.
+SUPERVISOR_HANDLED = frozenset({HALT_REQUESTED, RESUME_REQUESTED, REQUIREMENTS_DRAFTED})
 
 
 class Supervisor:
@@ -48,18 +49,18 @@ class Supervisor:
         self,
         graph: WorkGraph,
         catalog: EventCatalog,
-        handlers: Mapping[str, Handler],
+        team: Team,
         *,
         max_runs: int,
     ) -> None:
-        if missing := NAMED_BY_THE_SUPERVISOR - catalog.events.keys():
+        if missing := NAMED_EVENTS - catalog.events.keys():
             raise ValueError(CATALOG_MISSING.format(events=sorted(missing)))
         supervised = {name for name, spec in catalog.events.items() if spec.handler == SUPERVISOR}
         if supervised != SUPERVISOR_HANDLED:
             raise ValueError(CATALOG_MISMATCH.format(events=sorted(SUPERVISOR_HANDLED)))
         self._graph = graph
         self._catalog = catalog
-        self._handlers = handlers
+        self._team = team
         self._max_runs = max_runs
         self._runs: dict[int, tuple[Event, asyncio.Task[None]]] = {}
         self._wake = asyncio.Event()
@@ -131,7 +132,7 @@ class Supervisor:
                 await self._supervise(event)
         free = self._max_runs - len(self._runs)
         if not self._halted and free > 0:
-            startable = [event for event in queued if event.handler in self._handlers]
+            startable = [e for e in queued if e.handler and self._team.handler(e.handler)]
             running = [event for event, _ in self._runs.values()]
             waiting = await self._awaiting_reply()
             for event in pick(startable, running=running, waiting=waiting, now=now, slots=free):
@@ -154,17 +155,20 @@ class Supervisor:
 
     async def _start(self, event: Event) -> None:
         name = event.handler or ""
+        handler = self._team.handler(name)
+        if handler is None:
+            return
         await self._graph.start(event.id)
-        self._runs[event.id] = (event, asyncio.create_task(self._run(event, name)))
+        self._runs[event.id] = (event, asyncio.create_task(self._run(event, name, handler)))
 
-    async def _run(self, event: Event, name: str) -> None:
+    async def _run(self, event: Event, name: str, handler: Handler) -> None:
         with structlog.contextvars.bound_contextvars(run_id=uuid4().hex, event_id=event.id):
             try:
                 rule_outcome = await self._rule_outcome(event)
                 if rule_outcome is not None:
                     await self.emit(rule_outcome, SUPERVISOR, handled=event)
                 else:
-                    outcome = await self._handlers[name].handle(event)
+                    outcome = await handler.handle(event)
                     self._check_outcome(outcome, event, name)
                     await self.emit(outcome, name, handled=event)
             except asyncio.CancelledError:
@@ -198,7 +202,8 @@ class Supervisor:
             len(handled) == 2
             and len(others) == 1
             and others[0].with_deferral
-            and others[0].handler == NamedAgent(agent=name)
+            and isinstance(others[0].handler, NamedAgent)
+            and self._team.resolve(others[0].handler.agent) == name
         ):
             return
         raise InvalidOutcomeError
@@ -254,7 +259,9 @@ class Supervisor:
                 latest = [e for e in assignments if e.task == emitted.task][-1:]
                 name = latest[0].payload.get("assignee") if latest else None
         # Only the catalog's own supervisor route reaches the supervisor's rules; nothing goes to
-        # the user.
+        # the user, nor to an agent the project doesn't have.
         if not isinstance(name, str) or name in {SUPERVISOR, USER}:
             raise InvalidOutcomeError
-        return name
+        if (resolved := self._team.resolve(name)) is None:
+            raise InvalidOutcomeError
+        return resolved

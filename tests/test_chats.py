@@ -1,6 +1,7 @@
 import asyncio
 import json
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -29,8 +30,16 @@ from asf_project_runtime.interactions.kinds import ASK_USER
 from asf_project_runtime.sandboxes.base import SandboxRunner
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
-from asf_project_runtime.tools.catalog import project_tools
-from conftest import FakeSandboxRunner, Start, project_runtime_app, replying, scripted
+from asf_project_runtime.workgraph.base import Emitted
+from conftest import (
+    FakeSandboxRunner,
+    Reply,
+    Start,
+    project_runtime_app,
+    replying,
+    scripted,
+    tool_registry,
+)
 from fastapi import routing
 from fastapi.testclient import TestClient
 from opensandbox_fake import FakeOpenSandbox
@@ -724,17 +733,69 @@ def test_a_missing_sandbox_fails_only_the_tool_call(start: Start) -> None:
     assert types(response)[-1] == "RUN_FINISHED"
 
 
-def pm(model: Model, store: SqliteConversationStore) -> ServedAgent:
+@dataclass
+class RecordingSink:
+    emitted: list[tuple[Sequence[Emitted], str]] = field(default_factory=list)
+
+    async def emit(self, emitted: Sequence[Emitted], emitted_by: str) -> None:
+        self.emitted.append((emitted, emitted_by))
+
+
+def pm(
+    model: Model, store: SqliteConversationStore, definition: dict[str, Any] = PM
+) -> ServedAgent:
     capabilities = project_capabilities(FakeSandboxRunner(Path("unused")))
-    engine = Engine(model, project_tools(), capabilities, store)
-    return ServedAgent(PublishedAgent.model_validate(PM), engine)
+    engine = Engine(model, tool_registry(), capabilities, store)
+    return ServedAgent(PublishedAgent.model_validate(definition), engine)
 
 
-async def start_turn(agent: ServedAgent, text: str) -> AsyncGenerator[BaseEvent]:
+async def start_turn(
+    agent: ServedAgent, text: str, sink: RecordingSink | None = None
+) -> AsyncGenerator[BaseEvent]:
     run_input = AGUIAdapter.build_run_input(json.dumps(turn(user(text))).encode())
     [message] = run_input.messages
     assert isinstance(message, UserMessage)
-    return await service.start_chat(agent, run_input, message)
+    return await service.start_chat(agent, run_input, message, sink or RecordingSink())
+
+
+DRAFT = {"document": "docs/requirements/booking.sdoc", "commit": "r1", "changed_ids": []}
+DRAFTING_PM = PM | {"tools": ["record_requirements_draft"]}
+
+
+def drafting(after: Reply) -> FunctionModel:
+    def reply(messages: list[ModelMessage], info: AgentInfo) -> str | ToolCallPart:
+        if any(isinstance(part, ToolReturnPart) for m in messages for part in m.parts):
+            return after(messages, info)
+        return ToolCallPart("record_requirements_draft", DRAFT)
+
+    return replying(reply)
+
+
+async def test_a_saved_turn_appends_the_events_its_tools_emitted(tmp_path: Path) -> None:
+    store = SqliteConversationStore(database=tmp_path / "chat.sqlite")
+    sink = RecordingSink()
+    agent = pm(drafting(lambda _m, _i: "Drafted."), store, DRAFTING_PM)
+    events = [event async for event in await start_turn(agent, "Hi", sink)]
+    assert events[-1].type == "RUN_FINISHED"
+    [(emitted, emitted_by)] = sink.emitted
+    assert [(e.type, e.payload) for e in emitted] == [("pm.requirements.drafted", DRAFT)]
+    assert emitted_by == PM["name"]
+
+
+async def test_a_failed_turn_appends_nothing(tmp_path: Path) -> None:
+    def fail(_messages: list[ModelMessage], _info: AgentInfo) -> str:
+        raise ModelHTTPError.for_category(
+            ModelServerError, status_code=503, model_name="m", body=UPSTREAM_BODY
+        )
+
+    store = SqliteConversationStore(database=tmp_path / "chat.sqlite")
+    sink = RecordingSink()
+    events = [
+        event
+        async for event in await start_turn(pm(drafting(fail), store, DRAFTING_PM), "Hi", sink)
+    ]
+    assert events[-1].type == "RUN_ERROR"
+    assert sink.emitted == []
 
 
 async def test_a_turn_cut_off_midway_is_not_saved(tmp_path: Path) -> None:

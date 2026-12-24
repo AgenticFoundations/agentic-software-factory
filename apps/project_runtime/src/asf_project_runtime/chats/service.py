@@ -13,6 +13,7 @@ from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
 from asf_project_runtime.chats.errors import AgentCannotChatError, EmptyMessageError
 from asf_project_runtime.chats.event_stream import ChatEventStream
 from asf_project_runtime.engine.engine import RunRequest
+from asf_project_runtime.tools.outbox import EventSink, Outbox
 
 type Turn = UserMessage | list[ToolMessage]
 
@@ -31,8 +32,9 @@ def chat_agent(registry: AgentRegistry, agent_id: UUID) -> ServedAgent:
 
 
 async def start_chat(
-    agent: ServedAgent, run_input: RunAgentInput, turn: Turn
+    agent: ServedAgent, run_input: RunAgentInput, turn: Turn, sink: EventSink
 ) -> AsyncGenerator[BaseEvent]:
+    outbox = Outbox()
     run = await agent.start_run(
         RunRequest(
             conversation_id=run_input.thread_id,
@@ -42,9 +44,10 @@ async def start_chat(
             responses={}
             if isinstance(turn, UserMessage)
             else {response.tool_call_id: _response(response) for response in turn},
+            outbox=outbox,
         )
     )
-    return _events(run_input, run)
+    return _events(run_input, run, _Flush(outbox, sink, agent.definition.name))
 
 
 async def history(agent: ServedAgent, thread_id: str) -> Chat:
@@ -82,8 +85,15 @@ def _response(message: ToolMessage) -> str | None:
     return message.content if isinstance(message.content, str) else ""
 
 
+@dataclass(frozen=True)
+class _Flush:
+    outbox: Outbox
+    sink: EventSink
+    agent: str
+
+
 async def _events(
-    run_input: RunAgentInput, run: AsyncGenerator[NativeEvent]
+    run_input: RunAgentInput, run: AsyncGenerator[NativeEvent], flush: _Flush
 ) -> AsyncGenerator[BaseEvent]:
     # Both closed at once when the client goes away, so the run stops then rather than whenever
     # the generators are collected.
@@ -94,6 +104,8 @@ async def _events(
                 yield event
         finally:
             await _close(events)
+    if flush.outbox.saved and flush.outbox.emitted:
+        await flush.sink.emit(flush.outbox.emitted, flush.agent)
 
 
 async def _close(events: AsyncIterator[object]) -> None:

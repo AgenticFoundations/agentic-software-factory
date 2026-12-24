@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -15,6 +16,9 @@ from asf_control_plane.main import create_app, run_reconciler
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_project_runtime.api import dependencies as runtime_dependencies
 from asf_project_runtime.main import create_app as create_runtime_app
+from asf_project_runtime.tools.catalog import project_tools
+from asf_project_runtime.tools.tool_registry import ToolRegistry
+from asf_project_runtime.workgraph.sqlite import SqliteWorkGraph
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
@@ -180,3 +184,11 @@ class FakeSandboxRunner:
         self.asked.append(last_used)
         self.root.mkdir(parents=True, exist_ok=True)
         return ClosingLocalWorkspace(self.root, self.closed)
+
+
+DRAFT_TIMEOUT = timedelta(hours=1)
+
+
+def tool_registry(graph_path: Path = Path("unused.sqlite")) -> ToolRegistry:
+    """The project's tools; a graph read only when a tool reads it."""
+    return project_tools(SqliteWorkGraph(graph_path), lambda: DRAFT_TIMEOUT)

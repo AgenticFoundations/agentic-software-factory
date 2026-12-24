@@ -2,6 +2,12 @@ HALT_REQUESTED = "user.project.halt_requested"
 RESUME_REQUESTED = "user.project.resume_requested"
 REQUIREMENTS_DRAFTED = "pm.requirements.drafted"
 REQUIREMENTS_FINALIZED = "pm.requirements.finalized"
+QUESTION_OPENED = "pm.question.opened"
+QUESTION_RESOLVED = "pm.question.resolved"
+DESIGN_DRAFTED = "architect.design.drafted"
+DESIGN_CHANGES_REQUESTED = "challenger.design.changes_requested"
+DESIGN_APPROVED = "challenger.design.approved"
+DESIGN_FINALIZED = "architect.design.finalized"
 TASK_ASSIGNED = "manager.task.assigned"
 TASK_DELETED = "manager.task.deleted"
 TASK_READY_FOR_REVIEW = "developer.task.ready_for_review"
@@ -10,13 +16,19 @@ ESCALATION_RAISED = "any.escalation.raised"
 ESCALATION_ANSWERED = "any.escalation.answered"
 ESCALATION_DEFERRED = "any.escalation.deferred"
 
-# The events the supervisor's own rules handle.
-SUPERVISOR_HANDLED = frozenset({HALT_REQUESTED, RESUME_REQUESTED, REQUIREMENTS_DRAFTED})
 # The catalog must define every event the code names.
-NAMED_BY_THE_SUPERVISOR = frozenset(
+NAMED_EVENTS = frozenset(
     {
-        *SUPERVISOR_HANDLED,
+        HALT_REQUESTED,
+        RESUME_REQUESTED,
+        REQUIREMENTS_DRAFTED,
         REQUIREMENTS_FINALIZED,
+        QUESTION_OPENED,
+        QUESTION_RESOLVED,
+        DESIGN_DRAFTED,
+        DESIGN_CHANGES_REQUESTED,
+        DESIGN_APPROVED,
+        DESIGN_FINALIZED,
         TASK_ASSIGNED,
         TASK_DELETED,
         TASK_READY_FOR_REVIEW,

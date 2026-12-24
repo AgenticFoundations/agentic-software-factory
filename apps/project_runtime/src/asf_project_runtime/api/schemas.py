@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -36,6 +37,31 @@ class ProjectAgentList(BaseModel):
     """The agents the runtime serves."""
 
     items: list[ProjectAgent] = Field(description="Agents ordered by name.")
+
+
+class OpenQuestion(BaseModel):
+    """A question the product manager keeps to go through with the user."""
+
+    id: int = Field(description="The question's id, unique in the project.", examples=[42])
+    question: str = Field(
+        description="The question, in the user's words.",
+        examples=["Should members be able to book for a guest?"],
+    )
+    provisional_answer: str | None = Field(
+        description="What the product manager decided for now so the work goes on; `null` if "
+        "nothing yet.",
+        examples=["Not for now: members book only for themselves."],
+    )
+    asked_at: datetime = Field(
+        description="When it was asked, in ISO 8601 with its UTC offset.",
+        examples=["2026-12-24T12:00:00Z"],
+    )
+
+
+class OpenQuestionList(BaseModel):
+    """The open questions."""
+
+    items: list[OpenQuestion] = Field(description="Open questions, oldest first.")
 
 
 AG_UI_MESSAGE = {

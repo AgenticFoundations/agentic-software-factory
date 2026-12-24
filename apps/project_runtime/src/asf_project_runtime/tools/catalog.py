@@ -1,11 +1,37 @@
-from asf_contracts.tools import GET_CURRENT_TIME
+from collections.abc import Callable
+from datetime import timedelta
+from typing import Any
+
+from asf_contracts.tools import GET_CURRENT_TIME, ToolName
 from pydantic_ai.toolsets import FunctionToolset
 
+from asf_project_runtime.tools import design, escalations
 from asf_project_runtime.tools.clock import get_current_time
+from asf_project_runtime.tools.outbox import Outbox
+from asf_project_runtime.tools.questions import QuestionTools
+from asf_project_runtime.tools.requirements import RequirementsTools
 from asf_project_runtime.tools.tool_registry import ToolRegistry
+from asf_project_runtime.workgraph.base import WorkGraph
 
 
-def project_tools() -> ToolRegistry:
+def project_tools(graph: WorkGraph, draft_timeout: Callable[[], timedelta]) -> ToolRegistry:
+    requirements = RequirementsTools(draft_timeout)
+    questions = QuestionTools(graph)
+    functions: dict[ToolName, Callable[..., Any]] = {
+        GET_CURRENT_TIME: get_current_time,
+        "record_requirements_draft": requirements.record_requirements_draft,
+        "finalize_requirements": requirements.finalize_requirements,
+        "open_question": questions.open_question,
+        "list_open_questions": questions.list_open_questions,
+        "resolve_question": questions.resolve_question,
+        "raise_escalation": escalations.raise_escalation,
+        "answer_escalation": escalations.answer_escalation,
+        "submit_design": design.submit_design,
+        "finalize_design": design.finalize_design,
+        "approve_design": design.approve_design,
+        "request_design_changes": design.request_design_changes,
+    }
     registry = ToolRegistry()
-    registry.register(GET_CURRENT_TIME, lambda: FunctionToolset([get_current_time]))
+    for name, function in functions.items():
+        registry.register(name, lambda function=function: FunctionToolset[Outbox]([function]))
     return registry
