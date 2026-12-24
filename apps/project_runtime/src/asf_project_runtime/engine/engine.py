@@ -62,7 +62,7 @@ class RunRequest:
     # `None` declines. An open interaction without a response is declined, or superseded by the
     # prompt when there is one.
     responses: Mapping[str, str | None] = field(default_factory=dict[str, str | None])
-    work: RunWork = field(default_factory=RunWork)
+    run_work: RunWork = field(default_factory=RunWork)
     # A run nobody watches can't ask the user, so it gets no `chat` and works on its own.
     attended: bool = True
 
@@ -151,14 +151,14 @@ class Engine:
                 conversation_id=None if conversation is not None else request.conversation_id,
                 run_id=request.run_id,
                 deferred_tool_results=results,
-                deps=request.work,
+                deps=request.run_work,
                 timeout=RUN_SECONDS,
                 usage_limits=UsageLimits(request_limit=carried + RUN_REQUESTS),
             ) as events:
                 async for event in events:
                     if isinstance(event, AgentRunResultEvent):
                         await self._save(agent, event.result)
-                        request.work.saved = True
+                        request.run_work.saved = True
                     yield event
 
     async def _save(self, agent: PublishedAgent, result: AgentRunResult[Any]) -> None:

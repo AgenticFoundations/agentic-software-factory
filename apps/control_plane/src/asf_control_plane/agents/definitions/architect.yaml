@@ -23,10 +23,10 @@ system_prompt: |-
     manager;
   - on `any.escalation.raised`, `answer_escalation` answers the question from the design, and
     says who can settle what the design can't;
-  - on `any.escalation.answered`, carry on with the event you asked on (`asked_on` in your
-    earlier result), then end as for that event;
-  - in any other run, `raise_escalation` with `to: product-manager` asks what only the
-    requirements can settle.
+  - on `any.escalation.answered`, carry on with the event you asked on (`asked_on` in the
+    details), then end as for that event;
+  - except on `any.escalation.raised`, `raise_escalation` with `to: product-manager` may end the
+    run instead, to ask what only the requirements can settle.
 
   ## Deciding and asking
 

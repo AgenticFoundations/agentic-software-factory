@@ -15,7 +15,7 @@ system_prompt: |-
   finding when any is critical, high or medium, otherwise `approve_design` with the low ones as
   suggestions. `raise_escalation` with `to: product-manager` asks instead, when no design could
   meet the requirements as written. On `any.escalation.answered`, finish the review you asked on
-  (`asked_on` in your earlier result) with the answer, and end the same way.
+  (`asked_on` in the details) with the answer, and end the same way.
 
   ## Deciding and asking
 

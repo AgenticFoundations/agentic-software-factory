@@ -44,7 +44,7 @@ def chat_agent(registry: AgentRegistry, agent_id: UUID) -> ServedAgent:
 async def start_chat(
     agent: ServedAgent, run_input: RunAgentInput, turn: Turn, sink: EventSink
 ) -> AsyncGenerator[BaseEvent]:
-    work = RunWork()
+    run_work = RunWork()
     run = await agent.start_run(
         RunRequest(
             conversation_id=run_input.thread_id,
@@ -54,10 +54,10 @@ async def start_chat(
             responses={}
             if isinstance(turn, UserMessage)
             else {response.tool_call_id: _response(response) for response in turn},
-            work=work,
+            run_work=run_work,
         )
     )
-    return _events(run_input, run, work, sink, agent.definition.name)
+    return _events(run_input, run, run_work, sink, agent.definition.name)
 
 
 async def history(agent: ServedAgent, thread_id: str) -> Chat:
@@ -98,7 +98,7 @@ def _response(message: ToolMessage) -> str | None:
 async def _events(
     run_input: RunAgentInput,
     run: AsyncGenerator[NativeEvent],
-    work: RunWork,
+    run_work: RunWork,
     sink: EventSink,
     agent: str,
 ) -> AsyncGenerator[BaseEvent]:
@@ -115,14 +115,14 @@ async def _events(
     finally:
         # Even once the client has gone, which cancels the stream: the turn is saved, so its
         # events belong to the work.
-        if work.saved and work.emitted:
+        if run_work.saved and run_work.emitted:
             with anyio.CancelScope(shield=True):
-                await _flush(work, sink, agent)
+                await _flush(run_work, sink, agent)
 
 
-async def _flush(work: RunWork, sink: EventSink, agent: str) -> None:
+async def _flush(run_work: RunWork, sink: EventSink, agent: str) -> None:
     try:
-        await sink.emit(work.emitted, agent)
+        await sink.emit(run_work.emitted, agent)
     except Exception:
         # The user has seen the turn finish; the stream still ends cleanly.
         log.exception("chat_events_lost", log_id="b07c52", agent=agent)

@@ -44,7 +44,7 @@ class AgentHandler:
         self._resolve = resolve
 
     async def handle(self, event: Event) -> Sequence[Emitted]:
-        work = RunWork(event=event, resolve=self._resolve)
+        run_work = RunWork(event=event, resolve=self._resolve)
         run = await self._agent.start_run(
             RunRequest(
                 # A new conversation for every run, kept so each run can be read back.
@@ -52,13 +52,13 @@ class AgentHandler:
                 run_id=uuid4().hex,
                 parent_run_id=None,
                 prompt=await self._prompt(event),
-                work=work,
+                run_work=run_work,
                 attended=False,
             )
         )
         async for _ in run:
             pass
-        return work.emitted
+        return run_work.emitted
 
     async def _prompt(self, event: Event) -> str:
         lines = [f"Event {event.id} arrived for you: {event.type}, from {event.emitted_by}."]

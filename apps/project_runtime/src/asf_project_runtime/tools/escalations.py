@@ -11,11 +11,6 @@ NOBODY = (
     "No one in the team is `{to}`; name a role's key, such as `architect` or `product-manager`."
 )
 NOT_ON_ESCALATION = "Your run isn't on an escalation; only a run on one answers it."
-# Its asker waits for this run's answer, which a question passed on would never bring.
-PASSED_ON = (
-    "Answer the escalation with `answer_escalation`, from what you know, and say in your answer "
-    "who can settle what you can't."
-)
 
 
 async def raise_escalation(
@@ -34,18 +29,20 @@ async def raise_escalation(
 
     Your work goes on in a new run once they answer.
     """
-    work, event = ctx.deps, ctx.deps.event
-    if event is not None and event.type == ESCALATION_RAISED:
-        raise ModelRetry(PASSED_ON)
-    if work.resolve is not None and work.resolve(to) is None:
+    run_work, event = ctx.deps, ctx.deps.event
+    if run_work.resolve is not None and run_work.resolve(to) is None:
         raise ModelRetry(NOBODY.format(to=to))
     payload: dict[str, JsonValue] = {"to": to, "question": question}
     task = None
     if event is not None:
-        # The answer comes back in a new run, which sees the work it was asked from here.
-        payload["asked_on"] = {"type": event.type, "payload": dict(event.payload)}
+        # The answer carries the work it was asked on, so its run can carry on with it; asked
+        # again on an answer, it is still that same work.
+        asked_on = {"type": event.type, "payload": dict(event.payload)}
+        if event.type == ESCALATION_ANSWERED:
+            asked_on = event.payload.get("asked_on")
+        payload["asked_on"] = asked_on
         task = event.task
-    return work.hand_on(Emitted(ESCALATION_RAISED, task=task, payload=payload))
+    return run_work.hand_on(Emitted(ESCALATION_RAISED, task=task, payload=payload))
 
 
 async def answer_escalation(
@@ -56,5 +53,9 @@ async def answer_escalation(
     escalation = ctx.deps.event
     if escalation is None or escalation.type != ESCALATION_RAISED:
         raise ModelRetry(NOT_ON_ESCALATION)
-    payload: dict[str, JsonValue] = {"reply_to": escalation.id, "answer": answer}
+    payload: dict[str, JsonValue] = {
+        "reply_to": escalation.id,
+        "answer": answer,
+        "asked_on": escalation.payload.get("asked_on"),
+    }
     return ctx.deps.hand_on(Emitted(ESCALATION_ANSWERED, task=escalation.task, payload=payload))

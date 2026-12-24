@@ -209,8 +209,9 @@ async def test_an_escalation_to_a_role_is_answered_by_the_agent_in_that_role(
         (answer,) = await wait_for(graph, "any.escalation.answered")
     (raised,) = await graph.find(types=["any.escalation.raised"])
     assert (raised.handler, answer.handler) == ("product-manager-1", "architect-1")
-    assert answer.payload == {"reply_to": raised.id, "answer": "All."}
-    assert raised.payload["asked_on"] == {"type": "pm.requirements.finalized", "payload": {}}
+    asked_on = {"type": "pm.requirements.finalized", "payload": {}}
+    assert raised.payload["asked_on"] == asked_on
+    assert answer.payload == {"reply_to": raised.id, "answer": "All.", "asked_on": asked_on}
     # Nobody reads the run, so it can't ask the user.
     assert all("ask_user_question" not in tools for tools in offered)
 
@@ -252,11 +253,11 @@ async def test_a_challenger_sending_back_only_low_findings_is_told_to_approve(
 
 
 def test_a_run_hands_the_work_on_once() -> None:
-    work = RunWork()
-    work.hand_on(Emitted("architect.design.drafted"))
+    run_work = RunWork()
+    run_work.hand_on(Emitted("architect.design.drafted"))
     with pytest.raises(ModelRetry):
-        work.hand_on(Emitted("architect.design.drafted"))
-    assert len(work.emitted) == 1
+        run_work.hand_on(Emitted("architect.design.drafted"))
+    assert len(run_work.emitted) == 1
 
 
 def pm(tmp_path: Path, script: Script) -> ServedAgent:
@@ -269,20 +270,22 @@ def calling(call: ToolCallPart) -> Script:
     return lambda _role, told: call if told == "Go." else None
 
 
-async def run(agent: ServedAgent, work: RunWork, run_id: str = "r1") -> None:
+async def run(agent: ServedAgent, run_work: RunWork, run_id: str = "r1") -> None:
     request = RunRequest(
-        conversation_id=run_id, run_id=run_id, parent_run_id=None, prompt="Go.", work=work
+        conversation_id=run_id, run_id=run_id, parent_run_id=None, prompt="Go.", run_work=run_work
     )
     async for _ in await agent.start_run(request):
         pass
 
 
 async def test_a_draft_waits_the_projects_timeout(tmp_path: Path) -> None:
-    work = RunWork()
+    run_work = RunWork()
     before = datetime.now(UTC)
-    await run(pm(tmp_path, calling(ToolCallPart("record_requirements_draft", REQUIREMENTS))), work)
-    (draft,) = work.emitted
-    assert (draft.type, draft.payload, work.saved) == (
+    await run(
+        pm(tmp_path, calling(ToolCallPart("record_requirements_draft", REQUIREMENTS))), run_work
+    )
+    (draft,) = run_work.emitted
+    assert (draft.type, draft.payload, run_work.saved) == (
         "pm.requirements.drafted",
         REQUIREMENTS,
         True,
@@ -292,9 +295,9 @@ async def test_a_draft_waits_the_projects_timeout(tmp_path: Path) -> None:
 
 
 async def test_the_user_confirming_finalizes_the_requirements(tmp_path: Path) -> None:
-    work = RunWork()
-    await run(pm(tmp_path, calling(ToolCallPart("finalize_requirements", REQUIREMENTS))), work)
-    assert [(e.type, e.payload, e.not_before) for e in work.emitted] == [
+    run_work = RunWork()
+    await run(pm(tmp_path, calling(ToolCallPart("finalize_requirements", REQUIREMENTS))), run_work)
+    assert [(e.type, e.payload, e.not_before) for e in run_work.emitted] == [
         ("pm.requirements.finalized", REQUIREMENTS, None)
     ]
 
@@ -334,37 +337,67 @@ def on(event_type: str, payload: Mapping[str, JsonValue] | None = None) -> RunWo
     return RunWork(event=event, resolve=lambda name: name)
 
 
-async def test_requirements_change_only_in_the_chat(tmp_path: Path) -> None:
-    work = on("any.escalation.raised")
-    await run(pm(tmp_path, calling(ToolCallPart("record_requirements_draft", REQUIREMENTS))), work)
-    assert work.emitted == []
+@pytest.mark.parametrize("tool", ["record_requirements_draft", "finalize_requirements"])
+async def test_requirements_change_only_in_the_chat(tmp_path: Path, tool: str) -> None:
+    run_work = on("any.escalation.raised")
+    await run(pm(tmp_path, calling(ToolCallPart(tool, REQUIREMENTS))), run_work)
+    assert run_work.emitted == []
 
 
-async def test_an_escalation_is_answered_not_passed_on(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "other",
+    [
+        pytest.param(
+            ToolCallPart("raise_escalation", {"to": "qa", "question": "Which browsers?"}),
+            id="passed-on",
+        ),
+        pytest.param(ToolCallPart("submit_design", DOCUMENT), id="design-changed-instead"),
+    ],
+)
+async def test_a_run_on_an_escalation_ends_by_answering_it(
+    tmp_path: Path, other: ToolCallPart
+) -> None:
     def answer(_role: str, told: str) -> ToolCallPart:
         if "answer_escalation" in told:
             return ToolCallPart("answer_escalation", {"answer": "Ask QA about the rest."})
-        return ToolCallPart("raise_escalation", {"to": "qa", "question": "Which browsers?"})
+        return other
 
     architect = ServedAgent(PublishedAgent.model_validate(TEAM[0]), engine(tmp_path, answer))
-    work = on("any.escalation.raised")
-    await run(architect, work)
-    assert [(e.type, e.payload) for e in work.emitted] == [
-        ("any.escalation.answered", {"reply_to": 7, "answer": "Ask QA about the rest."})
-    ]
+    asked_on = {"type": "architect.design.drafted", "payload": DOCUMENT}
+    run_work = on("any.escalation.raised", {"to": "architect", "asked_on": asked_on})
+    await run(architect, run_work)
+    reply = {"reply_to": 7, "answer": "Ask QA about the rest.", "asked_on": asked_on}
+    assert [(e.type, e.payload) for e in run_work.emitted] == [("any.escalation.answered", reply)]
+
+
+async def test_asking_again_on_an_answer_keeps_the_work_it_was_asked_on(tmp_path: Path) -> None:
+    question = {"to": "product-manager", "question": "And refunds?"}
+    architect = ServedAgent(
+        PublishedAgent.model_validate(TEAM[0]),
+        engine(tmp_path, lambda _role, _told: ToolCallPart("raise_escalation", question)),
+    )
+    asked_on = {"type": "pm.requirements.finalized", "payload": REQUIREMENTS}
+    run_work = on(
+        "any.escalation.answered", {"reply_to": 3, "answer": "Members.", "asked_on": asked_on}
+    )
+    await run(architect, run_work)
+    (raised,) = run_work.emitted
+    assert raised.payload == {**question, "asked_on": asked_on}
 
 
 async def test_only_a_run_on_an_escalation_answers_one(tmp_path: Path) -> None:
-    work = RunWork()
-    await run(pm(tmp_path, calling(ToolCallPart("answer_escalation", {"answer": "Yes."}))), work)
-    assert work.emitted == []
+    run_work = RunWork()
+    await run(
+        pm(tmp_path, calling(ToolCallPart("answer_escalation", {"answer": "Yes."}))), run_work
+    )
+    assert run_work.emitted == []
 
 
 async def test_only_an_open_question_can_be_resolved(tmp_path: Path) -> None:
     answer = {"question_id": 7, "answer": "Yes."}
-    work = RunWork()
-    await run(pm(tmp_path, calling(ToolCallPart("resolve_question", answer))), work)
-    assert work.emitted == []
+    run_work = RunWork()
+    await run(pm(tmp_path, calling(ToolCallPart("resolve_question", answer))), run_work)
+    assert run_work.emitted == []
 
 
 def test_the_open_questions_are_listed_oldest_first(tmp_path: Path) -> None:
