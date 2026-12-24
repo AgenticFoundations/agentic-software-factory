@@ -22,7 +22,7 @@ An agent is a PydanticAI `Agent` built from its definition: its system prompt as
 
 ## Chat
 
-The user talks to the product manager in chat (the greeting agent also chats, to show that an agent's instructions reach the model); it collects the business requirements, asks the user plain questions through `ask_user_question`, and keeps the requirements as documents in the project's repository with its requirements skills. Only agents with the `chat` capability chat. Other agents work on issues through the supervisor, which does not use AG-UI.
+The user talks to the product manager in chat (the greeting agent also chats, to show that an agent's instructions reach the model); it collects the business requirements, asks the user plain questions through `ask_user_question`, and keeps the requirements as documents in the project's repository with its requirements skills. Only agents with the `chat` capability chat. Other agents work on events through the supervisor, which does not use AG-UI.
 
 Chat is plain AG-UI over server-sent events: a turn carries what the user typed (one `user` message, the run's prompt) or their responses to the agent's questions (one `tool` message per question), and becomes a run of the agent under the turn's `runId`; PydanticAI's AG-UI event stream turns the run's events back into AG-UI. The stream is the run, and the conversation store is the only state. The store is the Harness `SqliteConversationStore` in the runtime's data folder, on the project's `data` volume, so history survives the pod being replaced. The client names the run it continues from as `parentRunId` (the last run when it loaded the conversation, or its own previous turn once that ended in `RUN_FINISHED`); a mismatch is refused with 409 and the client reloads, and a run id the conversation already has is refused too. Loading a conversation returns its messages as JSON, each under an id the store keeps for good, and its last run. The history is loaded from the store, scoped to the agent, so a thread under another agent is refused as not found, like one never started. A turn is saved only when it finishes: one cut off by a closed connection or a failure leaves no trace, and the client sends it again. A new message while a question is open supersedes the question. Two turns at once on one thread both run; the second to finish is refused when it saves. Each turn has its own time and step budget. A keep-alive comment every 15 seconds holds the connection while the agent works. Failures arrive as a `RUN_ERROR` with a fixed message, never the library's or the gateway's own text.
 
@@ -156,30 +156,62 @@ One process, one event loop. Layers, highest first — a layer never imports one
 
 ## Work loop
 
-Agents work by events: each run handles one event and ends by emitting the next ones. The events table is the work graph; the board and the timeline are read from it. The catalog (`loop/catalog.yaml`) lists every event: its priority (0 runs first) and its handler, an agent, the agent a payload field names, the agent that raised the escalation a reply answers, the task's developer, or a supervisor rule. An event without a handler is a record: it shows, and nobody acts on it. Adding an event or changing who handles it is a catalog entry.
+Agents work by events: each run handles one event and ends by emitting the next ones. The events table is the work graph; the board and the timeline will be read from it (planned). The catalog (`loop/catalog.yaml`) lists every event: its priority (0 runs first) and its handler, an agent, the agent a payload field names, the agent that raised the escalation a reply answers, the task's developer, or a supervisor rule. An event without a handler is a record: it shows, and nobody acts on it. Adding an event or changing who handles it is a catalog entry; the supervisor refuses, at startup, a catalog that leaves out an event its rules use.
 
-The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler (records besides it are free), or with a deferral plus the deferring agent's own reopened work; anything else, or a failed run, leaves the event to run again a minute later. Runs are all or nothing: one cut off by a stop or a restart runs again from its start. Its own rules handle a few events without a run:
+```mermaid
+erDiagram
+    EVENTS {
+        int id PK "ascending in append order"
+        string type "pm.requirements.drafted, ..."
+        string status "queued, running or done"
+        string emitted_by "an agent, user or supervisor"
+        string handler "an agent or supervisor; none for a record"
+        int priority "0 runs first"
+        string task "the task it concerns, if any"
+        json payload
+        datetime not_before "not handled before"
+        datetime created_at
+    }
+```
 
-- stop and resume, from the control plane: a stop cancels the run going and starts nothing new until resume; it holds across restarts;
+The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler (records besides it are free), or with a deferral plus the deferring agent's own reopened work; anything else, an event routed to nobody, or a failed run leaves the event to run again a minute later. Runs are all or nothing: one cut off by a halt or a restart runs again from its start. The loop never polls: it wakes on every append and when the next `not_before` comes.
+
+```mermaid
+flowchart LR
+    wake(["append, or the next not_before"]) --> rules["supervisor rules:<br/>halt, resume, draft timeout"]
+    rules --> pick["pick rule"]
+    pick --> run["handler's run"]
+    run --> check{"outcome valid?"}
+    check -->|"yes"| append["append the outcome,<br/>the event done"]
+    check -->|"no, or the run failed"| retry["event queued again,<br/>due in a minute"]
+    append --> wake
+```
+
+The supervisor's own rules decide a few events in place of a run:
+
+- halt and resume, from the control plane: a halt cancels the runs going and starts nothing new until resume; it holds across restarts;
 - a requirements draft whose timeout passed is finalized as written, unless a newer draft or a finalize came after it;
 - a commit the Architect already approved goes straight to QA;
 - an event about a deleted task is done with no effect.
 
-A schedule appends an event every so many of another kind, in the same append: every fifth completed task schedules an architecture review.
+The first two handle their own events directly; the last two take the place of the handler's run when the event comes up. A schedule appends an event every so many of another kind, in the same append: every fifth completed task schedules an architecture review.
 
 ```mermaid
 stateDiagram-v2
     [*] --> queued: appended with a handler
     [*] --> done: appended as a record
+    queued --> done: handled by a supervisor rule
     queued --> running: picked
     running --> done: outcome appended
-    running --> queued: stopped, restarted or failed
+    running --> queued: halted, restarted or failed
 ```
 
 ```mermaid
 flowchart TD
-    q["queued events"] --> due{"due?"}
-    due -->|"no"| wait["waits"]
+    q["queued events"] --> halted{"halted?"}
+    halted -->|"yes"| wait["waits"]
+    halted -->|"no"| due{"due?"}
+    due -->|"no"| wait
     due -->|"yes"| busy{"its handler or its task<br/>has a run going?"}
     busy -->|"yes"| wait
     busy -->|"no"| asked{"its handler waits on<br/>an escalation it raised?"}
@@ -187,11 +219,13 @@ flowchart TD
     asked -->|"no"| order["highest priority first, then oldest,<br/>into the free slots (max_runs_at_once)"]
 ```
 
+Events for a supervisor rule skip the pick rule: they are handled as soon as they are due, halted or not.
+
 ```mermaid
 classDiagram
     class WorkGraph {
         <<interface>>
-        +append(events, finishing) list~Event~
+        +append(events, handled) list~Event~
         +start(event_id)
         +requeue(event_id, not_before)
         +find(status, types) list~Event~
@@ -199,7 +233,7 @@ classDiagram
     class SqliteWorkGraph
     class Supervisor {
         +running()
-        +emit(emitted, emitted_by, finishing) list~Event~
+        +emit(emitted, emitted_by, handled) list~Event~
         +halt()
         +resume()
     }
@@ -219,7 +253,7 @@ classDiagram
     dependencies --> Supervisor : creates
 ```
 
-Chats and the work loop share one limit on model requests at a time (`ASF_MAX_MODEL_REQUESTS`); `ASF_MAX_RUNS_AT_ONCE` sets the loop's slots. Agents handle no events yet, so today the loop runs only the supervisor's rules.
+Chats and the work loop share one limit on model requests at a time (`ASF_MAX_MODEL_REQUESTS_AT_ONCE`); `ASF_MAX_RUNS_AT_ONCE` sets the loop's slots. Agents handle no events yet, so today only the halt, resume and draft timeout rules run.
 
 ## The sandbox image (planned; the control plane still defaults to python:3.12-slim)
 

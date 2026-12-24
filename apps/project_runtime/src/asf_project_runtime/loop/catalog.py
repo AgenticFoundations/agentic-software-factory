@@ -13,23 +13,22 @@ class CatalogModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
-class Agent(CatalogModel):
+class NamedAgent(CatalogModel):
     agent: str
 
 
-class AgentInPayload(CatalogModel):
-    # The payload field that names the agent.
-    agent_in: str
+class AgentFromPayload(CatalogModel):
+    agent_field: str
 
 
-Route = Literal["supervisor", "asker", "task_owner"] | Agent | AgentInPayload
+Route = Literal["supervisor", "asker", "task_assignee"] | NamedAgent | AgentFromPayload
 
 
 class EventSpec(CatalogModel):
     priority: int | None = Field(default=None, ge=0, le=4)
     handler: Route | None = None
     # May come with a deferral, as the deferring agent's own next step.
-    reopens: bool = False
+    with_deferral: bool = False
 
     @model_validator(mode="after")
     def _priority_with_handler(self) -> Self:

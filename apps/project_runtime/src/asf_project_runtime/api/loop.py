@@ -7,13 +7,14 @@ router = APIRouter(tags=["work loop"])
 
 @router.post(
     "/halt",
-    summary="Stop the agents' work",
+    summary="Halt the agents' work",
     description=(
-        "Stops the run going, which runs again from its start on resume, and starts no new "
-        "work until the project resumes. Chats go on."
+        "Records a halt: the runs going are cancelled moments later and run again from their "
+        "start on resume, and no new work starts until then, across restarts too. Halting a "
+        "halted project changes nothing. Chats go on."
     ),
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={204: {"description": "The agents' work stops."}},
+    responses={204: {"description": "The halt is recorded."}},
 )
 async def halt(supervisor: SupervisorDep) -> None:
     await supervisor.halt()
@@ -23,10 +24,11 @@ async def halt(supervisor: SupervisorDep) -> None:
     "/resume",
     summary="Resume the agents' work",
     description=(
-        "Picks up the agents' work where it stopped. Resuming work that runs changes nothing."
+        "Lets the agents' work go on after a halt; a run the halt cut off starts again from its "
+        "start. Resuming work that isn't halted changes nothing."
     ),
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={204: {"description": "The agents' work resumes."}},
+    responses={204: {"description": "The resume is recorded."}},
 )
 async def resume(supervisor: SupervisorDep) -> None:
     await supervisor.resume()

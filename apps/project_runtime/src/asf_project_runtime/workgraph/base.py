@@ -20,7 +20,6 @@ class NewEvent:
     priority: int | None = None
     task: str | None = None
     payload: Mapping[str, JsonValue] = field(default_factory=dict[str, JsonValue])
-    # Not handled before this time.
     not_before: datetime | None = None
 
 
@@ -40,20 +39,21 @@ class Event:
 
 
 class WorkGraph(Protocol):
-    """The project's append-only events: only an event's status ever changes."""
+    """The project's append-only events: only status, and `not_before` on requeue, change."""
 
     async def append(
-        self, events: Sequence[NewEvent], *, finishing: int | None = None
+        self, events: Sequence[NewEvent], *, handled: int | None = None
     ) -> list[Event]:
-        """Adds the events and, in the same transaction, marks `finishing` done."""
+        """Adds the events and, in the same transaction, marks `handled` done."""
         ...
 
-    async def start(self, event_id: int) -> None:
-        """Marks a queued event running."""
-        ...
+    async def start(self, event_id: int) -> None: ...
 
     async def requeue(self, event_id: int, not_before: datetime | None) -> None:
-        """Puts a running event back in the queue, due again at `not_before`."""
+        """Puts a running event back in the queue, due again at `not_before`.
+
+        An event no longer running stays as it is: the run's outcome may have landed first.
+        """
         ...
 
     async def find(

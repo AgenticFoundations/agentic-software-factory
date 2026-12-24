@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
-from asf_project_runtime.loop.catalog import EventCatalog, event_catalog
+from asf_project_runtime.loop.catalog import EventCatalog, EventSpec, event_catalog
 from asf_project_runtime.loop.handler import Emitted
 from asf_project_runtime.loop.pick import pick
 from asf_project_runtime.loop.supervisor import Supervisor
@@ -251,7 +251,28 @@ async def test_each_event_goes_to_its_handler_with_what_its_emitter_wrote(
             id="two-handled-events",
         ),
         pytest.param([Emitted("architect.design.dreamed")], False, id="unknown-event"),
+        pytest.param(
+            [
+                Emitted("any.escalation.deferred", payload={"reply_to": 1}),
+                Emitted("manager.plan.reopened"),
+            ],
+            False,
+            id="deferral-with-another-agents-reopened-work",
+        ),
         pytest.param([Emitted("any.escalation.raised")], False, id="escalation-to-nobody"),
+        pytest.param(
+            [Emitted("any.escalation.raised", payload={"to": "supervisor"})],
+            False,
+            id="escalation-to-the-supervisor",
+        ),
+        pytest.param(
+            [Emitted("any.escalation.answered", payload={"reply_to": 99})],
+            False,
+            id="answer-to-no-escalation",
+        ),
+        pytest.param(
+            [Emitted("qa.task.approved", task="t9")], False, id="review-of-an-unassigned-task"
+        ),
     ],
 )
 async def test_a_run_ends_with_one_handled_event_or_runs_again_later(
@@ -316,7 +337,7 @@ async def test_an_agent_waiting_on_its_escalation_takes_only_the_reply(
     assert [e.type for e in developer.seen] == ["any.escalation.deferred", "manager.task.assigned"]
 
 
-async def test_stop_cancels_the_run_and_resume_runs_it_from_the_start(
+async def test_a_halt_cancels_the_run_and_resume_runs_it_from_the_start(
     graph: SqliteWorkGraph,
 ) -> None:
     gate = asyncio.Event()
@@ -342,7 +363,7 @@ async def _queued(loop: Loop, event_id: int) -> bool:
     return (await loop.get(event_id)).status == "queued"
 
 
-async def test_after_a_restart_unfinished_runs_go_again_and_a_stop_holds(tmp_path: Path) -> None:
+async def test_after_a_restart_unfinished_runs_go_again_and_a_halt_holds(tmp_path: Path) -> None:
     path = tmp_path / "events.sqlite"
     before = SqliteWorkGraph(path)
     (left,) = await before.append(
@@ -353,8 +374,8 @@ async def test_after_a_restart_unfinished_runs_go_again_and_a_stop_holds(tmp_pat
     async with work_loop(SqliteWorkGraph(path), {"architect": architect}) as loop:
         await loop.wait_done(left.id)
         await loop.supervisor.halt()
-        (stop,) = await loop.of_type("user.project.stop_requested")
-        await loop.wait_done(stop.id)
+        (halt,) = await loop.of_type("user.project.halt_requested")
+        await loop.wait_done(halt.id)
     async with work_loop(SqliteWorkGraph(path), {"architect": architect}) as loop:
         (held,) = await loop.emit(Emitted("pm.requirements.finalized"))
         await asyncio.sleep(0.2)
@@ -377,31 +398,53 @@ async def test_a_draft_nobody_confirms_is_finalized_as_written_once_its_timeout_
     assert finalized.created_at >= due
 
 
-async def test_a_newer_draft_leaves_the_older_one_without_effect(graph: SqliteWorkGraph) -> None:
+@pytest.mark.parametrize(
+    "later",
+    [
+        pytest.param(
+            Emitted("pm.requirements.drafted", not_before=datetime.now(UTC) + timedelta(hours=1)),
+            id="newer-draft",
+        ),
+        pytest.param(Emitted("pm.requirements.finalized"), id="confirmed-by-the-user"),
+    ],
+)
+async def test_a_later_draft_or_finalize_leaves_a_draft_without_effect(
+    graph: SqliteWorkGraph, later: Emitted
+) -> None:
     soon = datetime.now(UTC) + timedelta(seconds=0.1)
     async with work_loop(graph, {}) as loop:
-        (older,) = await loop.emit(Emitted("pm.requirements.drafted", not_before=soon))
-        await loop.emit(Emitted("pm.requirements.drafted", not_before=soon + timedelta(hours=1)))
-        await loop.wait_done(older.id)
-    assert await graph.find(types=["pm.requirements.finalized"]) == []
+        (draft,) = await loop.emit(Emitted("pm.requirements.drafted", not_before=soon))
+        await loop.emit(later)
+        await loop.wait_done(draft.id)
+    finalized = await graph.find(types=["pm.requirements.finalized"])
+    assert all(e.emitted_by == "product-manager" for e in finalized)
 
 
-async def test_a_commit_the_architect_approved_goes_straight_to_qa(
-    graph: SqliteWorkGraph,
+@pytest.mark.parametrize(
+    ("commit", "architect_reviews"),
+    [
+        pytest.param("c1", False, id="approved-commit-goes-straight-to-qa"),
+        pytest.param("c2", True, id="new-commit-goes-to-the-architect"),
+    ],
+)
+async def test_the_architect_reviews_each_commit_once(
+    graph: SqliteWorkGraph, commit: str, architect_reviews: bool
 ) -> None:
-    architect = FakeAgent()
+    architect = FakeAgent(lambda _event: [Emitted("architect.task.changes_requested", task="t1")])
     qa = FakeAgent(lambda _event: [Emitted("qa.task.changes_requested", task="t1")])
     async with work_loop(graph, {"architect": architect, "qa": qa}) as loop:
         approval = Emitted("architect.task.approved", task="t1", payload={"commit": "c1"})
         await loop.emit(assigned("t1"), approval, emitted_by="manager")
-        await loop.emit(
-            Emitted("developer.task.ready_for_review", task="t1", payload={"commit": "c1"}),
+        await until(lambda: _seen(qa, 1))
+        (ready,) = await loop.emit(
+            Emitted("developer.task.ready_for_review", task="t1", payload={"commit": commit}),
             emitted_by="developer-1",
         )
-        approvals = await loop.wait_for("architect.task.approved", count=2)
-        await until(lambda: _seen(qa, 2))
-    assert architect.seen == []
-    assert (approvals[1].emitted_by, approvals[1].payload) == ("supervisor", {"commit": "c1"})
+        await loop.wait_done(ready.id)
+        approvals = await loop.of_type("architect.task.approved")
+    assert bool(architect.seen) == architect_reviews
+    reused = [] if architect_reviews else [("supervisor", {"commit": "c1"})]
+    assert [(e.emitted_by, e.payload) for e in approvals[1:]] == reused
 
 
 async def test_work_on_a_deleted_task_ends_without_effect(graph: SqliteWorkGraph) -> None:
@@ -418,35 +461,59 @@ async def test_every_fifth_completed_task_schedules_an_architecture_review(
     graph: SqliteWorkGraph,
 ) -> None:
     async with work_loop(graph, {}) as loop:
-        for task in "1234":
-            await loop.emit(Emitted("developer.task.completed", task=task), emitted_by="dev")
-        assert await loop.of_type("schedule.architecture.review_due") == []
-        fifth, review = await loop.emit(
-            Emitted("developer.task.completed", task="5"), emitted_by="dev"
-        )
-    assert (fifth.task, review.type) == ("5", "schedule.architecture.review_due")
-    assert (review.emitted_by, review.handler) == ("supervisor", "architect")
+        for task in range(1, 11):
+            appended = await loop.emit(
+                Emitted("developer.task.completed", task=str(task)), emitted_by="developer-1"
+            )
+            expected = ["schedule.architecture.review_due"] if task % 5 == 0 else []
+            assert [e.type for e in appended[1:]] == expected
+        reviews = await loop.of_type("schedule.architecture.review_due")
+    assert {(e.emitted_by, e.handler) for e in reviews} == {("supervisor", "architect")}
 
 
-async def test_more_slots_run_different_agents_at_once(graph: SqliteWorkGraph) -> None:
+@pytest.mark.parametrize("slots", [1, 2])
+async def test_no_more_runs_go_at_once_than_the_slots(graph: SqliteWorkGraph, slots: int) -> None:
     gate = asyncio.Event()
     architect = FakeAgent(lambda _event: [Emitted("architect.design.drafted")], gate=gate)
     manager = FakeAgent(lambda _event: [Emitted("manager.plan.reopened")], gate=gate)
-    async with work_loop(graph, {"architect": architect, "manager": manager}, max_runs=2) as loop:
+    agents = {"architect": architect, "manager": manager}
+    async with work_loop(graph, agents, max_runs=slots) as loop:
         await loop.emit(Emitted("pm.requirements.finalized"))
         await loop.emit(Emitted("architect.design.finalized"), emitted_by="architect")
-        await until(lambda: _all_started(architect, manager))
+        await until(lambda: _started(slots, *agents.values()))
+        await asyncio.sleep(0.2)
+        assert sum(bool(agent.seen) for agent in agents.values()) == slots
+        gate.set()
 
 
-async def _all_started(*agents: FakeAgent) -> bool:
-    return all(agent.seen for agent in agents)
+async def _started(count: int, *agents: FakeAgent) -> bool:
+    return sum(bool(agent.seen) for agent in agents) >= count
 
 
-def test_the_supervisor_refuses_a_catalog_that_moves_its_rules(graph: SqliteWorkGraph) -> None:
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        pytest.param(
+            lambda events: events | {"pm.requirements.drafted": events["architect.design.drafted"]},
+            "supervisor events",
+            id="moves-a-supervisor-rule",
+        ),
+        pytest.param(
+            lambda events: {k: v for k, v in events.items() if k != "manager.task.deleted"},
+            "must define",
+            id="leaves-out-an-event-the-rules-use",
+        ),
+    ],
+)
+def test_the_supervisor_refuses_a_catalog_its_rules_cannot_work_with(
+    graph: SqliteWorkGraph,
+    change: Callable[[dict[str, EventSpec]], dict[str, EventSpec]],
+    refusal: str,
+) -> None:
     shipped = event_catalog()
-    moved = shipped.events | {"pm.requirements.drafted": shipped.events["architect.design.drafted"]}
-    with pytest.raises(ValueError, match="supervisor events"):
-        Supervisor(graph, EventCatalog(events=moved, schedules=shipped.schedules), {}, max_runs=1)
+    catalog = EventCatalog(events=change(shipped.events), schedules=shipped.schedules)
+    with pytest.raises(ValueError, match=refusal):
+        Supervisor(graph, catalog, {}, max_runs=1)
 
 
 @pytest.mark.parametrize(
@@ -472,7 +539,12 @@ def test_the_migrations_create_the_tables_the_code_uses(tmp_path: Path) -> None:
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
 
 
-def test_the_control_plane_stops_and_resumes_the_work(start: Start) -> None:
+def test_the_control_plane_halts_and_resumes_the_work(start: Start, tmp_path: Path) -> None:
     client = start(project_runtime_app())
     assert client.post("/halt").status_code == 204
     assert client.post("/resume").status_code == 204
+    events = asyncio.run(SqliteWorkGraph(tmp_path / "events.sqlite").find())
+    assert [e.type for e in events] == [
+        "user.project.halt_requested",
+        "user.project.resume_requested",
+    ]

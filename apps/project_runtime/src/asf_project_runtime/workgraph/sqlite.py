@@ -84,22 +84,22 @@ class SqliteWorkGraph:
         migrate(self._engine)
 
     async def append(
-        self, events: Sequence[NewEvent], *, finishing: int | None = None
+        self, events: Sequence[NewEvent], *, handled: int | None = None
     ) -> list[Event]:
-        return await anyio.to_thread.run_sync(self._append, events, finishing)
+        return await anyio.to_thread.run_sync(self._append, events, handled)
 
     async def start(self, event_id: int) -> None:
-        await anyio.to_thread.run_sync(self._set, event_id, "running", None)
+        await anyio.to_thread.run_sync(self._start, event_id)
 
     async def requeue(self, event_id: int, not_before: datetime | None) -> None:
-        await anyio.to_thread.run_sync(self._set, event_id, "queued", not_before)
+        await anyio.to_thread.run_sync(self._requeue, event_id, not_before)
 
     async def find(
         self, *, status: EventStatus | None = None, types: Collection[str] | None = None
     ) -> list[Event]:
         return await anyio.to_thread.run_sync(self._find, status, types)
 
-    def _append(self, events: Sequence[NewEvent], finishing: int | None) -> list[Event]:
+    def _append(self, events: Sequence[NewEvent], handled: int | None) -> list[Event]:
         now = datetime.now(UTC)
         records = [
             EventRecord(
@@ -117,20 +117,25 @@ class SqliteWorkGraph:
         ]
         with Session(self._engine) as session, session.begin():
             session.add_all(records)
-            if finishing is not None:
+            if handled is not None:
                 session.execute(
-                    sql_update(EventRecord).where(EventRecord.id == finishing).values(status="done")
+                    sql_update(EventRecord).where(EventRecord.id == handled).values(status="done")
                 )
             session.flush()
             return [record.to_event() for record in records]
 
-    def _set(self, event_id: int, status: EventStatus, not_before: datetime | None) -> None:
+    def _start(self, event_id: int) -> None:
         with Session(self._engine) as session, session.begin():
-            values: dict[str, Any] = {"status": status}
-            if status == "queued":
-                values["not_before"] = not_before
             session.execute(
-                sql_update(EventRecord).where(EventRecord.id == event_id).values(**values)
+                sql_update(EventRecord).where(EventRecord.id == event_id).values(status="running")
+            )
+
+    def _requeue(self, event_id: int, not_before: datetime | None) -> None:
+        with Session(self._engine) as session, session.begin():
+            session.execute(
+                sql_update(EventRecord)
+                .where(EventRecord.id == event_id, EventRecord.status == "running")
+                .values(status="queued", not_before=not_before)
             )
 
     def _find(self, status: EventStatus | None, types: Collection[str] | None) -> list[Event]:

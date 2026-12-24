@@ -3,7 +3,7 @@
 Two APIs, both designed and versioned by ASF:
 
 - **Control plane API** (`/api/v1`): what users and the UI call. Projects, agents, admin.
-- **Runtime API**: each project runtime's own endpoints (chat). Users reach its public routes through the control plane at `/api/v1/projects/{project_id}/runtime/...`; the control plane forwards requests without interpreting them.
+- **Runtime API**: each project runtime's own endpoints: chat for users, and halting the agents' work for the control plane. Users reach its public routes through the control plane at `/api/v1/projects/{project_id}/runtime/...`; the control plane forwards requests without interpreting them.
 
 The live, detailed reference is the control plane's OpenAPI docs at `/docs` (Swagger) and `/redoc`.
 
@@ -63,6 +63,15 @@ Paths as the runtime serves them; through the proxy, drop `/public` (`/api/v1/pr
 | `GET` | `/public/agents` | The project's agents: their id, key, name, system prompt, tools and capabilities; an agent whose permission policy, tools or capabilities the harness doesn't know is left out |
 | `POST` | `/public/agents/{agent_id}/chat` | One chat turn with an agent that has the `chat` capability, over AG-UI: a `RunAgentInput` with one `user` message, or one `tool` message per question it answers, the run's AG-UI events back as server-sent events. The body must be JSON. The runtime keeps the history; tools the client sends are ignored. `parentRunId` must name the conversation's last run (omitted for a new one), else `409` and the client reloads; a `runId` the conversation already has is `409` too, a `parentRunId` for a conversation that doesn't exist `404`, and an empty message `422`. The user's response to a question is a `tool` message for its call, the response as JSON (or `error` to decline); each question tool's request and response formats are the component schemas marked `x-interaction`. A turn declines every open question it doesn't answer (a `user` message supersedes them); a response that doesn't fit the question gets `422` |
 | `GET` | `/public/agents/{agent_id}/chat/{thread_id}` | The thread's saved history as JSON: `messages` in AG-UI's message format, each with an id that stays the same on every load, and `last_run_id`, the next turn's `parentRunId`; never runs the agent; `404` for a thread never saved |
+
+### Control plane only
+
+Outside `/public`, so the forward never reaches them.
+
+| Method | Path | Does |
+|---|---|---|
+| `POST` | `/halt` | Halt the agents' work: the runs going are cancelled and run again from their start on resume; nothing new starts until then, across restarts too; chats go on |
+| `POST` | `/resume` | Resume the agents' work after a halt |
 
 Each runtime serves its own OpenAPI document, matching the project's harness version. It also publishes the Harness's `AskUserRequest` and `AskUserResponse` schemas, so clients get typed questions and answers.
 

@@ -1,9 +1,8 @@
 from collections.abc import Collection, Sequence
 from datetime import datetime
 
+from asf_project_runtime.loop.event_types import ESCALATION_RAISED
 from asf_project_runtime.workgraph.base import Event
-
-ESCALATION_RAISED = "any.escalation.raised"
 
 
 def is_due(event: Event, now: datetime) -> bool:

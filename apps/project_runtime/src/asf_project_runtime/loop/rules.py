@@ -1,13 +1,8 @@
 from collections.abc import Sequence
 
+from asf_project_runtime.loop.event_types import REQUIREMENTS_FINALIZED, TASK_ARCHITECT_APPROVED
 from asf_project_runtime.loop.handler import Emitted
 from asf_project_runtime.workgraph.base import Event
-
-DRAFTED = "pm.requirements.drafted"
-FINALIZED = "pm.requirements.finalized"
-READY_FOR_REVIEW = "developer.task.ready_for_review"
-ARCHITECT_APPROVED = "architect.task.approved"
-TASK_DELETED = "manager.task.deleted"
 
 
 def finalize_draft(draft: Event, drafts_and_finals: Sequence[Event]) -> list[Emitted]:
@@ -17,7 +12,7 @@ def finalize_draft(draft: Event, drafts_and_finals: Sequence[Event]) -> list[Emi
     """
     if any(other.id > draft.id for other in drafts_and_finals):
         return []
-    return [Emitted(FINALIZED, payload={**draft.payload, "reason": "timeout"})]
+    return [Emitted(REQUIREMENTS_FINALIZED, payload={**draft.payload, "reason": "timeout"})]
 
 
 def reuse_approval(ready: Event, approvals: Sequence[Event]) -> list[Emitted] | None:
@@ -31,10 +26,9 @@ def reuse_approval(ready: Event, approvals: Sequence[Event]) -> list[Emitted] | 
         approval.task == ready.task and approval.payload.get("commit") == commit
         for approval in approvals
     ):
-        return [Emitted(ARCHITECT_APPROVED, task=ready.task, payload={"commit": commit})]
+        return [Emitted(TASK_ARCHITECT_APPROVED, task=ready.task, payload={"commit": commit})]
     return None
 
 
-def is_stale(event: Event, deletions: Sequence[Event]) -> bool:
-    """An event about a deleted task is done with no effect."""
+def concerns_deleted_task(event: Event, deletions: Sequence[Event]) -> bool:
     return event.task is not None and any(deleted.task == event.task for deleted in deletions)

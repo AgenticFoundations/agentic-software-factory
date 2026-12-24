@@ -18,5 +18,5 @@ class Emitted:
 
 class Handler(Protocol):
     async def handle(self, event: Event) -> Sequence[Emitted]:
-        """Handles one event; what it emits ends the run, all or nothing."""
+        """What it emits ends the run, all or nothing."""
         ...

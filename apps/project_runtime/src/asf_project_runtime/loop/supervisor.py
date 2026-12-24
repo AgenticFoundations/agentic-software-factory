@@ -1,46 +1,41 @@
 import asyncio
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import structlog
 
-from asf_project_runtime.loop.catalog import Agent, AgentInPayload, EventCatalog, Route
+from asf_project_runtime.loop.catalog import AgentFromPayload, EventCatalog, NamedAgent, Route
 from asf_project_runtime.loop.errors import InvalidOutcomeError
+from asf_project_runtime.loop.event_types import (
+    ESCALATION_ANSWERED,
+    ESCALATION_DEFERRED,
+    ESCALATION_RAISED,
+    HALT_REQUESTED,
+    NAMED,
+    REQUIREMENTS_DRAFTED,
+    REQUIREMENTS_FINALIZED,
+    RESUME_REQUESTED,
+    SUPERVISOR_HANDLED,
+    TASK_ARCHITECT_APPROVED,
+    TASK_ASSIGNED,
+    TASK_DELETED,
+    TASK_READY_FOR_REVIEW,
+)
 from asf_project_runtime.loop.handler import Emitted, Handler
 from asf_project_runtime.loop.pick import is_due, pick, run_order
-from asf_project_runtime.loop.rules import (
-    ARCHITECT_APPROVED,
-    DRAFTED,
-    FINALIZED,
-    READY_FOR_REVIEW,
-    TASK_DELETED,
-    finalize_draft,
-    is_stale,
-    reuse_approval,
-)
+from asf_project_runtime.loop.rules import concerns_deleted_task, finalize_draft, reuse_approval
 from asf_project_runtime.workgraph.base import Event, NewEvent, WorkGraph
 
 log = structlog.stdlib.get_logger(__name__)
 
 SUPERVISOR = "supervisor"
 USER = "user"
-STOP = "user.project.stop_requested"
-RESUME = "user.project.resume_requested"
-ASSIGNED = "manager.task.assigned"
-RAISED = "any.escalation.raised"
-ANSWERED = "any.escalation.answered"
-DEFERRED = "any.escalation.deferred"
-# The events a supervisor rule handles.
-SUPERVISED = frozenset({STOP, RESUME, DRAFTED})
+CATALOG_MISSING = "the catalog must define {events}"
 CATALOG_MISMATCH = "the catalog's supervisor events must be {events}"
 # A failed run's event, or a failed pass of the loop, is tried again after this long.
 RETRY_DELAY = timedelta(minutes=1)
-
-
-def now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 class Supervisor:
@@ -56,21 +51,21 @@ class Supervisor:
         handlers: Mapping[str, Handler],
         *,
         max_runs: int,
-        clock: Callable[[], datetime] = now_utc,
     ) -> None:
+        if missing := NAMED - catalog.events.keys():
+            raise ValueError(CATALOG_MISSING.format(events=sorted(missing)))
         supervised = {name for name, spec in catalog.events.items() if spec.handler == SUPERVISOR}
-        if supervised != SUPERVISED:
-            raise ValueError(CATALOG_MISMATCH.format(events=sorted(SUPERVISED)))
+        if supervised != SUPERVISOR_HANDLED:
+            raise ValueError(CATALOG_MISMATCH.format(events=sorted(SUPERVISOR_HANDLED)))
         self._graph = graph
         self._catalog = catalog
         self._handlers = handlers
         self._max_runs = max_runs
-        self._clock = clock
         self._runs: dict[int, tuple[Event, asyncio.Task[None]]] = {}
         self._wake = asyncio.Event()
         # Appends one at a time, so schedules count every event once.
         self._emitting = asyncio.Lock()
-        self._paused = False
+        self._halted = False
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -86,25 +81,25 @@ class Supervisor:
             await asyncio.gather(loop, *tasks, return_exceptions=True)
 
     async def halt(self) -> None:
-        await self.emit([Emitted(STOP)], USER)
+        await self.emit([Emitted(HALT_REQUESTED)], USER)
 
     async def resume(self) -> None:
-        await self.emit([Emitted(RESUME)], USER)
+        await self.emit([Emitted(RESUME_REQUESTED)], USER)
 
     async def emit(
-        self, emitted: Sequence[Emitted], emitted_by: str, *, finishing: Event | None = None
+        self, emitted: Sequence[Emitted], emitted_by: str, *, handled: Event | None = None
     ) -> list[Event]:
         """Appends the events, with any schedule they complete.
 
-        `finishing` is marked done in the same append.
+        `handled` is marked done in the same append.
         """
         async with self._emitting:
             events = [await self._new_event(event, emitted_by) for event in emitted]
             events += [
-                await self._new_event(event, SUPERVISOR) for event in await self._due(emitted)
+                await self._new_event(event, SUPERVISOR) for event in await self._scheduled(emitted)
             ]
             appended = await self._graph.append(
-                events, finishing=None if finishing is None else finishing.id
+                events, handled=None if handled is None else handled.id
             )
         self._wake.set()
         return appended
@@ -113,8 +108,8 @@ class Supervisor:
         # Runs are all or nothing: one the runtime didn't finish runs again from the start.
         for event in await self._graph.find(status="running"):
             await self._graph.requeue(event.id, None)
-        handled = await self._graph.find(status="done", types=[STOP, RESUME])
-        self._paused = bool(handled) and handled[-1].type == STOP
+        handled = await self._graph.find(status="done", types=[HALT_REQUESTED, RESUME_REQUESTED])
+        self._halted = bool(handled) and handled[-1].type == HALT_REQUESTED
 
     async def _loop(self) -> None:
         while True:
@@ -129,21 +124,16 @@ class Supervisor:
 
     async def _dispatch(self) -> float | None:
         """Starts what can run now; the seconds until the next event comes due, if any."""
-        now = self._clock()
+        now = datetime.now(UTC)
         queued = await self._graph.find(status="queued")
         for event in sorted(queued, key=run_order):
-            # Paused, only stop and resume go on.
-            if (
-                event.handler == SUPERVISOR
-                and is_due(event, now)
-                and (not self._paused or event.type in {STOP, RESUME})
-            ):
+            if event.handler == SUPERVISOR and is_due(event, now):
                 await self._supervise(event)
         free = self._max_runs - len(self._runs)
-        if not self._paused and free > 0:
+        if not self._halted and free > 0:
             startable = [event for event in queued if event.handler in self._handlers]
             running = [event for event, _ in self._runs.values()]
-            waiting = await self._waiting()
+            waiting = await self._awaiting_reply()
             for event in pick(startable, running=running, waiting=waiting, now=now, slots=free):
                 await self._start(event)
         upcoming = [e.not_before for e in queued if e.not_before is not None and e.not_before > now]
@@ -151,15 +141,16 @@ class Supervisor:
 
     async def _supervise(self, event: Event) -> None:
         outcome: list[Emitted] = []
-        if event.type == STOP:
-            self._paused = True
+        if event.type == HALT_REQUESTED:
+            self._halted = True
             for _, task in self._runs.values():
                 task.cancel()
-        elif event.type == RESUME:
-            self._paused = False
-        else:
-            outcome = finalize_draft(event, await self._graph.find(types=[DRAFTED, FINALIZED]))
-        await self.emit(outcome, SUPERVISOR, finishing=event)
+        elif event.type == RESUME_REQUESTED:
+            self._halted = False
+        elif event.type == REQUIREMENTS_DRAFTED:
+            drafts_and_finals = [REQUIREMENTS_DRAFTED, REQUIREMENTS_FINALIZED]
+            outcome = finalize_draft(event, await self._graph.find(types=drafts_and_finals))
+        await self.emit(outcome, SUPERVISOR, handled=event)
 
     async def _start(self, event: Event) -> None:
         name = event.handler or ""
@@ -169,55 +160,59 @@ class Supervisor:
     async def _run(self, event: Event, name: str) -> None:
         with structlog.contextvars.bound_contextvars(run_id=uuid4().hex, event_id=event.id):
             try:
-                shortcut = await self._shortcut(event)
-                if shortcut is not None:
-                    await self.emit(shortcut, SUPERVISOR, finishing=event)
+                rule_outcome = await self._rule_outcome(event)
+                if rule_outcome is not None:
+                    await self.emit(rule_outcome, SUPERVISOR, handled=event)
                 else:
                     outcome = await self._handlers[name].handle(event)
-                    self._check(outcome)
-                    await self.emit(outcome, name, finishing=event)
+                    self._check_outcome(outcome, name)
+                    await self.emit(outcome, name, handled=event)
             except asyncio.CancelledError:
                 await self._graph.requeue(event.id, None)
                 raise
             except Exception:
                 log.exception("run_failed", log_id="a4d93b", handler=name, event_type=event.type)
-                await self._graph.requeue(event.id, self._clock() + RETRY_DELAY)
+                await self._graph.requeue(event.id, datetime.now(UTC) + RETRY_DELAY)
             finally:
                 del self._runs[event.id]
                 self._wake.set()
 
-    async def _shortcut(self, event: Event) -> list[Emitted] | None:
-        """What the supervisor does instead of the handler's run; None when the run goes on."""
-        if is_stale(event, await self._graph.find(types=[TASK_DELETED])):
+    async def _rule_outcome(self, event: Event) -> list[Emitted] | None:
+        """What the supervisor emits in place of the handler's run; None when the run goes on."""
+        if concerns_deleted_task(event, await self._graph.find(types=[TASK_DELETED])):
             return []
-        if event.type == READY_FOR_REVIEW:
-            return reuse_approval(event, await self._graph.find(types=[ARCHITECT_APPROVED]))
+        if event.type == TASK_READY_FOR_REVIEW:
+            approvals = await self._graph.find(types=[TASK_ARCHITECT_APPROVED])
+            return reuse_approval(event, approvals)
         return None
 
-    def _check(self, outcome: Sequence[Emitted]) -> None:
-        handled: list[str] = []
-        for event in outcome:
-            spec = self._catalog.events.get(event.type)
-            if spec is None:
-                raise InvalidOutcomeError
-            if spec.handler is not None:
-                handled.append(event.type)
+    def _check_outcome(self, outcome: Sequence[Emitted], name: str) -> None:
+        specs = [self._catalog.events.get(event.type) for event in outcome]
+        handled = [
+            (event.type, spec)
+            for event, spec in zip(outcome, specs, strict=True)
+            if spec is not None and spec.handler is not None
+        ]
         if len(handled) == 1:
             return
-        # A deferral comes with the deferring agent's own reopened work.
-        if len(handled) == 2 and DEFERRED in handled:
-            other = handled[0] if handled[1] == DEFERRED else handled[1]
-            if self._catalog.events[other].reopens:
-                return
+        others = [spec for event_type, spec in handled if event_type != ESCALATION_DEFERRED]
+        if (
+            len(handled) == 2
+            and len(others) == 1
+            and others[0].with_deferral
+            and others[0].handler == NamedAgent(agent=name)
+        ):
+            return
         raise InvalidOutcomeError
 
-    async def _waiting(self) -> set[str]:
+    async def _awaiting_reply(self) -> set[str]:
         """The agents waiting for the answer to an escalation they raised."""
-        replies = await self._graph.find(types=[ANSWERED, DEFERRED])
+        replies = await self._graph.find(types=[ESCALATION_ANSWERED, ESCALATION_DEFERRED])
         replied = [reply.payload.get("reply_to") for reply in replies]
-        return {e.emitted_by for e in await self._graph.find(types=[RAISED]) if e.id not in replied}
+        raised = await self._graph.find(types=[ESCALATION_RAISED])
+        return {e.emitted_by for e in raised if e.id not in replied}
 
-    async def _due(self, emitted: Sequence[Emitted]) -> list[Emitted]:
+    async def _scheduled(self, emitted: Sequence[Emitted]) -> list[Emitted]:
         """The scheduled events these complete."""
         due: list[Emitted] = []
         for schedule in self._catalog.schedules:
@@ -248,19 +243,19 @@ class Supervisor:
                 return None
             case "supervisor":
                 return SUPERVISOR
-            case Agent(agent=agent):
+            case NamedAgent(agent=agent):
                 return agent
-            case AgentInPayload(agent_in=field):
+            case AgentFromPayload(agent_field=field):
                 name = event.payload.get(field)
             case "asker":
                 asked = event.payload.get("reply_to")
-                raised = [e for e in await self._graph.find(types=[RAISED]) if e.id == asked]
-                name = raised[0].emitted_by if raised else None
-            case "task_owner":
-                assigned = [
-                    e for e in await self._graph.find(types=[ASSIGNED]) if e.task == event.task
-                ]
-                name = assigned[-1].payload.get("assignee") if assigned else None
-        if not isinstance(name, str):
+                raised = await self._graph.find(types=[ESCALATION_RAISED])
+                name = next((e.emitted_by for e in raised if e.id == asked), None)
+            case "task_assignee":
+                assignments = await self._graph.find(types=[TASK_ASSIGNED])
+                latest = [e for e in assignments if e.task == event.task][-1:]
+                name = latest[0].payload.get("assignee") if latest else None
+        # Only the catalog sends events to the supervisor's rules, and nothing to the user.
+        if not isinstance(name, str) or name in {SUPERVISOR, USER}:
             raise InvalidOutcomeError
         return name

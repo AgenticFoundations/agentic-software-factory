@@ -5,7 +5,7 @@ One per project, released as the harness (`harness/vX.Y.Z`): runs the project's 
 ## Rules
 - Users reach the runtime only through the control plane's forward, which reaches routes under `/public` and nothing else. Put a route there only if any user of the project may call it; everything else stays outside `/public`.
 - The forward passes no credentials or cookies, and only content headers come back: don't rely on cookies, `Set-Cookie`, redirects or custom response headers.
-- Each role folder has a `base.py`, a `Protocol` interface and the result types it returns, and an `errors.py`, the role's own errors (`ProjectRuntimeError` subclasses carrying only their `detail`). Neither imports a product or FastAPI.
+- Each role folder has a `base.py`, a `Protocol` interface and the result types it returns, and, if the role has errors of its own, an `errors.py` with them (`ProjectRuntimeError` subclasses carrying only their `detail`). Neither imports a product or FastAPI.
 - One module per product implements that interface and is the only one that imports the product's package; implementations raise the role's errors (for agent tools, the framework's workspace error), never HTTP errors.
 - `api/dependencies.py` is the only place that chooses an implementation; everything else depends only on the interface, and only `capabilities/` uses sandboxes.
 

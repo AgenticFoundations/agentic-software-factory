@@ -280,7 +280,7 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Only one runtime module uses SQLAlchemy and Alembic, so the work graph's store can be replaced there alone"
+name = "Only the work graph's SQLite store and its migrations use SQLAlchemy and Alembic, so the store can be replaced there alone"
 type = "forbidden"
 source_modules = ["asf_project_runtime"]
 forbidden_modules = ["sqlalchemy", "alembic"]
@@ -294,6 +294,7 @@ name = "Only capabilities give agents sandboxes"
 type = "forbidden"
 source_modules = [
   "asf_project_runtime.chats",
+  "asf_project_runtime.loop",
   "asf_project_runtime.agents",
   "asf_project_runtime.engine",
   "asf_project_runtime.interactions",

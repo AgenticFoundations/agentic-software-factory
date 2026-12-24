@@ -9,7 +9,7 @@ Kubernetes, one namespace per project for its runtime; sandboxes come from the s
 - Sandbox: the only place project commands run; internet access (package installs), nothing internal, no secrets.
 
 ## Stack
-Python 3.12+, uv, FastAPI, Pydantic, pytest, Ruff, Pyright. Kubernetes (k3d locally). Postgres for control plane (SQLAlchemy, Alembic), SQLite per project runtime. Work graph: SQLite events table. Sandbox service: OpenSandbox. Agent framework: PydanticAI + Pydantic AI Harness. Requirements docs: StrictDoc. Streamed events: AG-UI. Model evals: pydantic-evals. Supervisor: plain Python.
+Python 3.12+, uv, FastAPI, Pydantic, pytest, Ruff, Pyright. Kubernetes (k3d locally). Postgres for control plane (SQLAlchemy, Alembic), SQLite per project runtime (SQLAlchemy, Alembic). Work graph: SQLite events table. Sandbox service: OpenSandbox. Agent framework: PydanticAI + Pydantic AI Harness. Requirements docs: StrictDoc. Streamed events: AG-UI. Model evals: pydantic-evals. Supervisor: plain Python.
 Web UI (`apps/web`): Vite, React, strict TypeScript, pnpm, MUI with Material icons, Tailwind for layout, TanStack Router and Query, Orval for the API client. Its rules: `apps/web/AGENTS.md`.
 
 Keep this file minimal. Add only what is needed.

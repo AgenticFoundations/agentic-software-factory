@@ -36,15 +36,14 @@ class SandboxServiceSettings(BaseSettings):
 class DataSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ASF_")
 
-    # The runtime's own volume: conversations and the work graph.
+    # The runtime's own volume; everything the runtime keeps lives on it.
     data_path: Path
 
 
 class ConcurrencySettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ASF_")
 
-    # Agent runs the work loop has going at once.
     max_runs_at_once: int = Field(default=1, ge=1)
     # Model requests at once across chats and the work loop: the gateway's local model serves
     # one at a time.
-    max_model_requests: int = Field(default=1, ge=1)
+    max_model_requests_at_once: int = Field(default=1, ge=1)

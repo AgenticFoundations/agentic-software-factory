@@ -32,7 +32,7 @@ EVENTS_FILE = "events.sqlite"
 
 def model() -> Model:
     # Missing gateway settings fail startup, so the runtime never reports healthy without them.
-    limit = ConcurrencySettings.model_validate({}).max_model_requests
+    limit = ConcurrencySettings.model_validate({}).max_model_requests_at_once
     return ConcurrencyLimitedModel(build_model(load_config()), limiter=limit)
 
 
@@ -88,7 +88,7 @@ def work_graph() -> WorkGraph:
 async def supervisor(
     graph: Annotated[WorkGraph, Depends(work_graph, scope="lifespan")],
 ) -> AsyncIterator[Supervisor]:
-    # Agents handle no events yet; until they do, the loop runs only the supervisor's rules.
+    # Agents handle no events yet; until they do, only the halt, resume and draft rules run.
     supervisor = Supervisor(
         graph,
         event_catalog(),
