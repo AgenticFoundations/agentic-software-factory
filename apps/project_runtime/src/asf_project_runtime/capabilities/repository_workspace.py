@@ -27,10 +27,10 @@ from asf_project_runtime.workgraph.base import Event
 log = structlog.stdlib.get_logger(__name__)
 
 MAIN = "main"
-# Where a working copy finds main, so a task's work can be compared with it. A remote ref: no
-# run's commits ever move it, as they could a branch every working copy shares.
+# Where a working copy finds main, so a task's work can be compared with it. A remote ref, so no
+# run's commits move it, as they could a branch every working copy shares.
 MAIN_REF = "refs/remotes/origin/main"
-GIT_SECONDS = 120
+COMMAND_SECONDS = 120
 # Saving holds a bundle in the runtime's memory about twice over, and a chat and a loop run can
 # save at once; past this, the run committed what git shouldn't hold, such as installed packages.
 MAX_BUNDLE_BYTES = 50 * 1024 * 1024
@@ -38,10 +38,7 @@ MAX_BUNDLE_BYTES = 50 * 1024 * 1024
 
 @dataclass(frozen=True)
 class Branch:
-    """The branch a run works on, its saved head, and main's.
-
-    A task's own branch starts from main; all other work is on main.
-    """
+    """The branch a run works on: a task's own, which starts from main, or main for all else."""
 
     name: str
     head: str | None
@@ -161,7 +158,7 @@ class RepositoryWorkspace(WrapperWorkspace):
 @dataclass
 class _Git:
     workspace: Workspace
-    # Every run's working copy shares its commits.
+    # The bare repository whose commits every run's working copy shares.
     bare: str
     directory: str
 
@@ -169,8 +166,10 @@ class _Git:
         runs = posixpath.dirname(self.directory)
         await self.workspace.make_dir(runs)
         await self.run(runs, "init", "-q", "--bare", self.bare)
+        await self._configure(self.bare)
         if branch.start is None:
             await self.run(runs, "init", "-q", "-b", MAIN, self.directory)
+            await self._configure(self.directory)
         else:
             await self._fetch(repository, branch.start)
             # Detached: two runs can work on the same branch, each in its own copy.
@@ -180,10 +179,6 @@ class _Git:
         if branch.main_head is not None:
             await self._fetch(repository, branch.main_head)
             await self.run(self.bare, "update-ref", MAIN_REF, branch.main_head)
-        await self.run(self.directory, "config", "user.name", "ASF agent")
-        await self.run(self.directory, "config", "user.email", "agent@asf.invalid")
-        # In case the sandbox runs commands in a terminal, where git waits in its pager.
-        await self.run(self.directory, "config", "core.pager", "cat")
 
     async def head(self) -> str | None:
         result = await self.probe(self.directory, "rev-parse", "-q", "--verify", "HEAD")
@@ -204,7 +199,7 @@ class _Git:
 
     async def remove_working_copy(self) -> None:
         await self.workspace.run(
-            ["rm", "-rf", self.directory, f"{self.directory}.bundle"], timeout=GIT_SECONDS
+            ["rm", "-rf", self.directory, f"{self.directory}.bundle"], timeout=COMMAND_SECONDS
         )
         await self.probe(self.bare, "worktree", "prune")
 
@@ -218,7 +213,11 @@ class _Git:
     async def probe(self, where: str, *args: str) -> CommandResult:
         # Hooks are the project's code: the runtime's own git commands never run them.
         argv = ["git", "-c", "core.hooksPath=/dev/null", "-C", where, *args]
-        return await self.workspace.run(argv, timeout=GIT_SECONDS)
+        return await self.workspace.run(argv, timeout=COMMAND_SECONDS)
+
+    async def _configure(self, repository: str) -> None:
+        await self.run(repository, "config", "user.name", "ASF agent")
+        await self.run(repository, "config", "user.email", "agent@asf.invalid")
 
     async def _fetch(self, repository: RepositoryStore, commit: str) -> None:
         # Sandboxes mostly outlive runs, so most runs find the commit already there.

@@ -4,11 +4,11 @@ from typing import Any
 import anyio
 from pydantic_ai import CallToolsNode, DeferredToolRequests
 from pydantic_ai.capabilities import AbstractCapability, AgentNode, NodeResult, WrapRunHandler
-from pydantic_ai.messages import InstructionCapabilityPart, ModelResponse, OperatorSource
+from pydantic_ai.messages import InstructionCapabilityPart, OperatorSource
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.tools import RunContext
 from pydantic_ai.workspaces import WorkspaceBackend, WorkspaceRef
-from pydantic_ai_harness.wrap_up_at_limits import WrapUpPart
+from pydantic_ai_harness.wrap_up_at_limits import wrapped_up_by
 from pydantic_graph import End
 
 from asf_project_runtime.capabilities.repository_workspace import Branch, RepositoryWorkspace
@@ -16,11 +16,19 @@ from asf_project_runtime.repository.base import RepositoryStore
 from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.sandboxes.base import SandboxRunner
 
+WORKING_COPY = (
+    "Your working copy of the project's code is checked out on a detached HEAD on purpose: commit "
+    "there, and don't switch or create branches. Only committed work is kept. Main is "
+    "`origin/main`: `git diff origin/main...HEAD` shows the work since."
+)
 COMMIT_FIRST = (
     "Your working copy has changes you haven't committed, and only commits are kept. Before you "
-    "finish, even after recording your result, commit what belongs to your work "
-    "(`git add -A && git commit -m ...`) and remove what doesn't."
+    "finish, even after recording your result, commit the files your work changed "
+    "(`git add <paths>`, then `git commit -m ...`), list dependencies and build output in "
+    "`.gitignore`, and remove anything else. If your job is to change no files, only remove them."
 )
+# Under the pod's 30 s shutdown grace.
+CLOSE_SECONDS = 20
 
 
 @dataclass(kw_only=True)
@@ -43,6 +51,9 @@ class ProjectSandbox(AbstractCapability[RunWork]):
     )
     _sent_back: set[str | None] = field(default_factory=set[str | None])
 
+    def get_instructions(self) -> str:
+        return WORKING_COPY
+
     def get_workspace(
         self, ctx: RunContext[RunWork], *, ref: WorkspaceRef | None
     ) -> WorkspaceBackend | None:
@@ -58,15 +69,16 @@ class ProjectSandbox(AbstractCapability[RunWork]):
     async def after_node_run(
         self, ctx: RunContext[RunWork], *, node: AgentNode[RunWork], result: NodeResult[RunWork]
     ) -> NodeResult[RunWork]:
-        # Sent back once: a model that ends again has its reason, and what it left goes with the
-        # working copy. A run paused for its caller, or one past its limits, can't take a turn.
+        # Sent back once only: a model that ends again has its reason, and its uncommitted work
+        # goes with the working copy. A run paused to ask its caller, or wrapping up at its
+        # limits, has no turn left.
         if (
             isinstance(node, CallToolsNode)
             and isinstance(result, End)
             and not isinstance(result.data.output, DeferredToolRequests)
             and ctx.run_id not in self._sent_back
-            and not _wrapped_up(ctx)
-            and (used := self._used(ctx)) is not None
+            and wrapped_up_by([m for m in ctx.messages if m.run_id == ctx.run_id]) is None
+            and (used := self._checked_out(ctx)) is not None
             and await used.has_uncommitted_work()
         ):
             self._sent_back.add(ctx.run_id)
@@ -81,7 +93,7 @@ class ProjectSandbox(AbstractCapability[RunWork]):
     ) -> AgentRunResult[Any]:
         try:
             result = await handler()
-            used = self._used(ctx)
+            used = self._checked_out(ctx)
             if used is not None:
                 commit = await used.save()
             else:
@@ -91,19 +103,12 @@ class ProjectSandbox(AbstractCapability[RunWork]):
             return result
         finally:
             self._sent_back.discard(ctx.run_id)
-            # A run cancelled, as a chat whose client left, still leaves its sandbox tidy.
-            with anyio.CancelScope(shield=True):
+            # Shielded: a cancelled run, such as a chat whose client left, still removes its
+            # working copy.
+            with anyio.move_on_after(CLOSE_SECONDS, shield=True):
                 for workspace in self._built.pop(ctx.run_id, []):
                     await workspace.aclose()
 
-    def _used(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace | None:
+    def _checked_out(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace | None:
         built = self._built.get(ctx.run_id, [])
         return next((w for w in built if w.checked_out is not None), None)
-
-
-def _wrapped_up(ctx: RunContext[RunWork]) -> bool:
-    # What came in since the response before the last one: each queued part is its own request.
-    responses = [i for i, m in enumerate(ctx.messages) if isinstance(m, ModelResponse)]
-    start = responses[-2] + 1 if len(responses) >= 2 else 0
-    end = responses[-1] if responses else 0
-    return any(isinstance(p, WrapUpPart) for m in ctx.messages[start:end] for p in m.parts)

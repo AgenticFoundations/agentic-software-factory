@@ -130,10 +130,12 @@ classDiagram
     class ProjectSandbox {
         <<capability>>
         +get_workspace(ref) RepositoryWorkspace
+        +after_node_run() sends back uncommitted work
         +wrap_run()
     }
     class RepositoryWorkspace {
         +checked_out
+        +has_uncommitted_work() bool
         +save() commit
     }
     class RepositoryStore {
@@ -173,7 +175,7 @@ changing one line there.
 
 The runtime keeps the project's code; a sandbox only holds working copies of it, which can go at any time. The repository store keeps each branch's last saved commit and, for each, a git bundle holding its whole history. A task's work is on its own branch, `task/<id>`, which starts from main; all other work, such as requirements and design, is on main.
 
-Runs can share a sandbox, a chat and the work loop at once, so each run works in its own folder: a git worktree, made on its first use of the sandbox, of the sandbox's shared git repository, at its branch's last saved commit (a project with no commit yet starts an empty repository). The store's bundle goes into the sandbox only when the sandbox lacks that commit. Each copy has main as `origin/main`, to compare the work with. Only the run's commits are kept: its folder goes with it, and with it what it left uncommitted and the packages it installed there. A run that would end with work uncommitted is sent back once to commit it or remove it. The runtime's own git commands run no hooks. Runs in one sandbox stay apart by working in their own folders, not by any security boundary: they are the same project's.
+Runs can share a sandbox, a chat and the work loop at once, so each run works in its own folder: a git worktree, made on its first use of the sandbox, of the sandbox's shared git repository, at its branch's last saved commit (a project with no commit yet starts an empty repository). The store's bundle goes into the sandbox only when the sandbox lacks that commit. Each copy has main as `origin/main`, to compare the work with. Only the run's commits are kept: its folder goes with it, and with it what it left uncommitted and the packages it installed there. Every run is told it works on a detached HEAD, where only commits are kept, with main as `origin/main`; one that would end with work uncommitted is sent back once to commit it or remove it. The runtime's own git commands run no hooks. Runs in one sandbox stay apart by working in their own folders, not by any security boundary: they are the same project's.
 
 Once the run ends, its last commit is bundled in the sandbox, read back and saved as the branch's new head. It isn't saved, and the run fails, when another run moved the branch meanwhile, when it doesn't build on the commit the run started from, or when the bundle is over 50 MB (committed packages or build output); the work loop then runs it again, and a chat user sends again. Once the branch has a commit, every event the run emitted names the commit its work ended at (`commit` in its payload), so the model never types a commit id. Only heads' bundles are kept.
 
