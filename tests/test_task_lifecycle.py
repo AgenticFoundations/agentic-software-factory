@@ -599,13 +599,27 @@ async def test_an_outcome_the_loop_refuses_keeps_none_of_the_runs_work(tmp_path:
     assert await FileRepositoryStore(tmp_path / "repository").head("task/t1") is None
 
 
+@pytest.mark.parametrize(
+    ("agent", "step"),
+    [
+        pytest.param(
+            member(2, "developer", ["submit_for_review"], ["code_write"]),
+            shell("true"),
+            id="working",
+        ),
+        pytest.param(
+            member(1, "manager", ["create_task", "complete_plan"], ["code_read"]),
+            ToolCallPart("create_task", {"task": TASK}),
+            id="after-recording-events",
+        ),
+    ],
+)
 async def test_a_run_its_limits_wrapped_up_before_its_result_fails_for_its_limits(
-    tmp_path: Path,
+    tmp_path: Path, agent: dict[str, Any], step: ToolCallPart
 ) -> None:
     def busy(messages: list[ModelMessage], _info: AgentInfo) -> str | ToolCallPart:
-        return "Out of steps." if wrapped_up_by(messages) else shell("true")
+        return "Out of steps." if wrapped_up_by(messages) else step
 
-    agent = member(2, "developer", ["submit_for_review"], ["code_write"])
     built = build_agent(
         replying(busy),
         tool_registry(tmp_path / "events.sqlite"),

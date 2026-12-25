@@ -50,7 +50,10 @@ class PromptTooLongError(ServiceError):
 
 
 class ModelTemporarilyUnavailableError(ServiceError):
-    detail = "The model is unreachable, overloaded or rate-limited. Try again later."
+    detail = (
+        "The model is unreachable, overloaded or rate-limited, or sent an empty answer. Try again "
+        "later."
+    )
 
 
 @contextmanager

@@ -103,7 +103,7 @@ class ProjectSandbox(AbstractCapability[RunWork]):
         try:
             result = await handler()
             if (check_outcome := ctx.deps.check_outcome) is not None:
-                if not ctx.deps.emitted:
+                if not ctx.deps.ended:
                     await self._explain_no_result(ctx, result)
                 await check_outcome(ctx.deps.emitted)
             used = self._checked_out(ctx)
@@ -130,7 +130,10 @@ class ProjectSandbox(AbstractCapability[RunWork]):
     async def _explain_no_result(
         self, ctx: RunContext[RunWork], result: AgentRunResult[Any]
     ) -> None:
-        """Raises what kept a run from its result, when its agent couldn't have avoided it."""
+        """Raises why a run ended without its result, unless its agent never called its ending tool.
+
+        The causes are limits that wrapped the run up, or a lost sandbox.
+        """
         # A run its limits wrapped up had its tools taken away, so it couldn't call its ending tool.
         match wrapped_up_by(result.new_messages()):
             case None:
@@ -140,17 +143,17 @@ class ProjectSandbox(AbstractCapability[RunWork]):
             case _:
                 raise UsageLimitExceeded(RAN_OUT_OF_REQUESTS)
         # Agents are told to stop when a tool can't reach the sandbox.
-        probed = self._any_built(ctx)
+        probed = self._find_workspace(ctx)
         if probed is not None and not await probed.reachable():
             raise SandboxLostError
 
     def _workspace(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace:
-        workspace = self._any_built(ctx)
+        workspace = self._find_workspace(ctx)
         if workspace is None:
             raise SandboxesNotSetUpError
         return workspace
 
-    def _any_built(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace | None:
+    def _find_workspace(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace | None:
         return self._checked_out(ctx) or next(iter(self._built.get(ctx.run_id, [])), None)
 
     def _checked_out(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace | None:

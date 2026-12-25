@@ -63,6 +63,10 @@ class RunWork:
     _ended: bool = field(default=False, init=False)
 
     @property
+    def ended(self) -> bool:
+        return self._ended
+
+    @property
     def work(self) -> Work | None:
         return None if self.event is None else work_of(self.event)
 

@@ -20,8 +20,8 @@ GAVE_UP = (
 )
 # Read by the manager, which decides what happens to a blocked task.
 TASK_GIVEN_UP = (
-    " Don't assign it again unchanged: split it into smaller tasks, or add to its description what "
-    "would avoid this failure."
+    " Don't assign the task again unchanged: split it into smaller tasks, or add to its "
+    "description what would avoid this failure."
 )
 NO_ANSWER = (
     "Nobody could answer your question: {agent}'s runs on it kept failing. Don't ask it again: "

@@ -11,6 +11,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from asf_project_runtime.loop import supervisor as supervisor_module
 from asf_project_runtime.loop.catalog import EventCatalog, EventSpec, Schedule, event_catalog
+from asf_project_runtime.loop.errors import InvalidOutcomeError
 from asf_project_runtime.loop.handler import AgentFaultError, Handler
 from asf_project_runtime.loop.pick import pick
 from asf_project_runtime.loop.rules import GAVE_UP, NO_ANSWER, TASK_GIVEN_UP
@@ -486,6 +487,18 @@ async def test_a_run_that_keeps_failing_is_given_up_on_and_its_waiter_told(
         await loop.wait_done(event.id)
     assert fails.last_failures == [None, "broke 1", "broke 2"]
     assert (ended.task, ended.handler, ended.payload[field_name]) == (event.task, handler, text)
+
+
+@pytest.mark.usefixtures("quick_retries")
+async def test_a_refused_outcome_counts_against_its_agent_and_its_next_attempt_is_told_why(
+    graph: SqliteWorkGraph,
+) -> None:
+    architect = FakeAgent(lambda _event: [])
+    async with work_loop(graph, {"architect": architect}) as loop:
+        (finalized,) = await loop.emit(Emitted("pm.requirements.finalized"))
+        await loop.wait_for("supervisor.run.given_up")
+        await loop.wait_done(finalized.id)
+    assert architect.last_failures == [None, InvalidOutcomeError.detail, InvalidOutcomeError.detail]
 
 
 @pytest.mark.usefixtures("quick_retries")

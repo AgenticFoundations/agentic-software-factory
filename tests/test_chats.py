@@ -13,7 +13,7 @@ import pytest
 import yaml
 from ag_ui.core import BaseEvent, UserMessage
 from asf_contracts.agents import PublishedAgent
-from asf_model_client import GatewayRejectedError
+from asf_model_client import GatewayRejectedError, ModelTemporarilyUnavailableError
 from asf_project_runtime.agents.agent_registry import ServedAgent
 from asf_project_runtime.api import dependencies
 from asf_project_runtime.chats import service
@@ -602,7 +602,7 @@ def raising(status: int, *, temporary: bool) -> FunctionModel:
     [
         pytest.param(
             raising(503, temporary=True),
-            "The model is unreachable, overloaded or rate-limited. Try again later.",
+            ModelTemporarilyUnavailableError.detail,
             id="temporary",
         ),
         pytest.param(

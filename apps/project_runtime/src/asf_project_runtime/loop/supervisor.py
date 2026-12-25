@@ -213,9 +213,10 @@ class Supervisor:
         return None
 
     async def _attempt(self, event: Event, name: str, handler: Handler) -> None:
-        # The supervisor's own rule runs no agent: a failure of it isn't counted against one.
+        # A supervisor rule runs no agent, so its failure counts against none.
         if (rule_outcome := await self._rule_outcome(event)) is not None:
             await self.emit(rule_outcome, SUPERVISOR, handled=event)
+            self._failures.pop(event.id, None)
             return
         try:
             failures = self._failures.get(event.id, [])

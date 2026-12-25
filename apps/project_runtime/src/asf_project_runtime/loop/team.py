@@ -37,7 +37,7 @@ ADVICE: Mapping[type[Exception], str] = {
     ),
     UsageLimitExceeded: (
         "It ran out of steps before it recorded its result; do only what this event needs, and end "
-        "with your ending tool as soon as the work is done."
+        "the run with one of the tools your instructions name for it as soon as the work is done."
     ),
     WorkOffBranchError: (
         "Its commits didn't build on the commit it started from; add commits on top of it, without "
