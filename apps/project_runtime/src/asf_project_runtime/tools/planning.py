@@ -26,10 +26,8 @@ BUSY = (
     "next task once that one ends."
 )
 NOBODY = "No one in the team is `{assignee}`; name a role's key, such as `developer`."
-ASSIGN_FIRST = (
-    "Nobody is on a task, none is blocked, and task `{task_id}` is to do: assign it with "
-    "`assign_task`."
-)
+ASSIGN_FIRST = "Nobody is on a task and task `{task_id}` is to do: assign it with `assign_task`."
+OR_WAIT = " If it waits for blocked task `{blocked_id}`, call `complete_plan` again."
 
 
 class TaskFields(BaseModel):
@@ -108,9 +106,14 @@ class PlanningTools:
         """
         tasks = await board(self._graph, ctx.deps.emitted)
         to_do = next((t for t in tasks if t.status == "to_do"), None)
-        waiting = any(t.assignee is not None or t.status == "blocked" for t in tasks)
-        if to_do is not None and not waiting:
-            raise ModelRetry(ASSIGN_FIRST.format(task_id=to_do.id))
+        if to_do is not None and not any(t.assignee is not None for t in tasks):
+            refusal = ASSIGN_FIRST.format(task_id=to_do.id)
+            blocked = next((t for t in tasks if t.status == "blocked"), None)
+            if blocked is None:
+                raise ModelRetry(refusal)
+            # Refused once only: waiting for a blocked task gets through on the second call.
+            if ctx.retry == 0:
+                raise ModelRetry(refusal + OR_WAIT.format(blocked_id=blocked.id))
         return ctx.deps.hand_on(Emitted(PLAN_COMPLETED))
 
     async def _unfinished(self, ctx: RunContext[RunWork], task_id: str) -> Task:

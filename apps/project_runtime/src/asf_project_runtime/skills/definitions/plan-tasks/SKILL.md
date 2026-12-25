@@ -22,9 +22,9 @@ a change to the design changes the existing tasks; it doesn't duplicate them.
 - Each task ends with something that runs and is tested.
 
 Assign a blocked task again only once what blocked it has changed (the task itself, or the
-design or answer it waited for), and update the task first to say so. Escalate to the product manager what only the user can decide,
-or what blocks the work from outside the project, and drop a task only when no requirement
-still needs it.
+design or answer it waited for), and update the task first to say so. Escalate to the product
+manager what only the user can decide, or what blocks the work from outside the project, and
+drop a task only when no requirement still needs it.
 
 ## 3. Write each task
 

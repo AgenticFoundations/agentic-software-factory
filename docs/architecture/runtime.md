@@ -182,7 +182,7 @@ Runs can share a sandbox, a chat and the work loop at once, so each run works in
 
 Once the run ends, its last commit is bundled in the sandbox, read back and saved as the branch's new head. It isn't saved, and the run fails, when another run moved the branch meanwhile, when it doesn't build on the commit the run started from, or when the bundle is over 50 MB (committed packages or build output); the work loop then runs it again, and a chat user sends again. Once the branch has a commit, every event the run emitted names the commit its work ended at (`commit` in its payload), so the model never types a commit id. Only heads' bundles are kept.
 
-A task merges into main only as the commit both its reviewers approved, and only when that commit builds on main, so main always gets exactly what QA tested. The check runs inside the developer's run, which is sent back to merge main and hand the work in again when main moved on. Once the run ends, main moves to the approved commit and the task's branch is dropped, each only if no other run moved it meanwhile.
+A task merges into main only as the commit both its reviewers approved, and only when that commit builds on main, so main always gets exactly what QA tested. The check runs inside the developer's run, which is sent back to merge main and hand the work in again when main moved on. Once the run ends with the completion, main moves to the approved commit and the task's branch is dropped, each only if no other run moved it meanwhile.
 
 ```mermaid
 sequenceDiagram

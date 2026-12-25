@@ -317,10 +317,10 @@ def plan(*steps: tuple[str, dict[str, Any]]) -> list[ToolCallPart]:
         ),
         pytest.param(
             False,
-            plan(("complete_plan", {})),
+            plan(("complete_plan", {}), ("complete_plan", {})),
             ["manager.plan.completed"],
-            None,
-            id="the-rest-wait-for-a-blocked-task",
+            "If it waits for blocked task `t3`, call `complete_plan` again.",
+            id="the-rest-wait-for-a-blocked-task-asked-once",
         ),
     ],
 )
