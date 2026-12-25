@@ -67,12 +67,8 @@ def give_up(event: Event, agent: str, reasons: Sequence[str]) -> list[Emitted]:
     and anything else is a record.
     """
     work = work_of(event)
-    if work.type == ESCALATION_RAISED and work.event_id is not None:
-        payload: dict[str, JsonValue] = {
-            "reply_to": work.event_id,
-            "answer": NO_ANSWER.format(agent=agent),
-            "asked_on": work.payload.get("asked_on"),
-        }
+    if work.type == ESCALATION_RAISED:
+        payload = work.reply() | {"answer": NO_ANSWER.format(agent=agent)}
         return [Emitted(ESCALATION_ANSWERED, task=event.task, payload=payload)]
     if event.task is not None and work.type in TASK_WORK:
         reason = _given_up_reason(event, agent, reasons) + TASK_GIVEN_UP

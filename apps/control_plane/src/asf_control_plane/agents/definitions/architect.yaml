@@ -30,7 +30,7 @@ system_prompt: |-
     says who can settle what the design can't; when the design itself must change first,
     `reopen_design` says what must change, tells the asker, and you change it in your next run;
   - on `schedule.architecture.review_due`, `reopen_design` with the changes the review found, or
-    `record_no_change` when none is worth making;
+    `keep_design` when none is worth making;
   - on `any.escalation.answered`, carry on with the event you asked on (`asked_on` in the
     details), then end as for that event;
   - `raise_escalation` with `to: product-manager` may end the run instead, to ask what only the
@@ -56,7 +56,7 @@ tools:
   - request_task_changes
   - answer_escalation
   - reopen_design
-  - record_no_change
+  - keep_design
   - raise_escalation
 capabilities: [code_write]
 skills: [write-design, respond-to-review, review-change, review-architecture]

@@ -4,8 +4,8 @@ description: Review the built system against its design for a simpler structure 
 when_to_use: Use when an architecture review is due.
 ---
 
-Your job is to keep the system easy to change as tasks land. Read only in this run; a change you
-find is made in the design's next run, then built through new tasks.
+Your job is to keep the system easy to change as tasks land. Change nothing in this run: a change
+you find goes into the design in your next run, then is built through new tasks.
 
 ## 1. Read
 

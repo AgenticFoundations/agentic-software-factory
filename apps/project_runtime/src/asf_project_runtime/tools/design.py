@@ -4,32 +4,39 @@ from pydantic import Field, JsonValue
 from pydantic_ai import ModelRetry, RunContext
 
 from asf_project_runtime.run_work import RunWork
-from asf_project_runtime.tools.escalations import defer, on_escalation
+from asf_project_runtime.tools.escalations import defer
 from asf_project_runtime.tools.findings import Finding, checked_findings, checked_suggestions
 from asf_project_runtime.workgraph.base import Emitted, WorkGraph
 from asf_project_runtime.workgraph.event_types import (
+    ARCHITECTURE_REVIEW_DUE,
+    ARCHITECTURE_REVIEW_NO_CHANGE,
     DESIGN_APPROVED,
     DESIGN_CHANGES_REQUESTED,
     DESIGN_DRAFTED,
     DESIGN_FINALIZED,
     DESIGN_REOPENED,
-    REVIEW_DUE,
-    REVIEW_NO_CHANGE,
+    ESCALATION_ANSWERED,
 )
 
 # A design review that keeps finding something never ends on its own.
 MAX_DESIGN_ROUNDS = 3
 DESIGN_ROUNDS_USED_UP = (
-    "The design review sent this design back {rounds} times, so it goes to review no more: end "
-    "the run with `finalize_design`, with the findings still open written into the design as known "
-    "risks, or, if one of them would break a requirement, ask the product manager with "
+    "The design review sent this design back {rounds} times, so it goes to review no more: write "
+    "the findings still open into the design as known risks, commit it, and end the run with "
+    "`finalize_design`"
+)
+# Not offered on the product manager's answer, where asking again would go round in a loop.
+OR_ASK = (
+    "; or, if one of them would break a requirement, ask the product manager with "
     "`raise_escalation`."
 )
 NOT_TO_REOPEN = (
     "Reopen the design only on an escalation it must change for, or on an architecture review; "
     "end this run as your instructions say for its event."
 )
-NOT_ON_REVIEW = "Your run isn't on an architecture review; end it as your instructions say."
+NOT_ON_REVIEW = (
+    "Your run isn't on an architecture review; end it as your instructions say for its event."
+)
 
 
 class DesignTools:
@@ -49,16 +56,17 @@ class DesignTools:
 
         Commit it first.
         """
-        work = ctx.deps.work
+        work, event = ctx.deps.work, ctx.deps.event
         if work is not None and work.type == DESIGN_CHANGES_REQUESTED:
-            rounds = await self._rounds()
+            rounds = await self._send_backs_since_finalized()
             if rounds >= MAX_DESIGN_ROUNDS:
-                raise ModelRetry(DESIGN_ROUNDS_USED_UP.format(rounds=rounds))
+                answered = event is not None and event.type == ESCALATION_ANSWERED
+                refusal = DESIGN_ROUNDS_USED_UP.format(rounds=rounds)
+                raise ModelRetry(refusal + ("." if answered else OR_ASK))
         payload: dict[str, JsonValue] = {"document": document, "response": response}
         return ctx.deps.hand_on(Emitted(DESIGN_DRAFTED, payload=payload))
 
-    async def _rounds(self) -> int:
-        """The times the review sent the design back since it was last finalized."""
+    async def _send_backs_since_finalized(self) -> int:
         events = await self._graph.find(types=[DESIGN_CHANGES_REQUESTED, DESIGN_FINALIZED])
         last = max((e.id for e in events if e.type == DESIGN_FINALIZED), default=0)
         return sum(e.type == DESIGN_CHANGES_REQUESTED and e.id > last for e in events)
@@ -67,7 +75,13 @@ class DesignTools:
 async def reopen_design(
     ctx: RunContext[RunWork],
     reason: Annotated[
-        str, Field(description="What in the design must change, and why, for your next run.")
+        str,
+        Field(
+            description=(
+                "What in the design must change, and why: your next run changes it from this, and "
+                "the escalation's asker, if any, waits for it."
+            )
+        ),
     ],
 ) -> str:
     """Reopens the design to change it in your next run, and ends your run.
@@ -75,15 +89,15 @@ async def reopen_design(
     On an escalation, it also tells the asker the design changes first.
     """
     reopened = Emitted(DESIGN_REOPENED, payload={"reason": reason})
-    if on_escalation(ctx):
-        return defer(ctx, reopened)
+    if ctx.deps.on_escalation:
+        return defer(ctx, reopened, reason)
     work = ctx.deps.work
-    if work is None or work.type != REVIEW_DUE:
+    if work is None or work.type != ARCHITECTURE_REVIEW_DUE:
         raise ModelRetry(NOT_TO_REOPEN)
     return ctx.deps.hand_on(reopened)
 
 
-async def record_no_change(
+async def keep_design(
     ctx: RunContext[RunWork],
     summary: Annotated[
         str, Field(description="What the review checked, and why nothing needs to change.")
@@ -91,16 +105,20 @@ async def record_no_change(
 ) -> str:
     """Ends the architecture review, and your run, with the design as it is."""
     work = ctx.deps.work
-    if work is None or work.type != REVIEW_DUE:
+    if work is None or work.type != ARCHITECTURE_REVIEW_DUE:
         raise ModelRetry(NOT_ON_REVIEW)
-    return ctx.deps.hand_on(Emitted(REVIEW_NO_CHANGE, payload={"summary": summary}))
+    no_change = Emitted(ARCHITECTURE_REVIEW_NO_CHANGE, payload={"summary": summary})
+    return ctx.deps.hand_on(no_change)
 
 
 async def finalize_design(
     ctx: RunContext[RunWork],
     document: Annotated[str, Field(description="The design's path in the workspace.")],
 ) -> str:
-    """Hands the approved design to the manager to plan from and ends your run. Commit it first."""
+    """Hands the design as it stands to the manager to plan from and ends your run.
+
+    Commit it first.
+    """
     payload: dict[str, JsonValue] = {"document": document}
     return ctx.deps.hand_on(Emitted(DESIGN_FINALIZED, payload=payload))
 

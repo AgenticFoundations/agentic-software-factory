@@ -43,6 +43,7 @@ Report only problems you can point to. If a part is sound, say so; don't invent 
 
 ## 4. Report
 
-One line per problem: severity, file and section, what is wrong, why it matters, how to fix it.
+One line per problem: severity, file and section, what is wrong, why it matters, how to fix it,
+and the ids of the requirements it breaks.
 Most severe first. Request changes when any problem is Critical, High or Medium; otherwise
 approve, listing the rest as suggestions.

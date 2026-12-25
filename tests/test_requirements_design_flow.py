@@ -239,7 +239,13 @@ async def test_an_escalation_to_someone_the_project_lacks_is_refused_in_the_run(
 async def test_a_challenger_sending_back_only_low_findings_is_told_to_approve(
     tmp_path: Path,
 ) -> None:
-    low = {"severity": "low", "where": "Data", "problem": "Terse.", "fix": "Explain."}
+    low = {
+        "severity": "low",
+        "where": "Data",
+        "problem": "Terse.",
+        "fix": "Explain.",
+        "requirement_ids": ["B-FR-001"],
+    }
 
     def review(role: str, prompt: str) -> ToolCallPart | None:
         if role == "architect" and "pm.requirements.finalized" in prompt:

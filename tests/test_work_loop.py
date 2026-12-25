@@ -642,7 +642,11 @@ async def test_a_run_on_an_answer_ends_as_for_the_work_it_was_asked_on(
         (raised,) = await graph.append(
             [NewEvent("any.escalation.raised", "manager", payload={"to": "architect"})]
         )
-        asked_on: dict[str, JsonValue] = {"type": "developer.task.completed", "payload": {}}
+        asked_on: dict[str, JsonValue] = {
+            "type": "developer.task.completed",
+            "payload": {},
+            "id": raised.id,
+        }
         payload: dict[str, JsonValue] = {"reply_to": raised.id, "asked_on": asked_on}
         (answer,) = await loop.emit(
             Emitted("any.escalation.answered", payload=payload), emitted_by="architect"

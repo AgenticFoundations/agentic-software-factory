@@ -14,7 +14,14 @@ from asf_project_runtime.workgraph.event_types import (
 NOBODY = (
     "No one in the team is `{to}`; name a role's key, such as `architect` or `product-manager`."
 )
-NOT_ON_ESCALATION = "Your run isn't on an escalation; only a run on one replies to it."
+NOT_ON_ESCALATION = (
+    "Your run isn't on an escalation; end it as your instructions say for its event."
+)
+# A question passed on again and again would keep its asker waiting with no end.
+PASSED_ON_ONCE = (
+    "This question was already passed on to you once: answer it from what you know, and say what "
+    "you assumed."
+)
 
 
 async def raise_escalation(
@@ -36,6 +43,8 @@ async def raise_escalation(
     run_work, work = ctx.deps, ctx.deps.work
     if run_work.resolve is not None and run_work.resolve(to) is None:
         raise ModelRetry(NOBODY.format(to=to))
+    if run_work.on_escalation and work is not None and _asked_on_escalation(work):
+        raise ModelRetry(PASSED_ON_ONCE)
     payload: dict[str, JsonValue] = {"to": to, "question": question}
     task = None
     if work is not None:
@@ -43,7 +52,7 @@ async def raise_escalation(
         payload["asked_on"] = {
             "type": work.type,
             "payload": dict(work.payload),
-            "id": work.event_id,
+            "id": work.id,
         }
         task = work.task
     return run_work.hand_on(Emitted(ESCALATION_RAISED, task=task, payload=payload))
@@ -55,29 +64,25 @@ async def answer_escalation(
 ) -> str:
     """Answers the escalation your run is on, and ends your run."""
     escalation = _escalation(ctx)
-    payload = _reply(escalation) | {"answer": answer}
+    payload = escalation.reply() | {"answer": answer}
     return ctx.deps.hand_on(Emitted(ESCALATION_ANSWERED, task=escalation.task, payload=payload))
 
 
-def defer(ctx: RunContext[RunWork], reopened: Emitted) -> str:
+def defer(ctx: RunContext[RunWork], reopened: Emitted, reason: str) -> str:
     """Replies to the run's escalation that `reopened` must be done first, and ends the run."""
     escalation = _escalation(ctx)
-    payload = _reply(escalation) | {"reason": reopened.payload.get("reason")}
+    payload = escalation.reply() | {"reason": reason}
     deferral = Emitted(ESCALATION_DEFERRED, task=escalation.task, payload=payload)
     return ctx.deps.hand_on(reopened, deferral=deferral)
 
 
-def on_escalation(ctx: RunContext[RunWork]) -> bool:
-    work = ctx.deps.work
-    return work is not None and work.type == ESCALATION_RAISED
-
-
 def _escalation(ctx: RunContext[RunWork]) -> Work:
     work = ctx.deps.work
-    if work is None or work.type != ESCALATION_RAISED or work.event_id is None:
+    if work is None or not ctx.deps.on_escalation:
         raise ModelRetry(NOT_ON_ESCALATION)
     return work
 
 
-def _reply(escalation: Work) -> dict[str, JsonValue]:
-    return {"reply_to": escalation.event_id, "asked_on": escalation.payload.get("asked_on")}
+def _asked_on_escalation(escalation: Work) -> bool:
+    asked_on = escalation.payload.get("asked_on")
+    return isinstance(asked_on, dict) and asked_on.get("type") == ESCALATION_RAISED

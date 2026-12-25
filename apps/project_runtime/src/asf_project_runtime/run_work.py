@@ -15,12 +15,12 @@ from asf_project_runtime.workgraph.event_types import (
 RECORDED = "Recorded."
 RUN_ENDED = "Recorded. Make no more tool calls; reply with one short line to finish."
 ONE_RESULT = "Your run already recorded its result; reply with one short line to finish."
-# Its asker waits for this run's reply, which any other result would never bring.
+# Its asker waits for this run's reply.
 ANSWER_FIRST = (
     "Your run is on an escalation: end it with `answer_escalation`, from what you know, and say "
-    "in your answer who can settle what you can't. If one of your documents must change first, "
-    "end it with your tool that reopens it, when you have one; to ask someone else first, "
-    "`raise_escalation`."
+    "in your answer who can settle what you can't. If your design or plan must change first, "
+    "end it with `reopen_design` or `reopen_plan`, whichever you have; to ask someone else first, "
+    "end it with `raise_escalation`, if you have it."
 )
 ESCALATION_RESULTS = {ESCALATION_ANSWERED, ESCALATION_RAISED}
 
@@ -35,17 +35,20 @@ class Work:
     type: str
     task: str | None
     payload: Mapping[str, JsonValue]
-    # None when an escalation's `asked_on` doesn't name its event.
-    event_id: int | None
+    id: int
+
+    def reply(self) -> dict[str, JsonValue]:
+        """What a reply to this escalation carries: whom it answers, and what it was asked on."""
+        return {"reply_to": self.id, "asked_on": self.payload.get("asked_on")}
 
 
 def work_of(event: Event) -> Work:
     """The event itself, or for a reply to an escalation, the event it was asked on."""
     asked_on = event.payload.get("asked_on")
     if event.type in {ESCALATION_ANSWERED, ESCALATION_DEFERRED} and isinstance(asked_on, dict):
-        type_, payload, event_id = asked_on.get("type"), asked_on.get("payload"), asked_on.get("id")
-        if isinstance(type_, str) and isinstance(payload, dict):
-            return Work(type_, event.task, payload, event_id if isinstance(event_id, int) else None)
+        type_, payload, id_ = asked_on.get("type"), asked_on.get("payload"), asked_on.get("id")
+        if isinstance(type_, str) and isinstance(payload, dict) and isinstance(id_, int):
+            return Work(type_, event.task, payload, id_)
     return Work(event.type, event.task, event.payload, event.id)
 
 
@@ -79,6 +82,11 @@ class RunWork:
     def work(self) -> Work | None:
         return None if self.event is None else work_of(self.event)
 
+    @property
+    def on_escalation(self) -> bool:
+        work = self.work
+        return work is not None and work.type == ESCALATION_RAISED
+
     def add(self, emitted: Emitted) -> str:
         self.emitted.append(emitted)
         return RECORDED
@@ -94,9 +102,7 @@ class RunWork:
         """
         if self._ended:
             raise ModelRetry(ONE_RESULT)
-        work = self.work
-        on_escalation = work is not None and work.type == ESCALATION_RAISED
-        if on_escalation and deferral is None and emitted.type not in ESCALATION_RESULTS:
+        if self.on_escalation and deferral is None and emitted.type not in ESCALATION_RESULTS:
             raise ModelRetry(ANSWER_FIRST)
         self._ended = True
         self.to_merge = to_merge

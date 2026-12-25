@@ -81,7 +81,7 @@ class DevelopmentTools:
     ) -> str:
         """Hands the task's committed work to the architect's review and ends your run."""
         task = _task(ctx)
-        rounds = await self._rounds(task)
+        rounds = await self._hand_ins_since_assigned(task)
         if rounds >= MAX_TASK_ROUNDS:
             raise ModelRetry(TASK_ROUNDS_USED_UP.format(rounds=rounds))
         payload: dict[str, JsonValue] = {
@@ -115,8 +115,7 @@ class DevelopmentTools:
                 completed = Emitted(TASK_COMPLETED, task=work.task)
                 return ctx.deps.hand_on(completed, to_merge=commit)
 
-    async def _rounds(self, task: str) -> int:
-        """The times the task went to review since it was last assigned."""
+    async def _hand_ins_since_assigned(self, task: str) -> int:
         events = await self._graph.find(types=[TASK_READY_FOR_REVIEW, TASK_ASSIGNED])
         ours = [e for e in events if e.task == task]
         last = max((e.id for e in ours if e.type == TASK_ASSIGNED), default=0)

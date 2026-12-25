@@ -67,7 +67,7 @@ export const AgentDefinitionToolsItem = {
   answer_escalation: 'answer_escalation',
   submit_design: 'submit_design',
   reopen_design: 'reopen_design',
-  record_no_change: 'record_no_change',
+  keep_design: 'keep_design',
   finalize_design: 'finalize_design',
   approve_design: 'approve_design',
   request_design_changes: 'request_design_changes',

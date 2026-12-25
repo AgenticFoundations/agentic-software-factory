@@ -9,6 +9,7 @@ from asf_project_runtime.tools.escalations import defer
 from asf_project_runtime.workgraph.base import Emitted, WorkGraph
 from asf_project_runtime.workgraph.board import Task, board, find_task
 from asf_project_runtime.workgraph.event_types import (
+    ESCALATION_DEFERRED,
     PLAN_COMPLETED,
     PLAN_REOPENED,
     TASK_ASSIGNED,
@@ -30,6 +31,10 @@ BUSY = (
 NOBODY = "No one in the team is `{assignee}`; name a role's key, such as `developer`."
 ASSIGN_FIRST = "Nobody is on a task and task `{task_id}` is to do: assign it with `assign_task`."
 OR_WAIT = " If it waits for blocked task `{blocked_id}`, call `complete_plan` again."
+NOT_TO_REOPEN = (
+    "Reopen the plan only on an escalation it must change for; change the tasks now and end as "
+    "your instructions say."
+)
 
 
 class TaskFields(BaseModel):
@@ -108,7 +113,9 @@ class PlanningTools:
         """
         tasks = await board(self._graph, ctx.deps.emitted)
         to_do = next((t for t in tasks if t.status == "to_do"), None)
-        if to_do is not None and not any(t.assignee is not None for t in tasks):
+        # After a deferral, the plan waits for the reopened work, which may change what is to do.
+        deferred = ctx.deps.event is not None and ctx.deps.event.type == ESCALATION_DEFERRED
+        if to_do is not None and not deferred and not any(t.assignee is not None for t in tasks):
             refusal = ASSIGN_FIRST.format(task_id=to_do.id)
             blocked = next((t for t in tasks if t.status == "blocked"), None)
             if blocked is None:
@@ -130,11 +137,19 @@ class PlanningTools:
 async def reopen_plan(
     ctx: RunContext[RunWork],
     reason: Annotated[
-        str, Field(description="What in the plan must change, and why, for your next run.")
+        str,
+        Field(
+            description=(
+                "What in the plan must change, and why: your next run changes it from this, and "
+                "the escalation's asker waits for it."
+            )
+        ),
     ],
 ) -> str:
-    """Reopens the plan to change it in your next run, and ends your run.
+    """Defers the escalation your run is on, and ends your run.
 
-    It also tells the asker of the escalation your run is on that the plan changes first.
+    It reopens the plan to change in your next run, and tells the asker.
     """
-    return defer(ctx, Emitted(PLAN_REOPENED, payload={"reason": reason}))
+    if not ctx.deps.on_escalation:
+        raise ModelRetry(NOT_TO_REOPEN)
+    return defer(ctx, Emitted(PLAN_REOPENED, payload={"reason": reason}), reason)

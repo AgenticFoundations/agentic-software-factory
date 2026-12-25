@@ -40,7 +40,7 @@ empty or missing input, a wrong one, the largest one the requirements name.
 
 - **Approve** when every scenario passed.
 - **Request changes** when one failed, each as a finding of at least medium severity: the
-  scenario, what you saw, and what the requirement says should happen.
+  scenario, what you saw, what the requirement says should happen, and its id.
 - **Blocked** only when something outside the change stops you (an install or a scenario needs
   something the sandbox can't reach): say what. Software that doesn't start fails the task.
 

@@ -14,7 +14,7 @@ ToolName = Literal[
     "answer_escalation",
     "submit_design",
     "reopen_design",
-    "record_no_change",
+    "keep_design",
     "finalize_design",
     "approve_design",
     "request_design_changes",
