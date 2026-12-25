@@ -42,9 +42,9 @@ def work_of(event: Event) -> Work:
 
 @dataclass
 class RunWork:
-    """A run's part in the work: the event it is on, if any, and the events its tools emitted.
+    """A run's part in the work: its event, the events its tools emitted, and main's next commit.
 
-    The emitted events count only once the run is saved.
+    The emitted events, and the commit main moves to with them, count only once the run is saved.
     """
 
     # None in a chat run, which no event started.
@@ -53,9 +53,9 @@ class RunWork:
     # have; unset in a chat run, as no chat agent escalates.
     resolve: Callable[[str], str | None] | None = None
     emitted: list[Emitted] = field(default_factory=list[Emitted])
-    # Set when the run has the project's code: checks a task's approved commit and, if it can,
-    # has main moved to it once the run is saved.
-    merge_into_main: Callable[[str], Awaitable[MergeCheck]] | None = None
+    # Set when the run has the project's code.
+    check_merge: Callable[[str], Awaitable[MergeCheck]] | None = None
+    to_merge: str | None = None
     saved: bool = False
     _ended: bool = field(default=False, init=False)
 
@@ -67,14 +67,18 @@ class RunWork:
         self.emitted.append(emitted)
         return RECORDED
 
-    def hand_on(self, emitted: Emitted) -> str:
-        """Adds the run's result: the one event that hands the work on and ends the run."""
+    def hand_on(self, emitted: Emitted, *, to_merge: str | None = None) -> str:
+        """Adds the run's result: the one event that hands the work on and ends the run.
+
+        `to_merge` is a task's approved commit, which main moves to once the run is saved.
+        """
         if self._ended:
             raise ModelRetry(ONE_RESULT)
         on_escalation = self.event is not None and self.event.type == ESCALATION_RAISED
         if on_escalation and emitted.type != ESCALATION_ANSWERED:
             raise ModelRetry(ANSWER_FIRST)
         self._ended = True
+        self.to_merge = to_merge
         self.emitted.append(emitted)
         return RUN_ENDED
 

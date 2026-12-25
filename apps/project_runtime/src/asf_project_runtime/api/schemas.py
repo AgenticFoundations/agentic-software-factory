@@ -77,7 +77,8 @@ class Task(BaseModel):
         description="What the task delivers, in a few words.", examples=["Book a court"]
     )
     description: str = Field(
-        description="The parts of the design it builds and the files it creates or changes.",
+        description="The parts of the design it builds, the files it creates or changes, and the "
+        "names, inputs and outputs other tasks rely on.",
         examples=["The booking form and its API route, in `app/bookings/`."],
     )
     acceptance_criteria: list[str] = Field(

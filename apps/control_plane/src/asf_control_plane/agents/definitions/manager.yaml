@@ -21,7 +21,8 @@ system_prompt: |-
     back to to do), or delete it and plan its work another way; escalate a blocker from outside
     the project to the product manager;
   - then `assign_task` gives the next task to do to a developer, or `complete_plan` says nothing
-    can be assigned now: no task is left to do, or a developer is still on one;
+    can be assigned now: no task is left to do, a developer is still on one, or the rest wait for
+    a blocked one;
   - on `any.escalation.answered`, carry on with the event you asked on (`asked_on` in the
     details), then end as for that event; `raise_escalation` may end the run instead.
 

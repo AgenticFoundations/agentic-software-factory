@@ -69,8 +69,6 @@ class RepositoryWorkspace(WrapperWorkspace):
     ) -> None:
         super().__init__(Workspace(sandbox))
         self.checked_out: Branch | None = None
-        # The approved commit main moves to once the run is saved.
-        self.merging: str | None = None
         self._sandbox = sandbox
         self._event = event
         self._repository = repository
@@ -125,7 +123,7 @@ class RepositoryWorkspace(WrapperWorkspace):
         return commit
 
     async def check_merge(self, approved: str) -> MergeCheck:
-        """Whether main can move to the approved commit as it is; if so, it does once saved."""
+        """Whether main can move to the approved commit as it is."""
         await self._check_out()
         branch = self.checked_out
         git = await self._git()
@@ -133,20 +131,19 @@ class RepositoryWorkspace(WrapperWorkspace):
             return "changed_after_approval"
         if branch.main_head is not None and not await git.builds_on(branch.main_head):
             return "behind_main"
-        self.merging = approved
         return "mergeable"
 
-    async def merge_into_main(self) -> str:
-        """Moves main to the approved commit and drops the task's branch; returns the commit."""
+    async def save_merge(self, approved: str) -> str:
+        """Moves main to the approved commit and drops the task's branch."""
         branch = self.checked_out
         git = await self._git()
-        if branch is None or self.merging is None or await git.head() != self.merging:
+        if branch is None or await git.head() != approved:
             raise ChangedAfterApprovalError
         await self._repository.save(
-            MAIN, self.merging, await self._bundle(git), expected_head=branch.main_head
+            MAIN, approved, await self._bundle(git), expected_head=branch.main_head
         )
         await self._repository.drop(branch.name, expected_head=branch.head)
-        return self.merging
+        return approved
 
     async def aclose(self) -> None:
         try:

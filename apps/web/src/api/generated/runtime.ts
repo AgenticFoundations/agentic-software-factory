@@ -155,7 +155,7 @@ export interface Task {
   id: string;
   /** What the task delivers, in a few words. */
   title: string;
-  /** The parts of the design it builds and the files it creates or changes. */
+  /** The parts of the design it builds, the files it creates or changes, and the names, inputs and outputs other tasks rely on. */
   description: string;
   /** Scenarios that prove it, each naming the requirement it meets. */
   acceptance_criteria: string[];

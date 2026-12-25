@@ -240,6 +240,24 @@ async def test_a_task_merges_only_its_approved_commit_built_on_main(tmp_path: Pa
     assert await store.head("task/t1") is None
 
 
+async def test_main_stays_put_when_the_run_ended_with_another_result(tmp_path: Path) -> None:
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    store = FileRepositoryStore(tmp_path / "repository")
+    tools = ["submit_for_review", "complete_task", "block_task"]
+    built = on("manager.task.assigned", {})
+    await run_alone(
+        tmp_path, tools, [commit("form"), ToolCallPart("submit_for_review", REVIEW)], built
+    )
+    approved = built.emitted[0].payload["commit"]
+    await graph.append([new("architect.task.approved", "t1", commit=approved)])
+    work = on("qa.task.approved", {"commit": approved})
+    block = ToolCallPart("block_task", {"reason": "No API key."})
+    await run_alone(tmp_path, tools, [block, ToolCallPart("complete_task", {})], work)
+    assert [e.type for e in work.emitted] == ["developer.task.blocked"]
+    assert await store.head("main") is None
+    assert await store.head("task/t1") == approved
+
+
 async def test_a_task_completes_only_on_the_commit_both_reviewers_approved(tmp_path: Path) -> None:
     graph = SqliteWorkGraph(tmp_path / "events.sqlite")
     await graph.append([new("architect.task.approved", "t1", commit="a" * 40)])
@@ -255,7 +273,7 @@ def plan(*steps: tuple[str, dict[str, Any]]) -> list[ToolCallPart]:
 
 
 @pytest.mark.parametrize(
-    ("held", "steps", "emitted", "refusal"),
+    ("developer_on_t1", "steps", "emitted", "refusal"),
     [
         pytest.param(
             False,
@@ -288,16 +306,27 @@ def plan(*steps: tuple[str, dict[str, Any]]) -> list[ToolCallPart]:
         ),
         pytest.param(
             True,
-            plan(("delete_task", {"task_id": "t1"}), ("complete_plan", {})),
-            ["manager.task.deleted"],
+            plan(
+                ("delete_task", {"task_id": "t1"}),
+                ("delete_task", {"task_id": "t3"}),
+                ("complete_plan", {}),
+            ),
+            ["manager.task.deleted", "manager.task.deleted"],
             "assign it with `assign_task`",
-            id="nobody-on-a-task-with-one-to-do",
+            id="nobody-on-a-task-none-blocked-and-one-to-do",
+        ),
+        pytest.param(
+            False,
+            plan(("complete_plan", {})),
+            ["manager.plan.completed"],
+            None,
+            id="the-rest-wait-for-a-blocked-task",
         ),
     ],
 )
 async def test_the_manager_plans_on_the_board_with_its_own_changes(
     tmp_path: Path,
-    held: bool,
+    developer_on_t1: bool,
     steps: list[ToolCallPart],
     emitted: list[str],
     refusal: str | None,
@@ -312,7 +341,7 @@ async def test_the_manager_plans_on_the_board_with_its_own_changes(
             new("developer.task.blocked", "t3", reason="Needs a design change."),
         ]
     )
-    if held:
+    if developer_on_t1:
         await graph.append(
             [new("manager.task.assigned", "t1", "developer-1", assignee="developer-1")]
         )

@@ -36,8 +36,7 @@ class _Change:
     type: str
     task: str
     payload: Mapping[str, JsonValue]
-    # An assignment no run has taken up yet.
-    queued: bool
+    taken_up: bool
 
 
 async def board(graph: WorkGraph, pending: Sequence[Emitted] = ()) -> list[Task]:
@@ -46,12 +45,12 @@ async def board(graph: WorkGraph, pending: Sequence[Emitted] = ()) -> list[Task]
     `pending` are a run's own events, which count before the run is saved.
     """
     changes = [
-        _Change(e.type, e.task, e.payload, e.status == "queued")
+        _Change(e.type, e.task, e.payload, taken_up=e.status != "queued")
         for e in await graph.find(types=TASK_EVENTS)
         if e.task is not None
     ]
     changes += [
-        _Change(e.type, e.task, e.payload, queued=True)
+        _Change(e.type, e.task, e.payload, taken_up=False)
         for e in pending
         if e.type in TASK_EVENTS and e.task is not None
     ]
@@ -88,7 +87,7 @@ def _apply(task: Task, change: _Change) -> Task:
         )
     if change.type == TASK_ASSIGNED:
         # In progress once the developer's run takes it up.
-        status = "to_do" if change.queued else "in_progress"
+        status = "in_progress" if change.taken_up else "to_do"
         return replace(task, status=status, assignee=_text(payload, "assignee"))
     if change.type == TASK_BLOCKED:
         reason = _text(payload, "reason")

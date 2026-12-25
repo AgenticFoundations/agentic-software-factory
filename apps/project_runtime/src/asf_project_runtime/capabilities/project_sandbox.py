@@ -72,15 +72,15 @@ class ProjectSandbox(AbstractCapability[RunWork]):
     ) -> NodeResult[RunWork]:
         # Sent back once only: a model that ends again has its reason, and its uncommitted work
         # goes with the working copy. A run paused to ask its caller, or wrapping up at its
-        # limits, has no turn left; one merging into main merges only what was approved.
+        # limits, has no turn left; one merging into main must not commit.
         if (
             isinstance(node, CallToolsNode)
             and isinstance(result, End)
             and not isinstance(result.data.output, DeferredToolRequests)
             and ctx.run_id not in self._sent_back
             and wrapped_up_by([m for m in ctx.messages if m.run_id == ctx.run_id]) is None
+            and ctx.deps.to_merge is None
             and (used := self._checked_out(ctx)) is not None
-            and used.merging is None
             and await used.has_uncommitted_work()
         ):
             self._sent_back.add(ctx.run_id)
@@ -93,12 +93,12 @@ class ProjectSandbox(AbstractCapability[RunWork]):
     async def wrap_run(
         self, ctx: RunContext[RunWork], *, handler: WrapRunHandler
     ) -> AgentRunResult[Any]:
-        ctx.deps.merge_into_main = lambda approved: self._check_merge(ctx, approved)
+        ctx.deps.check_merge = lambda approved: self._check_merge(ctx, approved)
         try:
             result = await handler()
             used = self._checked_out(ctx)
-            if used is not None and used.merging is not None:
-                commit = await used.merge_into_main()
+            if ctx.deps.to_merge is not None:
+                commit = await self._workspace(ctx).save_merge(ctx.deps.to_merge)
             elif used is not None:
                 commit = await used.save()
             else:
@@ -115,10 +115,13 @@ class ProjectSandbox(AbstractCapability[RunWork]):
                     await workspace.aclose()
 
     async def _check_merge(self, ctx: RunContext[RunWork], approved: str) -> MergeCheck:
+        return await self._workspace(ctx).check_merge(approved)
+
+    def _workspace(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace:
         workspace = self._checked_out(ctx) or next(iter(self._built.get(ctx.run_id, [])), None)
         if workspace is None:
             raise SandboxesNotSetUpError
-        return await workspace.check_merge(approved)
+        return workspace
 
     def _checked_out(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace | None:
         built = self._built.get(ctx.run_id, [])

@@ -18,15 +18,18 @@ from asf_project_runtime.workgraph.event_types import (
 NO_TASK = "No task on the board has the id `{task_id}`; list the tasks to find it."
 DONE = "Task `{task_id}` is done; create a new task for more work."
 NOT_TO_DO = (
-    "Task `{task_id}` is {status}; only a task to do can be assigned. Update a blocked task "
-    "first, or pick another."
+    "Task `{task_id}` is {status}; only a task to do that nobody holds can be assigned. Update a "
+    "blocked task first, or pick another."
 )
 BUSY = (
     "`{assignee}` is still on task `{task_id}`: end your run with `complete_plan`, and assign the "
     "next task once that one ends."
 )
 NOBODY = "No one in the team is `{assignee}`; name a role's key, such as `developer`."
-ASSIGN_FIRST = "Nobody is on a task and task `{task_id}` is to do: assign it with `assign_task`."
+ASSIGN_FIRST = (
+    "Nobody is on a task, none is blocked, and task `{task_id}` is to do: assign it with "
+    "`assign_task`."
+)
 
 
 class TaskFields(BaseModel):
@@ -100,11 +103,13 @@ class PlanningTools:
     async def complete_plan(self, ctx: RunContext[RunWork]) -> str:
         """Records that nothing can be assigned now, and ends your run.
 
-        That is when no task is left to do, or a developer is still on one.
+        That is when no task is left to do, a developer is still on one, or the rest wait for a
+        blocked one.
         """
         tasks = await board(self._graph, ctx.deps.emitted)
         to_do = next((t for t in tasks if t.status == "to_do"), None)
-        if to_do is not None and not any(t.assignee is not None for t in tasks):
+        waiting = any(t.assignee is not None or t.status == "blocked" for t in tasks)
+        if to_do is not None and not waiting:
             raise ModelRetry(ASSIGN_FIRST.format(task_id=to_do.id))
         return ctx.deps.hand_on(Emitted(PLAN_COMPLETED))
 

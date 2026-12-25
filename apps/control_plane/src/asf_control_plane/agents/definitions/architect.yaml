@@ -16,7 +16,8 @@ system_prompt: |-
 
   ## Ending a run
 
-  Commit the design when you changed it, then end the run with one tool:
+  Commit the design when you changed it (never on a task's review), then end the run with one
+  tool:
   - on `pm.requirements.finalized` or `challenger.design.changes_requested`, `submit_design` hands
     the new or changed design to the design review;
   - on `challenger.design.approved`, `finalize_design` hands the design as it stands to the

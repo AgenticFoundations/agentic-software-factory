@@ -202,8 +202,9 @@ class Supervisor:
         handled = [(type_, spec) for type_, spec in specs if spec and spec.handler is not None]
         if len(handled) == 1:
             return
-        work = work_of(answered).type
-        if not handled and sum(bool(spec and work in spec.ends_flow_of) for _, spec in specs) == 1:
+        work_type = work_of(answered).type
+        ends = sum(bool(spec and work_type in spec.ends_flow_of) for _, spec in specs)
+        if not handled and ends == 1:
             return
         others = [spec for type_, spec in handled if type_ != ESCALATION_DEFERRED]
         if (

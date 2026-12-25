@@ -75,7 +75,7 @@ export type ProjectAgentListOutput = zod.output<typeof ProjectAgentList>;
 export const Task = zod.object({
   "id": zod.string().describe('The task\'s id, unique in the project: 8 lowercase hex characters.'),
   "title": zod.string().describe('What the task delivers, in a few words.'),
-  "description": zod.string().describe('The parts of the design it builds and the files it creates or changes.'),
+  "description": zod.string().describe('The parts of the design it builds, the files it creates or changes, and the names, inputs and outputs other tasks rely on.'),
   "acceptance_criteria": zod.array(zod.string()).describe('Scenarios that prove it, each naming the requirement it meets.'),
   "requirement_ids": zod.array(zod.string()).describe('The ids of the requirements it meets.'),
   "status": zod.enum(['to_do', 'in_progress', 'blocked', 'done']).describe('`to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, for `blocked_reason`, until the plan changes it; `done`: merged into main.'),
@@ -90,7 +90,7 @@ export const TaskList = zod.object({
   "items": zod.array(zod.object({
   "id": zod.string().describe('The task\'s id, unique in the project: 8 lowercase hex characters.'),
   "title": zod.string().describe('What the task delivers, in a few words.'),
-  "description": zod.string().describe('The parts of the design it builds and the files it creates or changes.'),
+  "description": zod.string().describe('The parts of the design it builds, the files it creates or changes, and the names, inputs and outputs other tasks rely on.'),
   "acceptance_criteria": zod.array(zod.string()).describe('Scenarios that prove it, each naming the requirement it meets.'),
   "requirement_ids": zod.array(zod.string()).describe('The ids of the requirements it meets.'),
   "status": zod.enum(['to_do', 'in_progress', 'blocked', 'done']).describe('`to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, for `blocked_reason`, until the plan changes it; `done`: merged into main.'),

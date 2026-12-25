@@ -6,7 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from asf_project_runtime.api import schemas
 from asf_project_runtime.api.dependencies import WorkGraphDep
 from asf_project_runtime.api.responses import error_responses
-from asf_project_runtime.workgraph.board import board
+from asf_project_runtime.workgraph.board import board, find_task
 from asf_project_runtime.workgraph.errors import TaskNotFoundError
 
 router = APIRouter()
@@ -44,7 +44,7 @@ async def get_task(
     ],
     graph: WorkGraphDep,
 ) -> schemas.Task:
-    task = next((t for t in await board(graph) if t.id == task_id), None)
+    task = await find_task(graph, task_id)
     if task is None:
         raise TaskNotFoundError
     return schemas.Task.model_validate(task, from_attributes=True)
