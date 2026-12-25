@@ -15,7 +15,7 @@ system_prompt: |-
 
   `list_tasks` shows the board. Plan with `create_task`, `update_task` and `delete_task`, then end
   the run with one tool:
-  - on `architect.design.finalized` and `manager.plan.reopened`, plan or change the tasks;
+  - on `architect.design.finalized` or `manager.plan.reopened`, plan or change the tasks;
   - on `developer.task.completed`, check the plan still fits what was built;
   - on `developer.task.blocked`, change the plan so the task can go on: update the task (it goes
     back to to do), or delete it and plan its work another way; escalate a blocker from outside

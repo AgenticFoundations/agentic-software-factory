@@ -98,8 +98,7 @@ class CompletionTools:
             case "behind_main":
                 raise ModelRetry(BEHIND_MAIN)
             case "mergeable":
-                payload: dict[str, JsonValue] = {"approved": commit}
-                completed = Emitted(TASK_COMPLETED, task=work.task, payload=payload)
+                completed = Emitted(TASK_COMPLETED, task=work.task)
                 return ctx.deps.hand_on(completed, to_merge=commit)
 
 

@@ -29,7 +29,11 @@ NOT_TESTING = "Only QA, testing a change the architect approved, reports a block
 async def approve_task(
     ctx: RunContext[RunWork],
     suggestions: Annotated[
-        list[Finding], Field(description="The low findings, for the developer to take or leave.")
+        list[Finding],
+        Field(
+            default_factory=list[Finding],
+            description="The low findings, if any, for the developer to take or leave.",
+        ),
     ],
 ) -> str:
     """Approves the change under review and ends your run."""
