@@ -4,14 +4,12 @@ from typing import Any
 from pydantic_ai.capabilities import AbstractCapability, WrapRunHandler
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.tools import RunContext
-from pydantic_ai.workspaces import Workspace, WorkspaceBackend, WorkspaceRef
+from pydantic_ai.workspaces import WorkspaceBackend, WorkspaceRef
 
-from asf_project_runtime.capabilities.project_repository import Branch, RepositoryWorkspace
+from asf_project_runtime.capabilities.repository_workspace import Branch, RepositoryWorkspace
 from asf_project_runtime.repository.base import RepositoryStore
 from asf_project_runtime.run_work import RunWork
-from asf_project_runtime.sandboxes.base import SandboxRunner, SandboxWorkspace
-
-type Built = tuple[SandboxWorkspace, RepositoryWorkspace]
+from asf_project_runtime.sandboxes.base import SandboxRunner
 
 
 @dataclass
@@ -24,7 +22,9 @@ class ProjectSandbox(AbstractCapability[RunWork]):
 
     sandboxes: SandboxRunner
     repository: RepositoryStore
-    _built: dict[str | None, list[Built]] = field(default_factory=dict[str | None, list[Built]])
+    _built: dict[str | None, list[RepositoryWorkspace]] = field(
+        default_factory=dict[str | None, list[RepositoryWorkspace]]
+    )
 
     def get_workspace(
         self, ctx: RunContext[RunWork], *, ref: WorkspaceRef | None
@@ -34,8 +34,8 @@ class ProjectSandbox(AbstractCapability[RunWork]):
         sandbox = self.sandboxes.workspace(ref)
         if sandbox is None:
             return None
-        workspace = RepositoryWorkspace(Workspace(sandbox), ctx.deps.event, self.repository)
-        self._built.setdefault(ctx.run_id, []).append((sandbox, workspace))
+        workspace = RepositoryWorkspace(sandbox, ctx.deps.event, self.repository)
+        self._built.setdefault(ctx.run_id, []).append(workspace)
         return workspace
 
     async def wrap_run(
@@ -44,14 +44,16 @@ class ProjectSandbox(AbstractCapability[RunWork]):
         try:
             result = await handler()
             built = self._built.get(ctx.run_id, [])
-            used = next((w for _, w in built if w.branch is not None), None)
+            used = next((w for w in built if w.checked_out is not None), None)
             if used is not None:
                 commit = await used.save()
+            elif ctx.deps.emitted:
+                commit = (await Branch.for_run(ctx.deps.event, self.repository)).start
             else:
-                commit = (await Branch.of(ctx.deps.event, self.repository)).start
+                commit = None
             if commit is not None:
-                ctx.deps.name_commit(commit)
+                ctx.deps.stamp_commit(commit)
             return result
         finally:
-            for sandbox, _ in self._built.pop(ctx.run_id, []):
-                await sandbox.aclose()
+            for workspace in self._built.pop(ctx.run_id, []):
+                await workspace.aclose()

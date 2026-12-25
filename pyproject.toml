@@ -317,6 +317,7 @@ source_modules = [
   "asf_project_runtime.interactions",
   "asf_project_runtime.tools",
   "asf_project_runtime.skills",
+  "asf_project_runtime.run_work",
   "asf_project_runtime.api.*",
   "asf_project_runtime.main",
 ]

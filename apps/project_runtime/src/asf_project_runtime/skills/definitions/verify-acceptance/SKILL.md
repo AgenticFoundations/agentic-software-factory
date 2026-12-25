@@ -12,8 +12,8 @@ code, tests or documents.
 ## 1. Read
 
 The task, its acceptance criteria, the requirements in `docs/requirements/` it points to, and the
-design's "Testing and running" section in `docs/design/`. The task's branch is checked out at
-the commit named for testing.
+design's "Testing and running" section in `docs/design/`. The commit named for testing is checked
+out.
 
 When you have tested this task before, read your earlier result and the developer's response
 first: accept a pushed-back point when its evidence holds, and run every scenario again.
@@ -33,8 +33,8 @@ empty or missing input, a wrong one, the largest one the requirements name.
 2. Run each scenario against the running software: start it the way the design or the README
    says, then use it the way a user would (call the endpoint, run the command, open the page).
 3. Keep each command and the lines of its output that show the result.
-4. Stop what you started, check out the branch you began on, and leave `git status` as you found
-   it.
+4. Stop what you started, return to the commit you started on if you checked out another, and
+   leave `git status` as you found it.
 
 ## 4. Decide
 

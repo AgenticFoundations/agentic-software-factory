@@ -1,20 +1,30 @@
+import re
 from typing import Protocol
+
+# A full SHA-1 or SHA-256 commit id, as git prints it.
+COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
 class RepositoryStore(Protocol):
-    """The project's code: a git bundle per saved commit, and each branch's last saved commit.
+    """The project's code: each branch's last saved commit, and a git bundle for each.
 
-    It is the code's lasting copy; a sandbox holds a working copy that may go at any time.
+    It is the code's lasting copy; a sandbox holds working copies that may go at any time. Commit
+    ids come from sandboxes, which the runtime doesn't trust: a store refuses any that isn't
+    `COMMIT` with `NotACommitError`.
     """
 
-    async def head(self, branch: str) -> str | None: ...
-
-    async def bundle(self, commit: str) -> bytes:
-        """The bundle saved with the commit: its history up to the commit."""
+    async def head(self, branch: str) -> str | None:
+        """The branch's last saved commit; None for a branch never saved."""
         ...
 
-    async def save(self, branch: str, commit: str, bundle: bytes, *, parent: str | None) -> None:
-        """Makes the commit the branch's head if `parent`, or `None` for a new branch, still is.
+    async def bundle(self, commit: str) -> bytes:
+        """The bundle saved with a branch's head: its whole history."""
+        ...
+
+    async def save(
+        self, branch: str, commit: str, bundle: bytes, *, expected_head: str | None
+    ) -> None:
+        """Makes the commit the branch's head if `expected_head` still is the head.
 
         Raises `RepositoryChangedError` when another run moved the branch meanwhile.
         """

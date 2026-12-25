@@ -16,7 +16,7 @@ An agent is a PydanticAI `Agent` built from its definition: its system prompt as
 
 - **Capabilities** each bring a fixed set of tools under the tools' own names:
   - `chat` (`ask_user_question`): the Harness `AskUser`, multiple-choice questions to the user, carried out by the user's client. A call ends the run with the call open, and the client sends the user's answer, an `AskUserResponse` as JSON, as the tool's result in its next turn; a tool message with `error` declines. The runtime checks the answer against the open question (only options offered, one pick for a single-select question) before the model sees it, and refuses one that doesn't fit. A client can't add tools of its own.
-  - `code_write` (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`, `shell`, `search_work_log`, `read_work_log`): the Harness `Coder`, with its coding guidance and its safeguards for long runs (old tool results cleared at 70% of the model's context window, taken as 200,000 tokens for a model the Harness doesn't know, such as our gateway alias; malformed tool calls repaired, loops noticed, a final answer at the last allowed step), plus a log of every tool result the model can search again after it was cleared, and a check that a run which edited code ran a passing check after its last edit. A run with `chat` is told to ask only when a choice is really the user's; any other is told nobody will answer and to work on its own, and is reminded every few steps to end with the tool that records its result. `code_read` (`read_file`, `list_files`, `grep`) is the read-only case, the Harness `FileSystem` in read-only mode; a definition lists one of the two. Both work in one of the project's sandboxes, on the project's code (see [Code](#code)); a run without `chat` also reads the repository's own instruction files (`AGENTS.md`). The run's workspace comes through the `SandboxRunner` interface and is closed when the run ends. The sandbox is found and attached on first use: a run continues in the sandbox its conversation last used while that one is ready, and otherwise takes the project's oldest ready one. A chat turn that never touches it never asks the sandbox service, and a sandbox that is missing or fails fails only the tool call, which the agent reads like any other result. The agent loop and the routes never see sandboxes.
+  - `code_write` (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`, `shell`, `search_work_log`, `read_work_log`): the Harness `Coder`, with its coding guidance and its safeguards for long runs (old tool results cleared at 70% of the model's context window, taken from `limits.context_window` in `config/asf.yaml`, or as 200,000 tokens when that is unset; malformed tool calls repaired, loops noticed, a final answer at the last allowed step), plus a log of every tool result the model can search again after it was cleared, and a check that a run which edited code ran a passing check after its last edit. A run with `chat` is told to ask only when a choice is really the user's; any other is told nobody will answer and to work on its own. `code_read` (`read_file`, `list_files`, `grep`) is the read-only case, the Harness `FileSystem` in read-only mode with the same loop, malformed-call and last-step safeguards; a definition lists one of the two. Both work in one of the project's sandboxes, on the project's code (see [Code](#code)); a run without `chat` also reads the repository's own instruction files (`AGENTS.md`). The run's workspace comes through the `SandboxRunner` interface and is closed when the run ends. The sandbox is found and attached on first use: a run continues in the sandbox its conversation last used while that one is ready, and otherwise takes the project's oldest ready one. A run without `chat` is also reminded every few steps to end with the tool that records its result, and told the budget it has left. A chat turn that never touches the sandbox never asks the sandbox service, and a sandbox that is missing or fails fails only the tool call, which the agent reads like any other result. The agent loop and the routes never see sandboxes.
 - **Tools** are single tools, one per registry entry, so a definition can pick them one by one: `get_current_time`, the event tools, which either end the run with its one result (`submit_design`, `approve_design`, `raise_escalation`, ...) or add events without ending it (`record_requirements_draft`, `finalize_requirements`, `open_question`, `resolve_question`), and `list_open_questions`. An event tool doesn't write to the work graph: it adds the event to the run's `RunWork`, which also holds the event the run is on. Its events count only once the run is saved. Mistakes, such as a second result or an escalation to someone the project doesn't have, are refused inside the run, so the model corrects them there. A definition may give a tool another name or description; the model sees those, and its calls still reach the tool.
 - **Skills** (each for one kind of job, such as `write-requirements` or `verify-change`) are instructions an agent loads only when it needs them, so its system prompt stays short. Each is a folder with a `SKILL.md` (the Agent Skills format) that ships in the runtime image, so what an agent loads is always what its harness runs; the definition only names which ones the agent gets. The Harness `Skills` capability offers the agent only those: the model sees each one's name and description in its instructions and loads one with `load_capability`, after which its text stays in the conversation. Skills are read from the runtime's own files, never the sandbox, so a project's code can't add or change one. Skills adapted from public projects keep their licence in a `LICENSE.txt` beside the `SKILL.md`.
 
@@ -140,7 +140,7 @@ classDiagram
         <<interface>>
         +head(branch) commit
         +bundle(commit) bytes
-        +save(branch, commit, bundle, parent)
+        +save(branch, commit, bundle, expected_head)
     }
     class FileRepositoryStore
     SandboxRunner <|.. OpenSandboxRunner : implements
@@ -171,26 +171,28 @@ changing one line there.
 
 ## Code
 
-The runtime keeps the project's code; a sandbox only holds a working copy of it, which can go at any time. The repository store keeps a git bundle for each commit a run saved, holding the history up to it, and each branch's last saved commit. A task's work is on its own branch, `task/<id>`, which starts from main; all other work, such as requirements and design, is on main.
+The runtime keeps the project's code; a sandbox only holds working copies of it, which can go at any time. The repository store keeps each branch's last saved commit and, for each, a git bundle holding its whole history. A task's work is on its own branch, `task/<id>`, which starts from main; all other work, such as requirements and design, is on main.
 
-A run checks its branch out on its first use of the sandbox: the store's bundle goes into the sandbox only when the sandbox lacks the commit, and what an earlier run left uncommitted is discarded (ignored files, such as installed packages, stay). A task's sandbox also has `main`, to compare the work with. Once the run ends, what it committed is bundled in the sandbox, read back and saved as the branch's new head, unless another run moved the branch meanwhile; then the run fails and is run again. Every event the run emitted names the commit its work ended at (`commit` in its payload), so the model never types a commit id.
+Runs can share a sandbox, a chat and the work loop at once, so each run works in its own folder: a git worktree, made on its first use of the sandbox, of the sandbox's one store of commits, at its branch's last saved commit. The store's bundle goes into the sandbox only when the sandbox lacks that commit. A task's copy also has `main`, to compare the work with. Nothing but commits outlives the run: its folder goes with it, so what it left uncommitted and the packages it installed are gone (installs come from the sandbox's caches next time).
+
+Once the run ends, its last commit is bundled in the sandbox, read back and saved as the branch's new head. It isn't saved, and the run fails, when another run moved the branch meanwhile, when it doesn't build on the commit the run started from, or when the bundle is over 100 MB (committed packages or build output); the work loop then runs it again, and a chat user sends again. Every event the run emitted names the commit its work ended at (`commit` in its payload), so the model never types a commit id. Only heads' bundles are kept.
 
 ```mermaid
 sequenceDiagram
-    participant R as Run
+    participant P as ProjectSandbox
     participant W as RepositoryWorkspace
     participant S as RepositoryStore
     participant X as Sandbox
-    R->>W: first tool call
-    W->>S: head(branch), head(main)
-    W->>X: git init; fetch the bundle if the commit is missing
-    W->>X: git checkout -B branch commit; git clean
-    R->>X: tools: edit, run, git commit
-    R->>W: run ends
+    W->>S: first tool call: head(branch), head(main)
+    W->>X: fetch the bundle if the commit is missing
+    W->>X: git worktree add runs/<id> at the commit
+    Note over X: the run's tools: edit, run, git commit
+    P->>W: run ends: save()
     W->>X: git bundle create HEAD
     X-->>W: bundle
-    W->>S: save(branch, commit, bundle, parent)
-    W->>R: events name the commit
+    W->>S: save(branch, commit, bundle, expected_head)
+    P->>P: events name the commit
+    P->>W: close: remove runs/<id>
 ```
 
 ## Layout

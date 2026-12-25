@@ -1,4 +1,5 @@
 from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
 
@@ -14,4 +15,8 @@ def build_model(config: AppConfig, role: str = "default") -> OpenAIChatModel:
         timeout=config.limits.request_timeout_seconds,
         max_retries=config.limits.max_retries,
     )
-    return OpenAIChatModel(config.model_alias_for(role), provider=provider, settings=settings)
+    window = config.limits.context_window
+    profile = ModelProfile(context_window=window) if window is not None else None
+    return OpenAIChatModel(
+        config.model_alias_for(role), provider=provider, settings=settings, profile=profile
+    )

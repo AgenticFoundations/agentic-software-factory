@@ -8,7 +8,7 @@ from asf_control_plane.agents.service import CATALOG
 from asf_project_runtime.engine.engine import build_agent
 from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.skills.skill_library import DEFINITIONS_DIR
-from conftest import fake_capabilities, replying, tool_registry
+from conftest import capabilities_in, replying, tool_registry
 from pydantic_ai.messages import ModelMessage, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo
 
@@ -43,7 +43,7 @@ async def first_request(tmp_path: Path, skills: list[str]) -> AgentInfo:
         seen.append(info)
         return "Done."
 
-    registry = fake_capabilities(tmp_path)
+    registry = capabilities_in(tmp_path)
     await build_agent(replying(reply), tool_registry(), registry, developer(skills)).run(
         "Go.", deps=RunWork()
     )
@@ -86,7 +86,7 @@ async def test_a_loaded_skill_reaches_the_model(tmp_path: Path) -> None:
             return ToolCallPart(LOAD, {"id": VERIFY})
         return "Done."
 
-    registry = fake_capabilities(tmp_path)
+    registry = capabilities_in(tmp_path)
     agent = developer([VERIFY])
     await build_agent(replying(reply), tool_registry(), registry, agent).run("Go.", deps=RunWork())
     body = (DEFINITIONS_DIR / VERIFY / "SKILL.md").read_text().split("---\n", 2)[2]

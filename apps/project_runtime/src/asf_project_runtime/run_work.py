@@ -47,6 +47,6 @@ class RunWork:
         self.emitted.append(emitted)
         return RUN_ENDED
 
-    def name_commit(self, commit: str) -> None:
-        """Names on each event the run emitted the commit its work ended at."""
+    def stamp_commit(self, commit: str) -> None:
+        """Puts the commit the run's work ended at on each event it emitted."""
         self.emitted = [replace(e, payload={**e.payload, "commit": commit}) for e in self.emitted]

@@ -12,9 +12,9 @@ review; the developer fixes. Don't edit the change yourself.
 
 - The task: what it asks for and its acceptance criteria.
 - The design in `docs/design/` and the requirements it points to.
-- The change itself: the task's branch is checked out at the commit named for review; read its
-  diff from main (`git diff main...HEAD`) and its commit messages. Read each changed file in
-  full, not only the changed lines.
+- The change itself: the commit named for review is checked out; read its diff from main
+  (`git diff main...HEAD`) and its commit messages. Read each changed file in full, not only the
+  changed lines.
 - To run the project's checks: install the dependencies exactly as locked, then run them.
 
 When you have reviewed this change before, read your earlier review and the response to it

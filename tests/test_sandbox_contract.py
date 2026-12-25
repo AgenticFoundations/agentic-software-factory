@@ -7,7 +7,7 @@ from asf_project_runtime.engine.engine import build_agent
 from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
-from conftest import fake_capabilities, scripted, tool_registry
+from conftest import capabilities_in, scripted, tool_registry
 from pydantic_ai.messages import ToolCallPart, ToolReturnPart
 
 NEEDED = ("ASF_SANDBOX_API_URL", "ASF_SANDBOX_API_KEY", "ASF_PROJECT_ID")
@@ -32,7 +32,7 @@ CODER = PublishedAgent.model_validate(
 
 
 async def tool_results(tmp_path: Path, steps: list[ToolCallPart]) -> list[str]:
-    capabilities = fake_capabilities(
+    capabilities = capabilities_in(
         tmp_path, OpenSandboxRunner(SandboxServiceSettings.model_validate({}))
     )
     agent = build_agent(scripted(steps, "Done."), tool_registry(), capabilities, CODER)

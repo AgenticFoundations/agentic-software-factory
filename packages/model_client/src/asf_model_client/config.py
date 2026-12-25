@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +31,9 @@ class CallLimits(BaseModel):
 
     request_timeout_seconds: float = 120  # local models can take minutes on long answers
     max_retries: int = 1  # local models: each retry re-runs the whole generation
+    # Tokens a request may hold, input and output; unset, agents take 200,000 and compact only
+    # once that fills, too late for a smaller local model.
+    context_window: int | None = Field(default=None, gt=0)
 
 
 class ConfigFile(BaseModel):

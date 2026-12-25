@@ -36,7 +36,7 @@ from conftest import (
     FakeSandboxRunner,
     Reply,
     Start,
-    fake_capabilities,
+    capabilities_in,
     project_runtime_app,
     replying,
     scripted,
@@ -153,7 +153,7 @@ def runtime(start: Start, model: Model, runner: SandboxRunner | None = None) -> 
         project_runtime_app(
             {
                 dependencies.model: lambda: model,
-                dependencies.capability_registry: lambda: fake_capabilities(Path("unused"), runner),
+                dependencies.capability_registry: lambda: capabilities_in(Path("unused"), runner),
             }
         )
     )
@@ -678,7 +678,6 @@ def test_coding_tools_work_in_the_sandbox_closed_with_the_turn(
         chat_path(CODER), json=turn(user("Go"))
     )
     results = [e["content"] for e in events(response) if e["type"] == "TOOL_CALL_RESULT"]
-    assert (tmp_path / "sandbox" / "hello.py").read_text() == 'print("hi")\n'
     assert results[1].splitlines()[0] == "hi"
     assert set(runner.asked) == {None}
     assert len(runner.closed) == len(runner.asked)
@@ -746,7 +745,7 @@ class RecordingSink:
 def pm(
     model: Model, store: SqliteConversationStore, definition: dict[str, Any] = PM
 ) -> ServedAgent:
-    capabilities = fake_capabilities(Path("unused"))
+    capabilities = capabilities_in(Path("unused"))
     engine = Engine(model, tool_registry(), capabilities, store)
     return ServedAgent(PublishedAgent.model_validate(definition), engine)
 

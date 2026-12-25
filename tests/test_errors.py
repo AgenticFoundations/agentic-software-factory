@@ -98,6 +98,7 @@ def errors_of(module: str) -> set[type[ServiceError]]:
             set[type[ServiceError]](),
             errors_of("asf_project_runtime.sandboxes")
             | errors_of("asf_project_runtime.repository")
+            | errors_of("asf_project_runtime.capabilities")
             | errors_of("asf_project_runtime.loop"),
             id="project-runtime",
         ),

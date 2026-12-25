@@ -20,7 +20,7 @@ from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
 from asf_project_runtime.workgraph.sqlite import SqliteWorkGraph
 from conftest import (
     DRAFT_TIMEOUT,
-    fake_capabilities,
+    capabilities_in,
     project_runtime_app,
     replying,
     tool_registry,
@@ -115,7 +115,7 @@ def engine(tmp_path: Path, script: Script, offered: list[set[str]] | None = None
     return Engine(
         replying(reply),
         tool_registry(tmp_path / "events.sqlite"),
-        fake_capabilities(tmp_path),
+        capabilities_in(tmp_path),
         SqliteConversationStore(database=tmp_path / "conversations.sqlite"),
     )
 

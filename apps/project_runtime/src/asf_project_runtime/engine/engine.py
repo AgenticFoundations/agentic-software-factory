@@ -12,6 +12,7 @@ from pydantic_ai import (
     DeferredToolRequests,
     DeferredToolResults,
 )
+from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.conversation import Conversation
 from pydantic_ai.conversation_store import (
     ConversationConflict,
@@ -23,6 +24,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.ui import NativeEvent
 from pydantic_ai.usage import UsageLimits
+from pydantic_ai_harness.report_remaining_budget import ReportRemainingBudget
 from pydantic_ai_harness.shell import MAX_FOREGROUND_WAIT
 from pydantic_ai_harness.system_reminders import Reminder, SystemReminders
 
@@ -54,7 +56,8 @@ UNATTENDED = (
     "your result. Other tools may come before it."
 )
 # Long runs drift from their instructions; this often, an unattended run is told again how to end.
-REMIND_EVERY = 10
+# Not a divisor of the run's requests: the last one may call no tool.
+REMIND_EVERY = 15
 
 
 @dataclass(frozen=True)
@@ -83,8 +86,16 @@ def build_agent(
     attended: bool = True,
 ) -> Agent[RunWork, Any]:
     names = agent.capabilities if attended else tuple(c for c in agent.capabilities if c != CHAT)
-    instructions = [agent.system_prompt] if attended else [agent.system_prompt, UNATTENDED]
-    reminders = [] if attended else [Reminder(UNATTENDED, interval=REMIND_EVERY)]
+    unattended = [] if attended else [UNATTENDED]
+    # A run nobody watches must end on its own before its budget does.
+    pacing: list[AbstractCapability[Any]] = (
+        []
+        if attended
+        else [
+            SystemReminders(reminders=[Reminder(UNATTENDED, interval=REMIND_EVERY, tag=None)]),
+            ReportRemainingBudget(),
+        ]
+    )
     # Instructions, not a system prompt: each run sends the agent's current ones, not those its
     # history recorded, so a changed definition reaches conversations it already has.
     return Agent(
@@ -92,11 +103,11 @@ def build_agent(
         deps_type=RunWork,
         # Asking the user ends the run with the call open; the user's response resumes it.
         output_type=[str, DeferredToolRequests],
-        instructions=instructions,
+        instructions=[agent.system_prompt, *unattended],
         capabilities=[
             *capabilities.resolve(names),
             agent_skills(agent.skills),
-            *([SystemReminders(reminders=reminders)] if reminders else []),
+            *pacing,
         ],
         toolsets=[tools.resolve(agent.tools, agent.tool_overrides)],
         retries={"tools": TOOL_RETRIES},
