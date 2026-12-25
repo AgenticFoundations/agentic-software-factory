@@ -287,6 +287,7 @@ classDiagram
         +start(event_id)
         +requeue(event_id, not_before)
         +find(status, types) list~Event~
+        +page(limit, cursor) (list~Event~, next_cursor)
     }
     class SqliteWorkGraph
     class Supervisor {

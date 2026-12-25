@@ -30,6 +30,8 @@ async def test_the_timeline_pages_through_every_event_newest_first_as_new_ones_a
     [
         pytest.param("not base64!", id="not-base64"),
         pytest.param("PGk6NDI=", id="backwards"),
+        pytest.param("Png6MQ==", id="unknown-value-type"),
+        pytest.param("Pmk6OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk=", id="too-large"),
     ],
 )
 def test_a_cursor_the_timeline_cant_use_is_refused(cursor: str) -> None:

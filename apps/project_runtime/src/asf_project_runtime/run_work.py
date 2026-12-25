@@ -14,8 +14,9 @@ from asf_project_runtime.workgraph.event_types import (
 
 # Asking again could fail the same way without end.
 ESCALATION_ADVICE = (
-    "Don't ask it again: decide from what you know, say in your result what you assumed, and "
-    "end the run as your instructions say for the event you asked on (`asked_on` in the details)."
+    "Don't ask anyone again in this run: decide from what you know, say in your result what "
+    "you assumed, and end the run as your instructions say for the event you asked on "
+    "(`asked_on` in the details)."
 )
 
 RECORDED = "Recorded."

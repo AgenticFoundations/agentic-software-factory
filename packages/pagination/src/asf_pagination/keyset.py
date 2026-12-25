@@ -3,7 +3,7 @@ from typing import Any
 
 from sqlakeyset import BadBookmark, select_page, unserialize_bookmark
 from sqlalchemy import Select
-from sqlalchemy.exc import DataError, ProgrammingError
+from sqlalchemy.exc import ArgumentError, DataError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from asf_pagination.errors import InvalidCursorError
@@ -32,7 +32,14 @@ def paginate(
     bookmark = decode_cursor(cursor) if cursor else None
     try:
         page = select_page(session, query, per_page=limit, page=bookmark)
-    except (BadBookmark, ValueError, DataError, ProgrammingError) as exc:
+    except (
+        BadBookmark,
+        ValueError,
+        OverflowError,
+        ArgumentError,
+        DataError,
+        ProgrammingError,
+    ) as exc:
         if bookmark is None:
             raise
         # A well-formed cursor can still hold values the ordering columns can't compare.
