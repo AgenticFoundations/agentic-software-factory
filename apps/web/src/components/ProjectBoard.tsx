@@ -1,4 +1,6 @@
+import ViewKanbanOutlined from "@mui/icons-material/ViewKanbanOutlined";
 import WarningAmberOutlined from "@mui/icons-material/WarningAmberOutlined";
+import Avatar from "@mui/material/Avatar";
 import LinearProgress from "@mui/material/LinearProgress";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
@@ -9,9 +11,11 @@ import {
   type Task,
   type TaskStatus,
 } from "@/api/generated/runtime";
+import { EmptyState } from "@/components/EmptyState";
+import { ProjectNotRunning } from "@/components/ProjectNotRunning";
 import { RetryAlert } from "@/components/RetryAlert";
+import { RUNTIME_REFETCH_MS } from "@/components/runtimeRefetch";
 import { useCurrentProject } from "@/components/useCurrentProject";
-import { WORK_REFETCH_MS } from "@/components/workRefetchInterval";
 
 const COLUMNS: readonly { status: TaskStatus; label: string }[] = [
   { status: "to_do", label: "To do" },
@@ -49,27 +53,29 @@ function TaskCard({ task }: { readonly task: Task }): JSX.Element {
   );
 }
 
-export function ProjectBoard(): JSX.Element {
-  const project = useCurrentProject();
-  const tasks = useListTasks(project.id, {
-    query: { refetchInterval: WORK_REFETCH_MS },
-  });
-  if (tasks.isPending) return <LinearProgress aria-label="Loading tasks" />;
-  if (tasks.isError)
+function Columns({ tasks }: { readonly tasks: readonly Task[] }): JSX.Element {
+  if (tasks.length === 0)
     return (
-      <RetryAlert
-        message={tasks.error.message}
-        onRetry={() => void tasks.refetch()}
-      />
+      <Paper variant="outlined" className="overflow-hidden">
+        <EmptyState
+          avatar={
+            <Avatar>
+              <ViewKanbanOutlined />
+            </Avatar>
+          }
+          title="No tasks yet"
+        >
+          Once the design is approved, the manager plans the work into tasks and
+          they show here.
+        </EmptyState>
+      </Paper>
     );
   return (
     // Columns follow the space the page leaves, which the docked chat narrows.
     <div className="@container">
       <div className="grid grid-cols-1 gap-3 @md:grid-cols-2 @4xl:grid-cols-4">
         {COLUMNS.map(({ status, label }) => {
-          const inColumn = tasks.data.items.filter(
-            (task) => task.status === status,
-          );
+          const inColumn = tasks.filter((task) => task.status === status);
           return (
             <section
               key={status}
@@ -97,6 +103,32 @@ export function ProjectBoard(): JSX.Element {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+export function ProjectBoard(): JSX.Element {
+  const project = useCurrentProject();
+  const isActive = project.state === "active";
+  const tasks = useListTasks(project.id, {
+    query: { enabled: isActive, refetchInterval: RUNTIME_REFETCH_MS },
+  });
+  if (!isActive)
+    return (
+      <ProjectNotRunning>
+        Once it runs again, its tasks show here.
+      </ProjectNotRunning>
+    );
+  return (
+    <div className="flex flex-col gap-2">
+      {tasks.isPending && <LinearProgress aria-label="Loading tasks" />}
+      {tasks.error !== null && (
+        <RetryAlert
+          message={tasks.error.message}
+          onRetry={() => void tasks.refetch()}
+        />
+      )}
+      {tasks.data && <Columns tasks={tasks.data.items} />}
     </div>
   );
 }

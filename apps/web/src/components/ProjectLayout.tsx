@@ -44,7 +44,8 @@ function SectionTabs({
         value={current?.to ?? false}
         aria-label="Project sections"
         variant="scrollable"
-        scrollButtons={false}
+        scrollButtons="auto"
+        allowScrollButtonsMobile
         className="min-w-0"
       >
         {sections.map(({ label, to }) => (

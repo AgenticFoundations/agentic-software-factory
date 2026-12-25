@@ -7,11 +7,14 @@ from conftest import project_runtime_app
 from fastapi.testclient import TestClient
 
 
-async def test_the_timeline_pages_through_every_event_newest_first(tmp_path: Path) -> None:
+async def test_the_timeline_pages_through_every_event_newest_first_as_new_ones_arrive(
+    tmp_path: Path,
+) -> None:
     graph = SqliteWorkGraph(tmp_path / "events.sqlite")
     await graph.append([NewEvent(type=f"user.thing.{n}", emitted_by="user") for n in range(5)])
     with TestClient(project_runtime_app()) as client:
         pages = [client.get("/public/events", params={"limit": 2}).json()]
+        await graph.append([NewEvent(type="user.thing.new", emitted_by="user")])
         while pages[-1]["next_cursor"] is not None:
             cursor = pages[-1]["next_cursor"]
             pages.append(client.get("/public/events", params={"limit": 2, "cursor": cursor}).json())

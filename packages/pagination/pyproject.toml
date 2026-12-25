@@ -2,7 +2,7 @@
 name = "asf-pagination"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = ["asf-http", "sqlakeyset", "sqlalchemy"]
+dependencies = ["asf-http", "fastapi>=0.166", "pydantic", "sqlakeyset", "sqlalchemy"]
 
 [build-system]
 requires = ["hatchling"]

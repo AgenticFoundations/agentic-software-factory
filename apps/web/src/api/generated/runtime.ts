@@ -143,7 +143,7 @@ export interface ProjectAgentList {
 }
 
 /**
- * What it carries, as its type defines: for example `question` and `to` on an escalation raised, `answer` on one answered, `reason` on a deferral, a block or finalized requirements (`confirmed` or `timeout`).
+ * What it carries, as its type defines: for example `question` and `to` on an escalation raised, `answer` on one answered, `reason` on a deferral or a block; finalized requirements carry `reason: timeout` when nobody confirmed the draft in time.
  */
 export type ProjectEventPayload = { [key: string]: unknown };
 
@@ -153,15 +153,15 @@ export type ProjectEventPayload = { [key: string]: unknown };
 export interface ProjectEvent {
   /** The event's id, unique in the project and ascending in the order events happened. */
   id: number;
-  /** What happened, as `<who>.<subject>.<what happened>` in lowercase with underscores; `<who>` is a role, `any` when any agent may emit it, or `user` or `schedule`. New types may appear. */
+  /** What happened, as `<who>.<subject>.<what happened>` in lowercase with underscores; `<who>` is a role, `any` when any agent may emit it, or `user`, `supervisor` or `schedule`. New types may appear. */
   type: string;
   /** Name of the agent whose run recorded it, or `user` or `supervisor` (the work loop itself). */
   emitted_by: string;
   /** Name of the agent, or `supervisor`, that acts on it; `null` for a record nobody acts on, such as a task created. */
   handler: string | null;
-  /** Id of the task it concerns, as the board gives it; `null` when it concerns none. */
+  /** Id of the task it concerns: 8 lowercase hex characters; `null` when it concerns none. */
   task: string | null;
-  /** What it carries, as its type defines: for example `question` and `to` on an escalation raised, `answer` on one answered, `reason` on a deferral, a block or finalized requirements (`confirmed` or `timeout`). */
+  /** What it carries, as its type defines: for example `question` and `to` on an escalation raised, `answer` on one answered, `reason` on a deferral or a block; finalized requirements carry `reason: timeout` when nobody confirmed the draft in time. */
   payload: ProjectEventPayload;
   /** When it was recorded, in ISO 8601 with its UTC offset. */
   created_at: string;
@@ -170,11 +170,11 @@ export interface ProjectEvent {
 /**
  * A page of the project's timeline.
  */
-export interface ProjectEventPage {
+export interface ProjectEventList {
+  /** Opaque cursor for retrieving the next page. Null if no further results are available. */
+  next_cursor: string | null;
   /** Events, newest first. */
   items: ProjectEvent[];
-  /** Opaque cursor for the next, older page; `null` on the last page. */
-  next_cursor: string | null;
 }
 
 /**
@@ -2531,13 +2531,13 @@ export const getListEventsUrl = (projectId: string,
 }
 
 /**
- * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed, so a page read again only gains newer events at the start of the first page.
+ * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed: a cursor always returns the same events, and new ones appear only at the start of the first page.
  * @summary List the events
  */
 export const listEvents = async (projectId: string,
-    params?: ListEventsParams, options?: Parameters<typeof request>[1]): Promise<ProjectEventPage> => {
+    params?: ListEventsParams, options?: Parameters<typeof request>[1]): Promise<ProjectEventList> => {
 
-  return request<ProjectEventPage>(getListEventsUrl(projectId,params),
+  return request<ProjectEventList>(getListEventsUrl(projectId,params),
   {
     ...options,
     method: 'GET'
@@ -2589,7 +2589,7 @@ export type ListEventsInfiniteQueryError = ErrorType<ListEvents400 | ListEvents4
 
 
 /**
- * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed, so a page read again only gains newer events at the start of the first page.
+ * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed: a cursor always returns the same events, and new ones appear only at the start of the first page.
  * @summary List the events
  */
 export function useListEventsInfinite<TData = InfiniteData<Awaited<ReturnType<typeof listEvents>>, ListEventsParams['cursor']>, TError = ErrorType<ListEvents400 | ListEvents422 | ListEventsDefault>>(
@@ -2604,7 +2604,7 @@ export function useListEventsInfinite<TData = InfiniteData<Awaited<ReturnType<ty
  , queryClient?: QueryClient
   ):  DefinedUseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed, so a page read again only gains newer events at the start of the first page.
+ * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed: a cursor always returns the same events, and new ones appear only at the start of the first page.
  * @summary List the events
  */
 export function useListEventsInfinite<TData = InfiniteData<Awaited<ReturnType<typeof listEvents>>, ListEventsParams['cursor']>, TError = ErrorType<ListEvents400 | ListEvents422 | ListEventsDefault>>(
@@ -2619,7 +2619,7 @@ export function useListEventsInfinite<TData = InfiniteData<Awaited<ReturnType<ty
  , queryClient?: QueryClient
   ):  UseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed, so a page read again only gains newer events at the start of the first page.
+ * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed: a cursor always returns the same events, and new ones appear only at the start of the first page.
  * @summary List the events
  */
 export function useListEventsInfinite<TData = InfiniteData<Awaited<ReturnType<typeof listEvents>>, ListEventsParams['cursor']>, TError = ErrorType<ListEvents400 | ListEvents422 | ListEventsDefault>>(
@@ -2628,7 +2628,7 @@ export function useListEventsInfinite<TData = InfiniteData<Awaited<ReturnType<ty
  , queryClient?: QueryClient
   ):  UseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed, so a page read again only gains newer events at the start of the first page.
+ * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed: a cursor always returns the same events, and new ones appear only at the start of the first page.
  * @summary List the events
  */
 export function useListEventsInfinite<TData = InfiniteData<Awaited<ReturnType<typeof listEvents>>, ListEventsParams['cursor']>, TError = ErrorType<ListEvents400 | ListEvents422 | ListEventsDefault>>(
@@ -2673,7 +2673,7 @@ export type ListEventsQueryError = ErrorType<ListEvents400 | ListEvents422 | Lis
 
 
 /**
- * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed, so a page read again only gains newer events at the start of the first page.
+ * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed: a cursor always returns the same events, and new ones appear only at the start of the first page.
  * @summary List the events
  */
 export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<ListEvents400 | ListEvents422 | ListEventsDefault>>(
@@ -2688,7 +2688,7 @@ export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TE
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed, so a page read again only gains newer events at the start of the first page.
+ * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed: a cursor always returns the same events, and new ones appear only at the start of the first page.
  * @summary List the events
  */
 export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<ListEvents400 | ListEvents422 | ListEventsDefault>>(
@@ -2703,7 +2703,7 @@ export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed, so a page read again only gains newer events at the start of the first page.
+ * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed: a cursor always returns the same events, and new ones appear only at the start of the first page.
  * @summary List the events
  */
 export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<ListEvents400 | ListEvents422 | ListEventsDefault>>(
@@ -2712,7 +2712,7 @@ export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed, so a page read again only gains newer events at the start of the first page.
+ * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed: a cursor always returns the same events, and new ones appear only at the start of the first page.
  * @summary List the events
  */
 export function useListEvents<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<ListEvents400 | ListEvents422 | ListEventsDefault>>(
@@ -2757,7 +2757,7 @@ export type ListEventsSuspenseQueryError = ErrorType<ListEvents400 | ListEvents4
 
 
 /**
- * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed, so a page read again only gains newer events at the start of the first page.
+ * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed: a cursor always returns the same events, and new ones appear only at the start of the first page.
  * @summary List the events
  */
 export function useListEventsSuspense<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<ListEvents400 | ListEvents422 | ListEventsDefault>>(
@@ -2766,7 +2766,7 @@ export function useListEventsSuspense<TData = Awaited<ReturnType<typeof listEven
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed, so a page read again only gains newer events at the start of the first page.
+ * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed: a cursor always returns the same events, and new ones appear only at the start of the first page.
  * @summary List the events
  */
 export function useListEventsSuspense<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<ListEvents400 | ListEvents422 | ListEventsDefault>>(
@@ -2775,7 +2775,7 @@ export function useListEventsSuspense<TData = Awaited<ReturnType<typeof listEven
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed, so a page read again only gains newer events at the start of the first page.
+ * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed: a cursor always returns the same events, and new ones appear only at the start of the first page.
  * @summary List the events
  */
 export function useListEventsSuspense<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<ListEvents400 | ListEvents422 | ListEventsDefault>>(
@@ -2784,7 +2784,7 @@ export function useListEventsSuspense<TData = Awaited<ReturnType<typeof listEven
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed, so a page read again only gains newer events at the start of the first page.
+ * The project's timeline: everything its agents, the user and the work loop recorded, newest first and paged. Events are never changed or removed: a cursor always returns the same events, and new ones appear only at the start of the first page.
  * @summary List the events
  */
 export function useListEventsSuspense<TData = Awaited<ReturnType<typeof listEvents>>, TError = ErrorType<ListEvents400 | ListEvents422 | ListEventsDefault>>(

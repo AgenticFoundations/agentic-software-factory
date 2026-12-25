@@ -15,11 +15,12 @@ import {
   type ProjectEvent,
 } from "@/api/generated/runtime";
 import { EmptyState } from "@/components/EmptyState";
-import { eventDetail, eventLine } from "@/components/eventWords";
+import { describeEvent } from "@/components/eventWords";
 import { PagedList } from "@/components/PagedList";
+import { ProjectNotRunning } from "@/components/ProjectNotRunning";
+import { RUNTIME_REFETCH_MS } from "@/components/runtimeRefetch";
 import { Timestamp } from "@/components/Timestamp";
 import { useCurrentProject } from "@/components/useCurrentProject";
-import { WORK_REFETCH_MS } from "@/components/workRefetchInterval";
 
 function EventRow({
   event,
@@ -28,18 +29,18 @@ function EventRow({
   readonly event: ProjectEvent;
   readonly taskTitle: string | undefined;
 }): JSX.Element {
-  const detail = eventDetail(event);
+  const { line, detail } = describeEvent(event);
   return (
     <TableRow>
       <TableCell>
         <Typography variant="body1" className="wrap-anywhere">
-          {eventLine(event)}
+          {line}
         </Typography>
         {detail !== undefined && (
           <Typography
             variant="body2"
             color="textSecondary"
-            className="line-clamp-2 wrap-anywhere"
+            className="wrap-anywhere"
           >
             {detail}
           </Typography>
@@ -65,17 +66,25 @@ function EventRow({
 
 export function ProjectTimeline(): JSX.Element {
   const project = useCurrentProject();
+  const isActive = project.state === "active";
   const query = useListEventsInfinite(project.id, undefined, {
     query: {
+      enabled: isActive,
       initialPageParam: undefined,
       getNextPageParam: (page) => page.next_cursor ?? undefined,
-      refetchInterval: WORK_REFETCH_MS,
+      refetchInterval: RUNTIME_REFETCH_MS,
     },
   });
-  // Titles only: while the board loads or can't load, a task shows by its id.
+  // Titles only: while the board loads or can't load, or for a deleted task, no task shows.
   const tasks = useListTasks(project.id, {
-    query: { refetchInterval: WORK_REFETCH_MS },
+    query: { enabled: isActive, refetchInterval: RUNTIME_REFETCH_MS },
   });
+  if (!isActive)
+    return (
+      <ProjectNotRunning>
+        Once it runs again, what its agents do shows here.
+      </ProjectNotRunning>
+    );
   const titles = new Map(
     tasks.data?.items.map((task) => [task.id, task.title]),
   );
@@ -118,9 +127,7 @@ export function ProjectTimeline(): JSX.Element {
                       key={event.id}
                       event={event}
                       taskTitle={
-                        event.task === null
-                          ? undefined
-                          : (titles.get(event.task) ?? event.task)
+                        event.task === null ? undefined : titles.get(event.task)
                       }
                     />
                   ))}

@@ -66,7 +66,7 @@ The runtime talks to roles, not products. Each role has exactly one adapter file
 | Role | Today's product |
 |---|---|
 | **Sandbox service** — where the project's commands run | OpenSandbox |
-| **Work graph** — the events the agents talk through | An events table in SQLite (SQLAlchemy, Alembic) |
+| **Work graph** — the events the agents talk through | An events table in SQLite (SQLAlchemy, Alembic, sqlakeyset) |
 | **Repository store** — the project's code, kept apart from sandboxes | Git bundles on the data volume |
 | **Agent framework** | PydanticAI + Pydantic AI Harness |
 
@@ -251,7 +251,7 @@ The supervisor's own rules decide a few events in place of a run:
 - a commit the Architect already approved goes straight to QA;
 - an event about a deleted task is done with no effect.
 
-The first two handle their own events directly; the last two take the place of the handler's run when the event comes up. A schedule appends an event every so many of another kind, in the same append: an architecture review every five completed tasks, which the architect ends by reopening the design or with no change.
+The first two handle their own events directly; the last two take the place of the handler's run when the event comes up. A schedule appends an event every so many of another kind, in the same append: an architecture review every five completed tasks, which the architect ends by reopening the design or keeping it.
 
 ```mermaid
 stateDiagram-v2
@@ -346,8 +346,6 @@ stateDiagram-v2
 ```
 
 An escalation about a task that is then deleted gets no answer, so its asker no longer waits for one.
-
-The web UI shows the board as four columns, one per status, and the timeline as the events newest first, each in plain words: who handed what to whom ("developer-1 → architect-1: Escalation raised"), its question, answer or reason, its task and its time. Both are read again every 15 seconds while open.
 
 ## The sandbox image (planned; the control plane defaults to python:3.12, which has git)
 

@@ -14,19 +14,18 @@ from asf_project_runtime.workgraph.event_types import (
     TASK_WORK,
 )
 
-GAVE_UP = (
-    "{agent} failed {attempts} times on {event_type}; what its next try would have been told: "
-    "{reason}"
-)
+# A reason or an answer is shown to the user as it is; what only the agents need, the waiter's next
+# step and the last failure's wording, goes in `advice` and `failure`.
+GAVE_UP = "{agent} gave up after {attempts} failed tries."
+NO_ANSWER = "Nobody could answer this question: {agent}'s runs on it kept failing."
 # Read by the manager, which decides what happens to a blocked task.
 TASK_GIVEN_UP = (
-    " Don't assign the task again unchanged: split it into smaller tasks, or add to its "
+    "Don't assign the task again unchanged: split it into smaller tasks, or add to its "
     "description what would avoid this failure."
 )
-NO_ANSWER = (
-    "Nobody could answer your question: {agent}'s runs on it kept failing. Don't ask it again: "
-    "decide from what you know, say in your result what you assumed, and end the run as your "
-    "instructions say for the event you asked on (`asked_on` in the details)."
+ASK_NO_MORE = (
+    "Don't ask it again: decide from what you know, say in your result what you assumed, and "
+    "end the run as your instructions say for the event you asked on (`asked_on` in the details)."
 )
 
 
@@ -68,11 +67,11 @@ def give_up(event: Event, agent: str, reasons: Sequence[str]) -> list[Emitted]:
     """
     work = work_of(event)
     if work.type == ESCALATION_RAISED:
-        payload = work.reply() | {"answer": NO_ANSWER.format(agent=agent)}
+        payload = work.reply() | {"answer": NO_ANSWER.format(agent=agent), "advice": ASK_NO_MORE}
         return [Emitted(ESCALATION_ANSWERED, task=event.task, payload=payload)]
     if event.task is not None and work.type in TASK_WORK:
-        reason = _given_up_reason(event, agent, reasons) + TASK_GIVEN_UP
-        return [Emitted(TASK_BLOCKED, task=event.task, payload={"reason": reason})]
+        payload = _given_up(agent, reasons) | {"advice": TASK_GIVEN_UP}
+        return [Emitted(TASK_BLOCKED, task=event.task, payload=payload)]
     return record_given_up(event, agent, reasons)
 
 
@@ -80,12 +79,10 @@ def record_given_up(event: Event, agent: str, reasons: Sequence[str]) -> list[Em
     payload: dict[str, JsonValue] = {
         "event_id": event.id,
         "event_type": event.type,
-        "reason": _given_up_reason(event, agent, reasons),
+        **_given_up(agent, reasons),
     }
     return [Emitted(RUN_GIVEN_UP, task=event.task, payload=payload)]
 
 
-def _given_up_reason(event: Event, agent: str, reasons: Sequence[str]) -> str:
-    return GAVE_UP.format(
-        agent=agent, event_type=event.type, attempts=len(reasons), reason=reasons[-1]
-    )
+def _given_up(agent: str, reasons: Sequence[str]) -> dict[str, JsonValue]:
+    return {"reason": GAVE_UP.format(agent=agent, attempts=len(reasons)), "failure": reasons[-1]}

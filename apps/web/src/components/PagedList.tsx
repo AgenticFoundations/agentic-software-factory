@@ -1,18 +1,20 @@
 import Button from "@mui/material/Button";
 import LinearProgress from "@mui/material/LinearProgress";
+import type { UseInfiniteQueryResult } from "@tanstack/react-query";
 import type { JSX, ReactNode } from "react";
 
 import { RetryAlert } from "@/components/RetryAlert";
 
-interface PagedQuery {
-  readonly isPending: boolean;
-  readonly error: { readonly message: string } | null;
-  readonly isFetchNextPageError: boolean;
-  readonly hasNextPage: boolean;
-  readonly isFetchingNextPage: boolean;
-  readonly fetchNextPage: () => Promise<unknown>;
-  readonly refetch: () => Promise<unknown>;
-}
+type PagedQuery = Pick<
+  UseInfiniteQueryResult<unknown, { readonly message: string }>,
+  | "isPending"
+  | "error"
+  | "isFetchNextPageError"
+  | "hasNextPage"
+  | "isFetchingNextPage"
+  | "fetchNextPage"
+  | "refetch"
+>;
 
 export function PagedList({
   query,

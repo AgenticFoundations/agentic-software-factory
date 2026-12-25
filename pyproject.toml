@@ -248,6 +248,7 @@ source_modules = [
   "asf_model_client",
   "asf_http",
   "asf_logging",
+  "asf_pagination",
 ]
 forbidden_modules = ["opensandbox"]
 ignore_imports = [

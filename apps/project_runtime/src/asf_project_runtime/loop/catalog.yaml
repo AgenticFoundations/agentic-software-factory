@@ -46,7 +46,7 @@ events:
       - developer.task.blocked
 
   schedule.architecture.review_due: {priority: 4, handler: {agent: architect}}
-  architect.review.no_change: {ends_flow_of: [schedule.architecture.review_due]}
+  architect.design.kept: {ends_flow_of: [schedule.architecture.review_due]}
 
 # Each appends its event once every so many of another, in the same append.
 schedules:

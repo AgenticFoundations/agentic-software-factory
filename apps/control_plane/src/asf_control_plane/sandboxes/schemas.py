@@ -1,6 +1,7 @@
+from asf_pagination.params import Page
 from pydantic import BaseModel, Field
 
-from asf_control_plane.common import Page, ProjectId, SandboxId, Timestamp
+from asf_control_plane.common import ProjectId, SandboxId, Timestamp
 from asf_control_plane.sandbox_status import SandboxPhase
 
 

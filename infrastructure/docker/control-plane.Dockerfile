@@ -19,12 +19,14 @@ COPY packages/contracts/pyproject.toml packages/contracts/
 COPY packages/model_client/pyproject.toml packages/model_client/
 COPY packages/http/pyproject.toml packages/http/
 COPY packages/logging/pyproject.toml packages/logging/
+COPY packages/pagination/pyproject.toml packages/pagination/
 RUN uv sync --frozen --no-dev --no-install-workspace --package asf-control-plane
 COPY apps/control_plane/src apps/control_plane/src
 COPY packages/contracts/src packages/contracts/src
 COPY packages/model_client/src packages/model_client/src
 COPY packages/http/src packages/http/src
 COPY packages/logging/src packages/logging/src
+COPY packages/pagination/src packages/pagination/src
 RUN uv sync --frozen --no-dev --no-editable --package asf-control-plane
 
 FROM python:3.14.10-slim

@@ -6,7 +6,11 @@ import type {
   Project,
   ProjectAgent,
 } from "@/api/generated/controlPlane";
-import type { ProjectAgent as RuntimeAgent } from "@/api/generated/runtime";
+import type {
+  ProjectEvent,
+  ProjectAgent as RuntimeAgent,
+  Task,
+} from "@/api/generated/runtime";
 import { server } from "@/test/server";
 
 export const projectsUrl = "/api/v1/projects";
@@ -129,4 +133,41 @@ export function spyOnProjectPatch(): Mock {
     }),
   );
   return patch;
+}
+
+export const runtimeUrl = `${projectsUrl}/${project.id}/runtime`;
+
+export function task(overrides: Partial<Task> = {}): Task {
+  return {
+    id: "3f9a1c2e",
+    title: "Book a court",
+    description: "",
+    acceptance_criteria: [],
+    requirement_ids: [],
+    status: "to_do",
+    assignee: null,
+    blocked_reason: null,
+    ...overrides,
+  };
+}
+
+export function projectEvent(
+  overrides: Partial<ProjectEvent> = {},
+): ProjectEvent {
+  return {
+    id: 1,
+    type: "developer.task.ready_for_review",
+    emitted_by: "developer-1",
+    handler: "architect-1",
+    task: null,
+    payload: {},
+    created_at: "2026-12-24T09:30:00Z",
+    ...overrides,
+  };
+}
+
+export function serveTasks(items: Task[]): void {
+  server.use(
+    http.get(`${runtimeUrl}/tasks`, () => HttpResponse.json({ items })),
+  );
 }

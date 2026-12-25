@@ -474,6 +474,8 @@ version = "0.0.0"
 source = { editable = "packages/pagination" }
 dependencies = [
     { name = "asf-http" },
+    { name = "fastapi" },
+    { name = "pydantic" },
     { name = "sqlakeyset" },
     { name = "sqlalchemy" },
 ]
@@ -481,6 +483,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "asf-http", editable = "packages/http" },
+    { name = "fastapi", specifier = ">=0.166" },
+    { name = "pydantic" },
     { name = "sqlakeyset" },
     { name = "sqlalchemy" },
 ]

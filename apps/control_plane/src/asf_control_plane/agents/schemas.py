@@ -2,9 +2,10 @@ from asf_contracts.capabilities import CapabilityNames
 from asf_contracts.policies import POLICIES, PolicyName
 from asf_contracts.tools import ToolNames
 from asf_http.api import RequestModel
+from asf_pagination.params import Page
 from pydantic import BaseModel, Field
 
-from asf_control_plane.common import SLUG_FORMAT, SLUG_PATTERN, AgentId, Page, ProjectId, Timestamp
+from asf_control_plane.common import SLUG_FORMAT, SLUG_PATTERN, AgentId, ProjectId, Timestamp
 
 # Control characters don't survive the published config intact (U+0085 becomes a space), and
 # invisible or direction-changing characters would let one name pass for another.

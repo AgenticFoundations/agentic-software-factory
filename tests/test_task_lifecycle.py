@@ -933,7 +933,7 @@ async def test_a_task_goes_to_review_a_few_times_at_most(
     [
         pytest.param(
             ToolCallPart("keep_design", {"summary": "Still simple."}),
-            ["architect.review.no_change"],
+            ["architect.design.kept"],
             id="no-change",
         ),
         pytest.param(

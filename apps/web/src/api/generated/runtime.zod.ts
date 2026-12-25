@@ -74,32 +74,32 @@ export type ProjectAgentListOutput = zod.output<typeof ProjectAgentList>;
 
 export const ProjectEvent = zod.object({
   "id": zod.int().describe('The event\'s id, unique in the project and ascending in the order events happened.'),
-  "type": zod.string().describe('What happened, as `<who>.<subject>.<what happened>` in lowercase with underscores; `<who>` is a role, `any` when any agent may emit it, or `user` or `schedule`. New types may appear.'),
+  "type": zod.string().describe('What happened, as `<who>.<subject>.<what happened>` in lowercase with underscores; `<who>` is a role, `any` when any agent may emit it, or `user`, `supervisor` or `schedule`. New types may appear.'),
   "emitted_by": zod.string().describe('Name of the agent whose run recorded it, or `user` or `supervisor` (the work loop itself).'),
   "handler": zod.union([zod.string(),zod.null()]).describe('Name of the agent, or `supervisor`, that acts on it; `null` for a record nobody acts on, such as a task created.'),
-  "task": zod.union([zod.string(),zod.null()]).describe('Id of the task it concerns, as the board gives it; `null` when it concerns none.'),
-  "payload": zod.record(zod.string(), zod.unknown()).describe('What it carries, as its type defines: for example `question` and `to` on an escalation raised, `answer` on one answered, `reason` on a deferral, a block or finalized requirements (`confirmed` or `timeout`).'),
+  "task": zod.union([zod.string(),zod.null()]).describe('Id of the task it concerns: 8 lowercase hex characters; `null` when it concerns none.'),
+  "payload": zod.record(zod.string(), zod.unknown()).describe('What it carries, as its type defines: for example `question` and `to` on an escalation raised, `answer` on one answered, `reason` on a deferral or a block; finalized requirements carry `reason: timeout` when nobody confirmed the draft in time.'),
   "created_at": zod.iso.datetime({"offset":true}).describe('When it was recorded, in ISO 8601 with its UTC offset.')
 }).describe('Something that happened in the project\'s work, as the agents and the work loop record it.')
 
 export type ProjectEvent = zod.input<typeof ProjectEvent>;
 export type ProjectEventOutput = zod.output<typeof ProjectEvent>;
 
-export const ProjectEventPage = zod.object({
+export const ProjectEventList = zod.object({
+  "next_cursor": zod.union([zod.string(),zod.null()]).describe('Opaque cursor for retrieving the next page. Null if no further results are available.'),
   "items": zod.array(zod.object({
   "id": zod.int().describe('The event\'s id, unique in the project and ascending in the order events happened.'),
-  "type": zod.string().describe('What happened, as `<who>.<subject>.<what happened>` in lowercase with underscores; `<who>` is a role, `any` when any agent may emit it, or `user` or `schedule`. New types may appear.'),
+  "type": zod.string().describe('What happened, as `<who>.<subject>.<what happened>` in lowercase with underscores; `<who>` is a role, `any` when any agent may emit it, or `user`, `supervisor` or `schedule`. New types may appear.'),
   "emitted_by": zod.string().describe('Name of the agent whose run recorded it, or `user` or `supervisor` (the work loop itself).'),
   "handler": zod.union([zod.string(),zod.null()]).describe('Name of the agent, or `supervisor`, that acts on it; `null` for a record nobody acts on, such as a task created.'),
-  "task": zod.union([zod.string(),zod.null()]).describe('Id of the task it concerns, as the board gives it; `null` when it concerns none.'),
-  "payload": zod.record(zod.string(), zod.unknown()).describe('What it carries, as its type defines: for example `question` and `to` on an escalation raised, `answer` on one answered, `reason` on a deferral, a block or finalized requirements (`confirmed` or `timeout`).'),
+  "task": zod.union([zod.string(),zod.null()]).describe('Id of the task it concerns: 8 lowercase hex characters; `null` when it concerns none.'),
+  "payload": zod.record(zod.string(), zod.unknown()).describe('What it carries, as its type defines: for example `question` and `to` on an escalation raised, `answer` on one answered, `reason` on a deferral or a block; finalized requirements carry `reason: timeout` when nobody confirmed the draft in time.'),
   "created_at": zod.iso.datetime({"offset":true}).describe('When it was recorded, in ISO 8601 with its UTC offset.')
-}).describe('Something that happened in the project\'s work, as the agents and the work loop record it.')).describe('Events, newest first.'),
-  "next_cursor": zod.union([zod.string(),zod.null()]).describe('Opaque cursor for the next, older page; `null` on the last page.')
+}).describe('Something that happened in the project\'s work, as the agents and the work loop record it.')).describe('Events, newest first.')
 }).describe('A page of the project\'s timeline.')
 
-export type ProjectEventPage = zod.input<typeof ProjectEventPage>;
-export type ProjectEventPageOutput = zod.output<typeof ProjectEventPage>;
+export type ProjectEventList = zod.input<typeof ProjectEventList>;
+export type ProjectEventListOutput = zod.output<typeof ProjectEventList>;
 
 export const Task = zod.object({
   "id": zod.string().describe('The task\'s id, unique in the project: 8 lowercase hex characters.'),
@@ -823,7 +823,7 @@ export const GetTaskDefault = zod.looseObject({
 export type GetTaskDefault = zod.input<typeof GetTaskDefault>;
 export type GetTaskDefaultOutput = zod.output<typeof GetTaskDefault>;
 
-export const listEventsParamsLimitDefault = 50;
+export const listEventsParamsLimitDefault = 20;
 export const listEventsParamsLimitMin = 1;
 export const listEventsParamsLimitMax = 100;
 

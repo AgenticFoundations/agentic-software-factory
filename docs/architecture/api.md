@@ -65,7 +65,7 @@ Public routes, which users reach through the proxy. Paths as the runtime serves 
 | `GET` | `/public/agents/{agent_id}/chat/{thread_id}` | The thread's saved history as JSON: `messages` in AG-UI's message format, each with an id that stays the same on every load, and `last_run_id`, the next turn's `parentRunId`; never runs the agent; `404` for a thread never saved |
 | `GET` | `/public/tasks` | The board: every task the manager planned and hasn't deleted, in the order planned, each with its title, description, acceptance criteria, requirement ids, status (`to_do`, `in_progress`, `blocked`, `done`), its developer while it holds it, and why it is blocked; all `items` at once |
 | `GET` | `/public/tasks/{task_id}` | One task, as the board lists it; `404` for a task not on the board |
-| `GET` | `/public/events` | The timeline: every event the agents, the user and the work loop recorded, newest first and paged, each with its type, who recorded it, who acts on it, its task and its payload; `400` for a cursor it didn't issue |
+| `GET` | `/public/events` | The timeline: every event the agents, the user and the work loop recorded, newest first and paged, each with its type, who recorded it, who acts on it, its task and its payload; `400` for a malformed cursor |
 | `GET` | `/public/questions` | The open questions the product manager keeps for the user, oldest first, each with what it decided for now (`provisional_answer`, `null` if nothing yet); all `items` at once |
 
 ### Control plane only
