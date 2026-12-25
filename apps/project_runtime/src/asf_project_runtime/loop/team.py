@@ -23,13 +23,15 @@ EARLIER_FAILURE = "An earlier attempt at this failed, and nothing it did was kep
 # What an agent's next attempt is told of a failure it caused, in words it can act on.
 TOOLS_MISUSED = (
     "It kept calling tools that don't exist, with arguments they refused, or again after they "
-    "refused; call only your tools, as they describe, and do what a tool says when it refuses."
+    "refused, or replied with neither a tool call nor text; call only your tools, as they "
+    "describe, outside your thinking, and do what a tool says when it refuses."
 )
 ADVICE: Mapping[type[Exception], str] = {
     ModelAnswerUnusableError: TOOLS_MISUSED,
     MaxTokensReachedError: (
-        "A reply was cut off at its length limit; keep each reply and tool call short: write a "
-        "long file in several parts, and keep each finding, summary and answer to a few sentences."
+        "A reply was cut off at its length limit; think briefly and keep each reply and tool call "
+        "short: write a long file in several parts, and keep each finding, summary and answer to "
+        "a few sentences."
     ),
     PromptTooLongError: (
         "It outgrew the model's context window; read only the files, and the parts of them, you "
@@ -106,9 +108,6 @@ class AgentHandler:
             )
             async for _ in run:
                 pass
-            # Again for an agent without the project's code, whose run nothing checked; a refusal
-            # reaches the supervisor as it is.
-            await check_outcome(run_work.emitted)
         except tuple(ADVICE) as exc:
             advice = next(text for kind, text in ADVICE.items() if isinstance(exc, kind))
             raise AgentFaultError(advice) from exc

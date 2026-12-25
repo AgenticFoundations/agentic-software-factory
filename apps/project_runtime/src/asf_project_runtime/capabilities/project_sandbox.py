@@ -130,9 +130,9 @@ class ProjectSandbox(AbstractCapability[RunWork]):
     async def _explain_no_result(
         self, ctx: RunContext[RunWork], result: AgentRunResult[Any]
     ) -> None:
-        """Raises why a run ended without its result, unless its agent never called its ending tool.
+        """Raises what kept a run from its result when not its agent: limits or a lost sandbox.
 
-        The causes are limits that wrapped the run up, or a lost sandbox.
+        Returns when nothing else stopped the run, which then counts against its agent.
         """
         # A run its limits wrapped up had its tools taken away, so it couldn't call its ending tool.
         match wrapped_up_by(result.new_messages()):

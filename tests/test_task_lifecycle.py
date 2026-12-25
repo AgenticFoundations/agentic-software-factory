@@ -461,6 +461,9 @@ def cut_off(messages: list[ModelMessage], _info: AgentInfo) -> ToolCallPart:
             InvalidOutcomeError,
             id="its-outcome-refused",
         ),
+        pytest.param(
+            scripted([commit("form")], "Done."), InvalidOutcomeError, id="ended-without-its-result"
+        ),
         pytest.param(replying(cut_off), ConnectionError, id="cut-off-after-its-commit"),
     ],
 )
