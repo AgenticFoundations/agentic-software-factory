@@ -6,6 +6,8 @@ from typing import Literal, Protocol
 from pydantic import JsonValue
 
 EventStatus = Literal["queued", "running", "done"]
+# The name events carry for the work loop itself, as their emitter or handler.
+SUPERVISOR = "supervisor"
 
 
 @dataclass(frozen=True)
@@ -70,4 +72,11 @@ class WorkGraph(Protocol):
         self, *, status: EventStatus | None = None, types: Collection[str] | None = None
     ) -> list[Event]:
         """Events matching every filter given, oldest first."""
+        ...
+
+    async def page(self, limit: int, cursor: str | None) -> tuple[list[Event], str | None]:
+        """Events newest first after `cursor`, and the next page's opaque cursor (`None` if last).
+
+        A cursor it can't use raises `InvalidCursorError`.
+        """
         ...

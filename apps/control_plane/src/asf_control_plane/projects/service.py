@@ -1,12 +1,12 @@
 from uuid import UUID
 
 import structlog
+from asf_pagination.keyset import paginate
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from asf_control_plane.common import ProjectState
 from asf_control_plane.db import commit_unique
-from asf_control_plane.pagination import paginate
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_control_plane.projects.errors import (
     ProjectDeletedError,

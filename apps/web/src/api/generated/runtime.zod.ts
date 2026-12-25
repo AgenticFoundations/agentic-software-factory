@@ -72,15 +72,44 @@ export const ProjectAgentList = zod.object({
 export type ProjectAgentList = zod.input<typeof ProjectAgentList>;
 export type ProjectAgentListOutput = zod.output<typeof ProjectAgentList>;
 
+export const ProjectEvent = zod.object({
+  "id": zod.int().describe('The event\'s id, unique in the project and ascending in the order events happened.'),
+  "type": zod.string().describe('What happened, as `<who>.<subject>.<what happened>` in lowercase with underscores; `<who>` is a role, `any` when any agent may emit it, or `user`, `supervisor` or `schedule`. New types may appear.'),
+  "emitted_by": zod.string().describe('Name of the agent whose run recorded it, or `user` or `supervisor` (the work loop itself).'),
+  "handler": zod.union([zod.string(),zod.null()]).describe('Name of the agent, or `supervisor`, that acts on it; `null` for a record nobody acts on, such as a task created.'),
+  "task": zod.union([zod.string(),zod.null()]).describe('Id of the task it concerns: 8 lowercase hex characters; `null` when it concerns none.'),
+  "payload": zod.record(zod.string(), zod.unknown()).describe('What it carries; its fields depend on its type. `question`, `answer`, `reason` and `summary`, where present, are plain text for people. `advice` and `failure` are addressed to the agents. Other fields carry the work itself, such as a `document`, a task\'s `title` or a `commit`.'),
+  "created_at": zod.iso.datetime({"offset":true}).describe('When it was recorded, in ISO 8601 with its UTC offset.')
+}).describe('What happened in the project\'s work, as its agents, the user or the work loop recorded it.')
+
+export type ProjectEvent = zod.input<typeof ProjectEvent>;
+export type ProjectEventOutput = zod.output<typeof ProjectEvent>;
+
+export const ProjectEventList = zod.object({
+  "next_cursor": zod.union([zod.string(),zod.null()]).describe('Opaque cursor for retrieving the next page. Null if no further results are available.'),
+  "items": zod.array(zod.object({
+  "id": zod.int().describe('The event\'s id, unique in the project and ascending in the order events happened.'),
+  "type": zod.string().describe('What happened, as `<who>.<subject>.<what happened>` in lowercase with underscores; `<who>` is a role, `any` when any agent may emit it, or `user`, `supervisor` or `schedule`. New types may appear.'),
+  "emitted_by": zod.string().describe('Name of the agent whose run recorded it, or `user` or `supervisor` (the work loop itself).'),
+  "handler": zod.union([zod.string(),zod.null()]).describe('Name of the agent, or `supervisor`, that acts on it; `null` for a record nobody acts on, such as a task created.'),
+  "task": zod.union([zod.string(),zod.null()]).describe('Id of the task it concerns: 8 lowercase hex characters; `null` when it concerns none.'),
+  "payload": zod.record(zod.string(), zod.unknown()).describe('What it carries; its fields depend on its type. `question`, `answer`, `reason` and `summary`, where present, are plain text for people. `advice` and `failure` are addressed to the agents. Other fields carry the work itself, such as a `document`, a task\'s `title` or a `commit`.'),
+  "created_at": zod.iso.datetime({"offset":true}).describe('When it was recorded, in ISO 8601 with its UTC offset.')
+}).describe('What happened in the project\'s work, as its agents, the user or the work loop recorded it.')).describe('Events, newest first.')
+}).describe('A page of the project\'s timeline.')
+
+export type ProjectEventList = zod.input<typeof ProjectEventList>;
+export type ProjectEventListOutput = zod.output<typeof ProjectEventList>;
+
 export const Task = zod.object({
   "id": zod.string().describe('The task\'s id, unique in the project: 8 lowercase hex characters.'),
   "title": zod.string().describe('What the task delivers, in a few words.'),
   "description": zod.string().describe('The parts of the design it builds, the files it creates or changes, and the names, inputs and outputs other tasks rely on.'),
   "acceptance_criteria": zod.array(zod.string()).describe('Scenarios that prove it, each naming the requirement it meets.'),
   "requirement_ids": zod.array(zod.string()).describe('The ids of the requirements it meets.'),
-  "status": zod.enum(['to_do', 'in_progress', 'blocked', 'done']).describe('`to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, for `blocked_reason`, until the plan changes it; `done`: merged into main.'),
+  "status": zod.enum(['to_do', 'in_progress', 'blocked', 'done']).describe('`to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, or the work on it kept failing, for `blocked_reason`, until the plan changes it; `done`: merged into main.'),
   "assignee": zod.union([zod.string(),zod.null()]).describe('Name of the developer agent holding it; `null` when nobody does, as once it is blocked or done.'),
-  "blocked_reason": zod.union([zod.string(),zod.null()]).describe('Why its developer stopped; `null` unless it is blocked.')
+  "blocked_reason": zod.union([zod.string(),zod.null()]).describe('Why it is blocked: what its developer reported, or that the work on it kept failing; `null` unless it is blocked.')
 }).describe('A task on the board: a piece of the design a developer builds and reviewers approve.')
 
 export type Task = zod.input<typeof Task>;
@@ -93,9 +122,9 @@ export const TaskList = zod.object({
   "description": zod.string().describe('The parts of the design it builds, the files it creates or changes, and the names, inputs and outputs other tasks rely on.'),
   "acceptance_criteria": zod.array(zod.string()).describe('Scenarios that prove it, each naming the requirement it meets.'),
   "requirement_ids": zod.array(zod.string()).describe('The ids of the requirements it meets.'),
-  "status": zod.enum(['to_do', 'in_progress', 'blocked', 'done']).describe('`to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, for `blocked_reason`, until the plan changes it; `done`: merged into main.'),
+  "status": zod.enum(['to_do', 'in_progress', 'blocked', 'done']).describe('`to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, or the work on it kept failing, for `blocked_reason`, until the plan changes it; `done`: merged into main.'),
   "assignee": zod.union([zod.string(),zod.null()]).describe('Name of the developer agent holding it; `null` when nobody does, as once it is blocked or done.'),
-  "blocked_reason": zod.union([zod.string(),zod.null()]).describe('Why its developer stopped; `null` unless it is blocked.')
+  "blocked_reason": zod.union([zod.string(),zod.null()]).describe('Why it is blocked: what its developer reported, or that the work on it kept failing; `null` unless it is blocked.')
 }).describe('A task on the board: a piece of the design a developer builds and reviewers approve.')).describe('Tasks in the order they were planned.')
 }).describe('The project\'s board.')
 
@@ -793,3 +822,66 @@ export const GetTaskDefault = zod.looseObject({
 
 export type GetTaskDefault = zod.input<typeof GetTaskDefault>;
 export type GetTaskDefaultOutput = zod.output<typeof GetTaskDefault>;
+
+export const listEventsParamsLimitDefault = 20;
+export const listEventsParamsLimitMin = 1;
+export const listEventsParamsLimitMax = 100;
+
+export const listEventsParamsCursorMax = 512;
+
+
+export const ListEventsParams = zod.object({
+  "limit": zod.int().min(listEventsParamsLimitMin).max(listEventsParamsLimitMax).default(listEventsParamsLimitDefault).describe('Maximum items per page.'),
+  "cursor": zod.string().max(listEventsParamsCursorMax).optional().describe('`next_cursor` from the previous page; omit for the first page.')
+})
+
+export type ListEventsParams = zod.input<typeof ListEventsParams>;
+export type ListEventsParamsOutput = zod.output<typeof ListEventsParams>;
+
+export const listEvents400TypeDefault = `about:blank`;
+export const listEvents400StatusMin = 100;
+export const listEvents400StatusMax = 599;
+
+
+export const ListEvents400 = zod.looseObject({
+  "type": zod.string().default(listEvents400TypeDefault).describe('A URI reference that uniquely identifies the problem type only in the context of the provided API. Opposed to the specification in RFC-9457, it is neither recommended to be dereferenceable and point to a human-readable documentation nor globally unique for the problem type'),
+  "title": zod.string().optional().describe('A short summary of the problem type. Written in English and readable for engineers, usually not suited for non technical stakeholders and not localized.'),
+  "status": zod.int().min(listEvents400StatusMin).max(listEvents400StatusMax).optional().describe('The HTTP status code generated by the origin server for this occurrence of the problem'),
+  "detail": zod.string().optional().describe('A human readable explanation specific to this occurrence of the problem that is helpful to locate the problem and give advice on how to proceed. Written in English and readable for engineers, usually not suited for non technical stakeholders and not localized.'),
+  "instance": zod.string().optional().describe('A URI reference that identifies the specific occurrence of the problem, e.g. by adding a fragment identifier or sub-path to the problem type. May be used to locate the root of this problem in the source code.')
+}).describe('A "problem detail" carrying machine-readable details of errors in HTTP response content.')
+
+export type ListEvents400 = zod.input<typeof ListEvents400>;
+export type ListEvents400Output = zod.output<typeof ListEvents400>;
+
+export const listEvents422TypeDefault = `about:blank`;
+export const listEvents422StatusMin = 100;
+export const listEvents422StatusMax = 599;
+
+
+export const ListEvents422 = zod.looseObject({
+  "type": zod.string().default(listEvents422TypeDefault).describe('A URI reference that uniquely identifies the problem type only in the context of the provided API. Opposed to the specification in RFC-9457, it is neither recommended to be dereferenceable and point to a human-readable documentation nor globally unique for the problem type'),
+  "title": zod.string().optional().describe('A short summary of the problem type. Written in English and readable for engineers, usually not suited for non technical stakeholders and not localized.'),
+  "status": zod.int().min(listEvents422StatusMin).max(listEvents422StatusMax).optional().describe('The HTTP status code generated by the origin server for this occurrence of the problem'),
+  "detail": zod.string().optional().describe('A human readable explanation specific to this occurrence of the problem that is helpful to locate the problem and give advice on how to proceed. Written in English and readable for engineers, usually not suited for non technical stakeholders and not localized.'),
+  "instance": zod.string().optional().describe('A URI reference that identifies the specific occurrence of the problem, e.g. by adding a fragment identifier or sub-path to the problem type. May be used to locate the root of this problem in the source code.')
+}).describe('A "problem detail" carrying machine-readable details of errors in HTTP response content.')
+
+export type ListEvents422 = zod.input<typeof ListEvents422>;
+export type ListEvents422Output = zod.output<typeof ListEvents422>;
+
+export const listEventsDefaultTypeDefault = `about:blank`;
+export const listEventsDefaultStatusMin = 100;
+export const listEventsDefaultStatusMax = 599;
+
+
+export const ListEventsDefault = zod.looseObject({
+  "type": zod.string().default(listEventsDefaultTypeDefault).describe('A URI reference that uniquely identifies the problem type only in the context of the provided API. Opposed to the specification in RFC-9457, it is neither recommended to be dereferenceable and point to a human-readable documentation nor globally unique for the problem type'),
+  "title": zod.string().optional().describe('A short summary of the problem type. Written in English and readable for engineers, usually not suited for non technical stakeholders and not localized.'),
+  "status": zod.int().min(listEventsDefaultStatusMin).max(listEventsDefaultStatusMax).optional().describe('The HTTP status code generated by the origin server for this occurrence of the problem'),
+  "detail": zod.string().optional().describe('A human readable explanation specific to this occurrence of the problem that is helpful to locate the problem and give advice on how to proceed. Written in English and readable for engineers, usually not suited for non technical stakeholders and not localized.'),
+  "instance": zod.string().optional().describe('A URI reference that identifies the specific occurrence of the problem, e.g. by adding a fragment identifier or sub-path to the problem type. May be used to locate the root of this problem in the source code.')
+}).describe('A "problem detail" carrying machine-readable details of errors in HTTP response content.')
+
+export type ListEventsDefault = zod.input<typeof ListEventsDefault>;
+export type ListEventsDefaultOutput = zod.output<typeof ListEventsDefault>;

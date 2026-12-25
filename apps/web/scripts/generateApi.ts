@@ -188,7 +188,11 @@ try {
   writeOpenApi("asf_project_runtime", runtime);
   writeInteractionTools(runtime);
   forwardRuntimePaths(runtime);
-  await generateClient(runtime, "runtime");
+  await generateClient(runtime, "runtime", {
+    list_events: {
+      query: { useInfinite: true, useInfiniteQueryParam: "cursor" },
+    },
+  });
   // Every component schema, including the interactions' formats, which no route takes or returns.
   await generate(
     {

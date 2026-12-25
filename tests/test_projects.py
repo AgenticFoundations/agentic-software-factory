@@ -11,7 +11,6 @@ from asf_contracts.policies import POLICIES
 from asf_control_plane import dependencies
 from asf_control_plane.errors import (
     ControlPlaneError,
-    InvalidCursorError,
     SandboxServiceRejectedError,
     SandboxServiceUnavailableError,
 )
@@ -33,6 +32,7 @@ from asf_control_plane.resources.errors import (
 )
 from asf_control_plane.resources.interface import ProjectRef, Resources, SandboxProvider
 from asf_control_plane.sandbox_status import SandboxStatus
+from asf_pagination.errors import InvalidCursorError
 from conftest import DEMO, PROJECTS, Overrides, Start, control_plane_app, create_project, set_state
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text

@@ -6,7 +6,18 @@ from typing import Any, override
 import anyio.to_thread
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import JSON, DateTime, Dialect, Engine, String, TypeDecorator, create_engine, select
+from asf_pagination.keyset import paginate
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    Dialect,
+    Engine,
+    Select,
+    String,
+    TypeDecorator,
+    create_engine,
+    select,
+)
 from sqlalchemy import update as sql_update
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.pool import NullPool
@@ -99,6 +110,9 @@ class SqliteWorkGraph:
     ) -> list[Event]:
         return await anyio.to_thread.run_sync(self._find, status, types)
 
+    async def page(self, limit: int, cursor: str | None) -> tuple[list[Event], str | None]:
+        return await anyio.to_thread.run_sync(self._page, limit, cursor)
+
     def _append(self, events: Sequence[NewEvent], handled: int | None) -> list[Event]:
         now = datetime.now(UTC)
         records = [
@@ -146,3 +160,9 @@ class SqliteWorkGraph:
             query = query.where(EventRecord.type.in_(types))
         with Session(self._engine) as session:
             return [record.to_event() for record in session.scalars(query)]
+
+    def _page(self, limit: int, cursor: str | None) -> tuple[list[Event], str | None]:
+        query: Select[Any] = select(EventRecord).order_by(EventRecord.id.desc())
+        with Session(self._engine) as session:
+            records, next_cursor = paginate(session, query, limit, cursor)
+            return [record.to_event() for record in records], next_cursor

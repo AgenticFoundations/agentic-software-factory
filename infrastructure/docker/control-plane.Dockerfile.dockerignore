@@ -15,6 +15,8 @@
 !packages/http/src
 !packages/logging/pyproject.toml
 !packages/logging/src
+!packages/pagination/pyproject.toml
+!packages/pagination/src
 !apps/project_runtime/pyproject.toml
 !apps/sandbox_runtime/pyproject.toml
 !apps/web

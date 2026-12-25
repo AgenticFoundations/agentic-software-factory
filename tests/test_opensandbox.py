@@ -6,12 +6,12 @@ import pytest
 from asf_contracts.project import ProjectSettings
 from asf_contracts.sandboxes import PROJECT_KEY
 from asf_control_plane.errors import (
-    InvalidCursorError,
     SandboxServiceRejectedError,
     SandboxServiceUnavailableError,
 )
 from asf_control_plane.resources.interface import ProjectRef
 from asf_control_plane.resources.opensandbox import MANAGED_BY, OpenSandbox, SandboxServiceSettings
+from asf_pagination.errors import InvalidCursorError
 from opensandbox_fake import FakeOpenSandbox
 
 KEY = uuid4().hex

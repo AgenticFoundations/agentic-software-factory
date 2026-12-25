@@ -9,11 +9,11 @@ from asf_project_runtime.tools.findings import Finding, checked_findings, checke
 from asf_project_runtime.workgraph.base import Emitted, WorkGraph
 from asf_project_runtime.workgraph.event_types import (
     ARCHITECTURE_REVIEW_DUE,
-    ARCHITECTURE_REVIEW_NO_CHANGE,
     DESIGN_APPROVED,
     DESIGN_CHANGES_REQUESTED,
     DESIGN_DRAFTED,
     DESIGN_FINALIZED,
+    DESIGN_KEPT,
     DESIGN_REOPENED,
     ESCALATION_ANSWERED,
     REQUIREMENTS_FINALIZED,
@@ -110,8 +110,8 @@ async def keep_design(
     work = ctx.deps.work
     if work is None or work.type != ARCHITECTURE_REVIEW_DUE:
         raise ModelRetry(NOT_ON_REVIEW)
-    no_change = Emitted(ARCHITECTURE_REVIEW_NO_CHANGE, payload={"summary": summary})
-    return ctx.deps.hand_on(no_change)
+    kept = Emitted(DESIGN_KEPT, payload={"summary": summary})
+    return ctx.deps.hand_on(kept)
 
 
 async def finalize_design(

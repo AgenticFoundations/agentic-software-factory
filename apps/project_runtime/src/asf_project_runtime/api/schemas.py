@@ -4,6 +4,7 @@ from uuid import UUID
 
 from asf_contracts.capabilities import CapabilityNames
 from asf_contracts.tools import ToolNames
+from asf_pagination.params import Page
 from pydantic import BaseModel, Field, WithJsonSchema
 
 from asf_project_runtime.workgraph.board import TaskStatus
@@ -90,8 +91,9 @@ class Task(BaseModel):
     )
     status: TaskStatus = Field(
         description="`to_do`: planned, or assigned but not yet taken up; `in_progress`: its "
-        "developer works on it, or it is in review; `blocked`: its developer stopped, for "
-        "`blocked_reason`, until the plan changes it; `done`: merged into main.",
+        "developer works on it, or it is in review; `blocked`: its developer stopped, or the "
+        "work on it kept failing, for `blocked_reason`, until the plan changes it; `done`: "
+        "merged into main.",
         examples=["in_progress"],
     )
     assignee: str | None = Field(
@@ -100,7 +102,8 @@ class Task(BaseModel):
         examples=["developer-1"],
     )
     blocked_reason: str | None = Field(
-        description="Why its developer stopped; `null` unless it is blocked.",
+        description="Why it is blocked: what its developer reported, or that the work on it "
+        "kept failing; `null` unless it is blocked.",
         examples=[None],
     )
 
@@ -109,6 +112,54 @@ class TaskList(BaseModel):
     """The project's board."""
 
     items: list[Task] = Field(description="Tasks in the order they were planned.")
+
+
+class ProjectEvent(BaseModel):
+    """What happened in the project's work, as its agents, the user or the work loop recorded it."""
+
+    id: int = Field(
+        description="The event's id, unique in the project and ascending in the order events "
+        "happened.",
+        examples=[42],
+    )
+    type: str = Field(
+        description="What happened, as `<who>.<subject>.<what happened>` in lowercase with "
+        "underscores; `<who>` is a role, `any` when any agent may emit it, or `user`, "
+        "`supervisor` or `schedule`. New types may appear.",
+        examples=["any.escalation.raised"],
+    )
+    emitted_by: str = Field(
+        description="Name of the agent whose run recorded it, or `user` or `supervisor` (the work "
+        "loop itself).",
+        examples=["developer-1"],
+    )
+    handler: str | None = Field(
+        description="Name of the agent, or `supervisor`, that acts on it; `null` for a record "
+        "nobody acts on, such as a task created.",
+        examples=["architect-1"],
+    )
+    task: str | None = Field(
+        description="Id of the task it concerns: 8 lowercase hex characters; `null` when it "
+        "concerns none.",
+        examples=["3f9a1c2e"],
+    )
+    payload: dict[str, Any] = Field(
+        description="What it carries; its fields depend on its type. `question`, `answer`, "
+        "`reason` and `summary`, where present, are plain text for people. `advice` and "
+        "`failure` are addressed to the agents. Other fields carry the work itself, such as a "
+        "`document`, a task's `title` or a `commit`.",
+        examples=[{"to": "architect", "question": "Which database should bookings use?"}],
+    )
+    created_at: datetime = Field(
+        description="When it was recorded, in ISO 8601 with its UTC offset.",
+        examples=["2026-12-24T09:30:00Z"],
+    )
+
+
+class ProjectEventList(Page):
+    """A page of the project's timeline."""
+
+    items: list[ProjectEvent] = Field(description="Events, newest first.")
 
 
 AG_UI_MESSAGE = {

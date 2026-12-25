@@ -6,6 +6,7 @@ from uuid import UUID
 import httpx
 import structlog
 from asf_contracts.sandboxes import PROJECT_KEY
+from asf_pagination.errors import InvalidCursorError
 from opensandbox.config.connection_sync import ConnectionConfigSync
 from opensandbox.exceptions import (
     SandboxApiException,
@@ -19,7 +20,6 @@ from opensandbox.sync import SandboxManagerSync, SandboxSync
 from opensandbox.transport import RetryPolicy
 
 from asf_control_plane.errors import (
-    InvalidCursorError,
     SandboxServiceRejectedError,
     SandboxServiceUnavailableError,
 )

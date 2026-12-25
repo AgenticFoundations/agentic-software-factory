@@ -3,8 +3,6 @@ from typing import Protocol
 
 from asf_project_runtime.workgraph.base import Emitted, Event
 
-SUPERVISOR = "supervisor"
-
 
 class AgentFaultError(Exception):
     """A run that failed for something its agent did, which another attempt may avoid."""

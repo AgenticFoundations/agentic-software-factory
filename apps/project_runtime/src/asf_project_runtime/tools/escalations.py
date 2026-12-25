@@ -3,7 +3,7 @@ from typing import Annotated
 from pydantic import Field, JsonValue
 from pydantic_ai import ModelRetry, RunContext
 
-from asf_project_runtime.run_work import RELAY_DEFERRAL, RunWork, Work
+from asf_project_runtime.run_work import ESCALATION_ADVICE, RELAY_DEFERRAL, RunWork, Work
 from asf_project_runtime.workgraph.base import Emitted
 from asf_project_runtime.workgraph.event_types import (
     ESCALATION_ANSWERED,
@@ -42,6 +42,8 @@ async def raise_escalation(
     Your work goes on in a new run once they answer.
     """
     run_work, work = ctx.deps, ctx.deps.work
+    if run_work.nobody_answered:
+        raise ModelRetry(ESCALATION_ADVICE)
     if run_work.passed_on:
         raise ModelRetry(RELAY_DEFERRAL if run_work.on_deferral else PASSED_ON_ONCE)
     if run_work.resolve is not None and run_work.resolve(to) is None:

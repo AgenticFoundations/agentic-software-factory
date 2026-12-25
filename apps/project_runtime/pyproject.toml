@@ -9,6 +9,7 @@ dependencies = [
     "asf-contracts",
     "asf-model-client",
     "asf-http",
+    "asf-pagination",
     "asf-logging",
     "pydantic-ai-slim[ag-ui]==2.81.0",
     "pydantic-graph==2.81.0",
@@ -36,6 +37,7 @@ packages = ["src/asf_project_runtime"]
 asf-contracts = { workspace = true }
 asf-model-client = { workspace = true }
 asf-http = { workspace = true }
+asf-pagination = { workspace = true }
 asf-logging = { workspace = true }
 
 [tool.deptry.per_rule_ignores]

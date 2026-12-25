@@ -22,7 +22,13 @@ from asf_project_runtime.loop.rules import give_up
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.loop.team import EARLIER_FAILURE, TOOLS_MISUSED, ProjectTeam
 from asf_project_runtime.repository.files import FileRepositoryStore
-from asf_project_runtime.run_work import ANSWER_FIRST, OR_ASK_FIRST, RELAY_DEFERRAL, RunWork
+from asf_project_runtime.run_work import (
+    ANSWER_FIRST,
+    ESCALATION_ADVICE,
+    OR_ASK_FIRST,
+    RELAY_DEFERRAL,
+    RunWork,
+)
 from asf_project_runtime.sandboxes.errors import SandboxStoppedAnsweringError
 from asf_project_runtime.tools.design import NOT_ON_REVIEW, NOT_TO_REOPEN
 from asf_project_runtime.tools.escalations import PASSED_ON_ONCE
@@ -190,7 +196,7 @@ async def test_a_task_is_built_reviewed_merged_and_done(tmp_path: Path) -> None:
     supervisor = Supervisor(graph, event_catalog(), ProjectTeam(registry, graph), max_runs=1)
     async with supervisor.running():
         await supervisor.emit([Emitted("architect.design.finalized")], "architect-1")
-        await wait_for(graph, "manager.plan.completed")
+        await wait_for(graph, "manager.plan.checked")
     assigned = next(p for p in prompts if "manager.task.assigned" in p)
     assert all(f'"{name}": {json.dumps(value)}' in assigned for name, value in TASK.items())
     assert [e.type for e in await graph.find()] == [
@@ -203,7 +209,7 @@ async def test_a_task_is_built_reviewed_merged_and_done(tmp_path: Path) -> None:
         "architect.task.approved",
         "qa.task.approved",
         "developer.task.completed",
-        "manager.plan.completed",
+        "manager.plan.checked",
     ]
     (task,) = await board(graph)
     assert (task.title, task.status, task.assignee) == ("Book a court", "done", None)
@@ -230,12 +236,14 @@ async def run_alone(
     return [str(p.content) for p in parts if isinstance(p, ToolReturnPart | RetryPromptPart)]
 
 
-def on(event_type: str, payload: dict[str, Any], task: str | None = "t1") -> RunWork:
+def on(
+    event_type: str, payload: dict[str, Any], task: str | None = "t1", emitted_by: str = "qa-1"
+) -> RunWork:
     event = Event(
         id=99,
         type=event_type,
         status="running",
-        emitted_by="qa-1",
+        emitted_by=emitted_by,
         handler="developer-1",
         priority=3,
         task=task,
@@ -348,7 +356,7 @@ def plan(*steps: tuple[str, dict[str, Any]]) -> list[ToolCallPart]:
             plan(
                 ("assign_task", {"task_id": "t2", "assignee": "developer"}), ("complete_plan", {})
             ),
-            ["manager.plan.completed"],
+            ["manager.plan.checked"],
             "is still on task `t1`",
             id="the-developer-busy-so-the-plan-waits",
         ),
@@ -366,7 +374,7 @@ def plan(*steps: tuple[str, dict[str, Any]]) -> list[ToolCallPart]:
         pytest.param(
             False,
             plan(("complete_plan", {}), ("complete_plan", {})),
-            ["manager.plan.completed"],
+            ["manager.plan.checked"],
             "If it waits for blocked task `t3`, call `complete_plan` again.",
             id="the-rest-wait-for-a-blocked-task-asked-once",
         ),
@@ -933,7 +941,7 @@ async def test_a_task_goes_to_review_a_few_times_at_most(
     [
         pytest.param(
             ToolCallPart("keep_design", {"summary": "Still simple."}),
-            ["architect.review.no_change"],
+            ["architect.design.kept"],
             id="no-change",
         ),
         pytest.param(
@@ -943,7 +951,7 @@ async def test_a_task_goes_to_review_a_few_times_at_most(
         ),
     ],
 )
-async def test_an_architecture_review_ends_with_no_change_or_the_design_reopened(
+async def test_an_architecture_review_ends_with_the_design_kept_or_reopened(
     tmp_path: Path, step: ToolCallPart, emitted: list[str]
 ) -> None:
     work = on("schedule.architecture.review_due", {}, None)
@@ -1022,13 +1030,23 @@ async def test_a_tool_off_its_event_is_refused_in_the_run(
     assert refusal in results
 
 
+async def test_a_question_nobody_could_answer_isnt_asked_again(tmp_path: Path) -> None:
+    asked_on: dict[str, JsonValue] = {"type": "manager.task.assigned", "payload": {}, "id": 1}
+    reply = {"reply_to": 2, "answer": "Nobody could answer.", "asked_on": asked_on}
+    work = on("any.escalation.answered", reply, emitted_by="supervisor")
+    call = ToolCallPart("raise_escalation", {"to": "architect", "question": "Search?"})
+    results = await run_alone(tmp_path, ["raise_escalation"], [call], work)
+    assert work.emitted == []
+    assert ESCALATION_ADVICE in results
+
+
 async def test_after_a_deferral_the_plan_waits_with_a_task_to_do(tmp_path: Path) -> None:
     graph = SqliteWorkGraph(tmp_path / "events.sqlite")
     await graph.append([new("manager.task.created", "t1", **TASK)])
     asked_on: dict[str, JsonValue] = {"type": "architect.design.finalized", "payload": {}, "id": 1}
     work = on("any.escalation.deferred", {"reply_to": 2, "reason": "API.", "asked_on": asked_on})
     await run_alone(tmp_path, ["complete_plan"], [ToolCallPart("complete_plan", {})], work)
-    assert [e.type for e in work.emitted] == ["manager.plan.completed"]
+    assert [e.type for e in work.emitted] == ["manager.plan.checked"]
 
 
 async def test_at_the_design_cap_an_answer_leaves_only_finalizing(tmp_path: Path) -> None:

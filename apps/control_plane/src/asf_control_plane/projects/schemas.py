@@ -2,6 +2,7 @@ from typing import Annotated
 
 from asf_contracts.project import DEFAULT_DRAFT_TIMEOUT_MINUTES
 from asf_http.api import RequestModel
+from asf_pagination.params import Page
 from pydantic import AfterValidator, BaseModel, Field
 
 from asf_control_plane.common import (
@@ -11,7 +12,6 @@ from asf_control_plane.common import (
     MIN_SANDBOXES,
     SLUG_FORMAT,
     SLUG_PATTERN,
-    Page,
     ProjectId,
     ProjectState,
     Timestamp,

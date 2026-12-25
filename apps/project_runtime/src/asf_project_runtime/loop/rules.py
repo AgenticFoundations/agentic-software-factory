@@ -2,31 +2,27 @@ from collections.abc import Sequence
 
 from pydantic import JsonValue
 
-from asf_project_runtime.run_work import work_of
+from asf_project_runtime.run_work import ESCALATION_ADVICE, work_of
 from asf_project_runtime.workgraph.base import Emitted, Event
 from asf_project_runtime.workgraph.event_types import (
     ESCALATION_ANSWERED,
     ESCALATION_RAISED,
     REQUIREMENTS_FINALIZED,
-    RUN_GIVEN_UP,
     TASK_ARCHITECT_APPROVED,
     TASK_BLOCKED,
     TASK_WORK,
+    WORK_STOPPED,
 )
 
-GAVE_UP = (
-    "{agent} failed {attempts} times on {event_type}; what its next try would have been told: "
-    "{reason}"
-)
+# `reason` and `answer` are shown to the user as written; what only agents need goes in `advice`
+# (the waiter's next step) and `failure` (the last failure's wording).
+STOPPED = "{agent} kept failing, so this work stopped after {attempts} tries."
+NO_ANSWER = "Nobody could answer this question: {agent} kept failing on it."
+UNCONFIRMED = "The draft wasn't confirmed in time, so the team started on it as written."
 # Read by the manager, which decides what happens to a blocked task.
-TASK_GIVEN_UP = (
-    " Don't assign the task again unchanged: split it into smaller tasks, or add to its "
+TASK_ADVICE = (
+    "Don't assign the task again unchanged: split it into smaller tasks, or add to its "
     "description what would avoid this failure."
-)
-NO_ANSWER = (
-    "Nobody could answer your question: {agent}'s runs on it kept failing. Don't ask it again: "
-    "decide from what you know, say in your result what you assumed, and end the run as your "
-    "instructions say for the event you asked on (`asked_on` in the details)."
 )
 
 
@@ -37,7 +33,7 @@ def finalize_draft(draft: Event, drafts_and_finals: Sequence[Event]) -> list[Emi
     """
     if any(other.id > draft.id for other in drafts_and_finals):
         return []
-    return [Emitted(REQUIREMENTS_FINALIZED, payload={**draft.payload, "reason": "timeout"})]
+    return [Emitted(REQUIREMENTS_FINALIZED, payload={**draft.payload, "reason": UNCONFIRMED})]
 
 
 def reuse_approval(ready: Event, approvals: Sequence[Event]) -> list[Emitted] | None:
@@ -68,11 +64,14 @@ def give_up(event: Event, agent: str, reasons: Sequence[str]) -> list[Emitted]:
     """
     work = work_of(event)
     if work.type == ESCALATION_RAISED:
-        payload = work.reply() | {"answer": NO_ANSWER.format(agent=agent)}
+        payload = work.reply() | {
+            "answer": NO_ANSWER.format(agent=agent),
+            "advice": ESCALATION_ADVICE,
+        }
         return [Emitted(ESCALATION_ANSWERED, task=event.task, payload=payload)]
     if event.task is not None and work.type in TASK_WORK:
-        reason = _given_up_reason(event, agent, reasons) + TASK_GIVEN_UP
-        return [Emitted(TASK_BLOCKED, task=event.task, payload={"reason": reason})]
+        payload = _given_up(agent, reasons) | {"advice": TASK_ADVICE}
+        return [Emitted(TASK_BLOCKED, task=event.task, payload=payload)]
     return record_given_up(event, agent, reasons)
 
 
@@ -80,12 +79,10 @@ def record_given_up(event: Event, agent: str, reasons: Sequence[str]) -> list[Em
     payload: dict[str, JsonValue] = {
         "event_id": event.id,
         "event_type": event.type,
-        "reason": _given_up_reason(event, agent, reasons),
+        **_given_up(agent, reasons),
     }
-    return [Emitted(RUN_GIVEN_UP, task=event.task, payload=payload)]
+    return [Emitted(WORK_STOPPED, task=event.task, payload=payload)]
 
 
-def _given_up_reason(event: Event, agent: str, reasons: Sequence[str]) -> str:
-    return GAVE_UP.format(
-        agent=agent, event_type=event.type, attempts=len(reasons), reason=reasons[-1]
-    )
+def _given_up(agent: str, reasons: Sequence[str]) -> dict[str, JsonValue]:
+    return {"reason": STOPPED.format(agent=agent, attempts=len(reasons)), "failure": reasons[-1]}

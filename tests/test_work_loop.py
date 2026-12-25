@@ -14,8 +14,9 @@ from asf_project_runtime.loop.catalog import EventCatalog, EventSpec, Schedule, 
 from asf_project_runtime.loop.errors import InvalidOutcomeError
 from asf_project_runtime.loop.handler import AgentFaultError, Handler
 from asf_project_runtime.loop.pick import pick
-from asf_project_runtime.loop.rules import GAVE_UP, NO_ANSWER, TASK_GIVEN_UP
+from asf_project_runtime.loop.rules import NO_ANSWER, STOPPED, TASK_ADVICE, UNCONFIRMED
 from asf_project_runtime.loop.supervisor import Supervisor
+from asf_project_runtime.run_work import ESCALATION_ADVICE
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
 from asf_project_runtime.workgraph.sqlite import Base, SqliteWorkGraph
 from conftest import Start, project_runtime_app
@@ -279,9 +280,7 @@ async def test_each_event_goes_to_its_handler_with_what_its_emitter_wrote(
             False,
             id="deferral-with-other-work",
         ),
-        pytest.param(
-            [Emitted("architect.review.no_change")], False, id="record-that-ends-another-flow"
-        ),
+        pytest.param([Emitted("architect.design.kept")], False, id="record-that-ends-another-flow"),
         pytest.param([Emitted("manager.task.created")], False, id="only-records-that-go-on"),
         pytest.param(
             [Emitted("architect.design.drafted"), Emitted("architect.design.drafted")],
@@ -336,14 +335,14 @@ async def test_a_run_ends_with_one_handled_event_or_runs_again_later(
 @pytest.mark.parametrize(
     ("outcome", "valid"),
     [
-        pytest.param([Emitted("architect.review.no_change")], True, id="alone"),
+        pytest.param([Emitted("architect.design.kept")], True, id="alone"),
         pytest.param(
-            [Emitted("architect.review.no_change"), Emitted("manager.task.created")],
+            [Emitted("architect.design.kept"), Emitted("manager.task.created")],
             True,
             id="beside-other-records",
         ),
         pytest.param(
-            [Emitted("architect.review.no_change"), Emitted("architect.review.no_change")],
+            [Emitted("architect.design.kept"), Emitted("architect.design.kept")],
             False,
             id="twice",
         ),
@@ -419,8 +418,8 @@ def failing() -> Reply:
     return reply
 
 
-def gave_up(agent: str, event_type: str) -> str:
-    return GAVE_UP.format(agent=agent, attempts=3, event_type=event_type, reason="broke 3")
+def gave_up(agent: str) -> dict[str, JsonValue]:
+    return {"reason": STOPPED.format(agent=agent, attempts=3), "failure": "broke 3"}
 
 
 @pytest.fixture
@@ -436,14 +435,18 @@ def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
             Emitted("any.escalation.raised", payload={"to": "qa"}),
             "product-manager",
             "qa",
-            ("any.escalation.answered", "product-manager", "answer", NO_ANSWER.format(agent="qa")),
+            (
+                "any.escalation.answered",
+                "product-manager",
+                {"answer": NO_ANSWER.format(agent="qa"), "advice": ESCALATION_ADVICE},
+            ),
             id="an-escalation-is-answered-for-its-asker",
         ),
         pytest.param(
             Emitted("any.escalation.raised", payload={"to": "qa"}),
             "an-agent-since-removed",
             "qa",
-            ("supervisor.run.given_up", None, "reason", gave_up("qa", "any.escalation.raised")),
+            ("supervisor.work.stopped", None, gave_up("qa")),
             id="an-escalation-whose-asker-left-is-recorded",
         ),
         pytest.param(
@@ -453,8 +456,7 @@ def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
             (
                 "developer.task.blocked",
                 "manager",
-                "reason",
-                gave_up("developer-1", "manager.task.assigned") + TASK_GIVEN_UP,
+                gave_up("developer-1") | {"advice": TASK_ADVICE},
             ),
             id="a-task-blocks-for-the-manager",
         ),
@@ -462,12 +464,7 @@ def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
             Emitted("pm.requirements.finalized"),
             "product-manager",
             "architect",
-            (
-                "supervisor.run.given_up",
-                None,
-                "reason",
-                gave_up("architect", "pm.requirements.finalized"),
-            ),
+            ("supervisor.work.stopped", None, gave_up("architect")),
             id="anything-else-is-recorded",
         ),
     ],
@@ -477,16 +474,17 @@ async def test_a_run_that_keeps_failing_is_given_up_on_and_its_waiter_told(
     emitted: Emitted,
     emitted_by: str,
     agent: str,
-    ending: tuple[str, str | None, str, str],
+    ending: tuple[str, str | None, dict[str, JsonValue]],
 ) -> None:
-    ending_type, handler, field_name, text = ending
+    ending_type, handler, told = ending
     fails = FakeAgent(failing())
     async with work_loop(graph, {agent: fails}) as loop:
         (event,) = await loop.emit(emitted, emitted_by=emitted_by)
         (ended,) = await loop.wait_for(ending_type)
         await loop.wait_done(event.id)
     assert fails.last_failures == [None, "broke 1", "broke 2"]
-    assert (ended.task, ended.handler, ended.payload[field_name]) == (event.task, handler, text)
+    assert (ended.task, ended.handler) == (event.task, handler)
+    assert {key: ended.payload[key] for key in told} == told
 
 
 @pytest.mark.usefixtures("quick_retries")
@@ -496,7 +494,7 @@ async def test_a_refused_outcome_counts_against_its_agent_and_its_next_attempt_i
     architect = FakeAgent(lambda _event: [])
     async with work_loop(graph, {"architect": architect}) as loop:
         (finalized,) = await loop.emit(Emitted("pm.requirements.finalized"))
-        await loop.wait_for("supervisor.run.given_up")
+        await loop.wait_for("supervisor.work.stopped")
         await loop.wait_done(finalized.id)
     assert architect.last_failures == [None, InvalidOutcomeError.detail, InvalidOutcomeError.detail]
 
@@ -580,7 +578,7 @@ async def test_a_draft_nobody_confirms_is_finalized_as_written_once_its_timeout_
         )
         (finalized,) = await loop.wait_for("pm.requirements.finalized")
         assert (await loop.get(draft.id)).status == "done"
-    assert finalized.payload == {"version": 3, "reason": "timeout"}
+    assert finalized.payload == {"version": 3, "reason": UNCONFIRMED}
     assert finalized.emitted_by == "supervisor"
     assert finalized.created_at >= due
 
@@ -637,7 +635,7 @@ async def test_the_architect_reviews_each_commit_once(
 async def test_a_run_on_an_answer_ends_as_for_the_work_it_was_asked_on(
     graph: SqliteWorkGraph,
 ) -> None:
-    manager = FakeAgent(lambda _event: [Emitted("manager.plan.completed")])
+    manager = FakeAgent(lambda _event: [Emitted("manager.plan.checked")])
     async with work_loop(graph, {"manager": manager}) as loop:
         (raised,) = await graph.append(
             [NewEvent("any.escalation.raised", "manager", payload={"to": "architect"})]
@@ -652,7 +650,7 @@ async def test_a_run_on_an_answer_ends_as_for_the_work_it_was_asked_on(
             Emitted("any.escalation.answered", payload=payload), emitted_by="architect"
         )
         await loop.wait_done(answer.id)
-    assert [e.type for e in await graph.find()][-1] == "manager.plan.completed"
+    assert [e.type for e in await graph.find()][-1] == "manager.plan.checked"
 
 
 async def test_work_on_a_deleted_task_ends_without_effect(graph: SqliteWorkGraph) -> None:
