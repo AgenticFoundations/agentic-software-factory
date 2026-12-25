@@ -4,7 +4,7 @@ from typing import Any
 import anyio
 from pydantic_ai import CallToolsNode, DeferredToolRequests
 from pydantic_ai.capabilities import AbstractCapability, AgentNode, NodeResult, WrapRunHandler
-from pydantic_ai.messages import InstructionCapabilityPart, ModelRequest, OperatorSource
+from pydantic_ai.messages import InstructionCapabilityPart, ModelResponse, OperatorSource
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.tools import RunContext
 from pydantic_ai.workspaces import WorkspaceBackend, WorkspaceRef
@@ -17,8 +17,9 @@ from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.sandboxes.base import SandboxRunner
 
 COMMIT_FIRST = (
-    "Your working copy has changes you haven't committed, and only commits are kept: commit what "
-    "belongs to your work (`git add -A && git commit -m ...`), remove what doesn't, then finish."
+    "Your working copy has changes you haven't committed, and only commits are kept. Before you "
+    "finish, even after recording your result, commit what belongs to your work "
+    "(`git add -A && git commit -m ...`) and remove what doesn't."
 )
 
 
@@ -101,5 +102,8 @@ class ProjectSandbox(AbstractCapability[RunWork]):
 
 
 def _wrapped_up(ctx: RunContext[RunWork]) -> bool:
-    request = next((m for m in reversed(ctx.messages) if isinstance(m, ModelRequest)), None)
-    return request is not None and any(isinstance(p, WrapUpPart) for p in request.parts)
+    # What came in since the response before the last one: each queued part is its own request.
+    responses = [i for i, m in enumerate(ctx.messages) if isinstance(m, ModelResponse)]
+    start = responses[-2] + 1 if len(responses) >= 2 else 0
+    end = responses[-1] if responses else 0
+    return any(isinstance(p, WrapUpPart) for m in ctx.messages[start:end] for p in m.parts)

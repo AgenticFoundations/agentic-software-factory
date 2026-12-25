@@ -18,6 +18,7 @@ from asf_project_runtime.workgraph.base import Event
 from conftest import FakeSandboxRunner, replying, scripted, tool_registry
 from pydantic_ai.messages import ModelMessage, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness.work_log import InMemoryWorkLogStore
 
 ARCHITECT = PublishedAgent.model_validate(
@@ -191,7 +192,20 @@ async def test_a_run_ending_with_work_uncommitted_is_sent_back_to_commit_it(
     store = FileRepositoryStore(tmp_path / "repository")
     await tool_results(tmp_path / "a", store, replying(reply), on())
     results = await tool_results(tmp_path / "b", store, [committed_files()], on())
-    assert results[0].splitlines()[0].split() == ["notes.md"]
+    assert results[0].split()[:1] == ["notes.md"]
+
+
+async def test_a_run_at_its_last_step_ends_with_its_commits_saved(tmp_path: Path) -> None:
+    store = FileRepositoryStore(tmp_path / "repository")
+    capabilities = project_capabilities(
+        FakeSandboxRunner(tmp_path / "sandbox"), store, InMemoryWorkLogStore()
+    )
+    left_out = shell("printf a > a.md && git add -A && git commit -qm a && printf x > notes.md")
+    built = build_agent(
+        scripted([left_out], "Done."), tool_registry(), capabilities, ARCHITECT, attended=False
+    )
+    await built.run("Go.", deps=on(), usage_limits=UsageLimits(request_limit=2))
+    assert await store.head("main") is not None
 
 
 async def test_a_chat_turn_that_never_uses_the_sandbox_names_the_commit_it_would_start_from(

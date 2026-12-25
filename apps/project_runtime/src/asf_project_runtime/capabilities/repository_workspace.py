@@ -203,7 +203,9 @@ class _Git:
         return ancestor.exit_code == 0
 
     async def remove_working_copy(self) -> None:
-        await self.workspace.run(["rm", "-rf", self.directory, f"{self.directory}.bundle"])
+        await self.workspace.run(
+            ["rm", "-rf", self.directory, f"{self.directory}.bundle"], timeout=GIT_SECONDS
+        )
         await self.probe(self.bare, "worktree", "prune")
 
     async def run(self, where: str, *args: str) -> None:
