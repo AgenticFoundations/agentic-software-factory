@@ -15,7 +15,7 @@ from asf_project_runtime.loop.rules import (
     concerns_deleted_task,
     finalize_draft,
     give_up,
-    given_up,
+    record_given_up,
     reuse_approval,
 )
 from asf_project_runtime.run_work import work_of
@@ -253,7 +253,7 @@ class Supervisor:
             await self.emit(give_up(event, name, reasons), SUPERVISOR, handled=event)
         except InvalidOutcomeError:
             # The one waiting left the team, or nobody takes blocked tasks.
-            await self.emit(given_up(event, name, reasons), SUPERVISOR, handled=event)
+            await self.emit(record_given_up(event, name, reasons), SUPERVISOR, handled=event)
 
     async def _check_routed_outcome(
         self, outcome: Sequence[Emitted], answered: Event, name: str

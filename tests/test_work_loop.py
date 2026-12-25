@@ -407,7 +407,7 @@ async def test_an_agent_waiting_on_its_escalation_takes_only_the_reply(
 
 
 BROKE = "It broke."
-GAVE_UP = f"failed 3 times; the last one: {BROKE}"
+GAVE_UP = f"in 3 tries; its last try was told: {BROKE}"
 
 
 def failing(_event: Event) -> Sequence[Emitted]:
@@ -427,7 +427,7 @@ def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
             Emitted("any.escalation.raised", payload={"to": "qa"}),
             "product-manager",
             "qa",
-            ("any.escalation.answered", "product-manager", "Nobody could answer"),
+            ("any.escalation.answered", "product-manager", "Nobody could answer your question"),
             id="an-escalation-is-answered-for-its-asker",
         ),
         pytest.param(
@@ -444,7 +444,7 @@ def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
             (
                 "developer.task.blocked",
                 "manager",
-                f"developer-1's runs on manager.task.assigned {GAVE_UP}",
+                f"developer-1 couldn't get past manager.task.assigned {GAVE_UP}",
             ),
             id="a-task-blocks-for-the-manager",
         ),

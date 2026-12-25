@@ -19,7 +19,7 @@ from asf_project_runtime.loop.catalog import event_catalog
 from asf_project_runtime.loop.errors import InvalidOutcomeError
 from asf_project_runtime.loop.handler import AgentFaultError
 from asf_project_runtime.loop.supervisor import Supervisor
-from asf_project_runtime.loop.team import NO_RESULT, TOOLS_MISUSED, ProjectTeam
+from asf_project_runtime.loop.team import TOOLS_MISUSED, ProjectTeam
 from asf_project_runtime.repository.files import FileRepositoryStore
 from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.sandboxes.errors import SandboxStoppedAnsweringError
@@ -567,7 +567,7 @@ async def accept(_outcome: Sequence[Emitted]) -> None:
                 ToolCallPart("submit_for_review", REVIEW) if results else commit("form")
             ),
             refuse,
-            NO_RESULT,
+            InvalidOutcomeError.detail,
             id="outcome-refused-before-its-work-is-kept",
         ),
     ],

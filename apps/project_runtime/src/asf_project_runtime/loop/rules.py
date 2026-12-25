@@ -14,10 +14,15 @@ from asf_project_runtime.workgraph.event_types import (
     TASK_WORK,
 )
 
-GAVE_UP = "{agent}'s runs on {event_type} failed {attempts} times; the last one: {reason}"
+GAVE_UP = (
+    "{agent} couldn't get past {event_type} in {attempts} tries; its last try was told: {reason}"
+)
+# Read by the manager, which decides what happens to a blocked task.
+TASK_GIVEN_UP = " Split the task or make it clearer before assigning it again."
 NO_ANSWER = (
-    "Nobody could answer: {agent}'s runs on your question kept failing. Decide from what you know, "
-    "or block the work if you can't; don't ask this again."
+    "Nobody could answer your question: {agent}'s runs on it kept failing. Don't ask it again: "
+    "decide from what you know, write down what you assumed, and end the run as your instructions "
+    "say for the event you asked on."
 )
 
 
@@ -65,21 +70,21 @@ def give_up(event: Event, agent: str, reasons: Sequence[str]) -> list[Emitted]:
         }
         return [Emitted(ESCALATION_ANSWERED, task=event.task, payload=payload)]
     if event.task is not None and work_of(event).type in TASK_WORK:
-        reason = _gave_up(event, agent, reasons)
+        reason = _given_up_reason(event, agent, reasons) + TASK_GIVEN_UP
         return [Emitted(TASK_BLOCKED, task=event.task, payload={"reason": reason})]
-    return given_up(event, agent, reasons)
+    return record_given_up(event, agent, reasons)
 
 
-def given_up(event: Event, agent: str, reasons: Sequence[str]) -> list[Emitted]:
+def record_given_up(event: Event, agent: str, reasons: Sequence[str]) -> list[Emitted]:
     payload: dict[str, JsonValue] = {
         "event_id": event.id,
         "event_type": event.type,
-        "reason": _gave_up(event, agent, reasons),
+        "reason": _given_up_reason(event, agent, reasons),
     }
     return [Emitted(RUN_GIVEN_UP, task=event.task, payload=payload)]
 
 
-def _gave_up(event: Event, agent: str, reasons: Sequence[str]) -> str:
+def _given_up_reason(event: Event, agent: str, reasons: Sequence[str]) -> str:
     return GAVE_UP.format(
         agent=agent, event_type=event.type, attempts=len(reasons), reason=reasons[-1]
     )

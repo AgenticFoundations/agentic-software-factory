@@ -100,10 +100,10 @@ class ProjectSandbox(AbstractCapability[RunWork]):
         try:
             result = await handler()
             if (check_outcome := ctx.deps.check_outcome) is not None:
-                # Its agent is told to stop when a tool can't reach the sandbox, so a run without a
-                # result whose sandbox no longer answers failed for the sandbox, not the agent.
-                built = self._built.get(ctx.run_id, [])
-                if not ctx.deps.emitted and built and not await built[0].answers():
+                # Agents are told to stop when a tool can't reach the sandbox, so a run that ends
+                # without a result while its sandbox no longer answers failed for the sandbox.
+                used = self._checked_out(ctx) or next(iter(self._built.get(ctx.run_id, [])), None)
+                if not ctx.deps.emitted and used is not None and not await used.answers():
                     raise SandboxLostError
                 await check_outcome(ctx.deps.emitted)
             used = self._checked_out(ctx)

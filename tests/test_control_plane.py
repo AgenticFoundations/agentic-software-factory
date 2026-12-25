@@ -7,13 +7,20 @@ import pytest
 from asf_control_plane import dependencies
 from asf_control_plane.dependencies import role_model_factory
 from asf_control_plane.main import create_app
-from asf_model_client import load_config
+from asf_http.problems import ServiceError
+from asf_model_client import (
+    GatewayRejectedError,
+    ModelTemporarilyUnavailableError,
+    PromptTooLongError,
+    load_config,
+)
 from conftest import LOCAL, Start, control_plane_app
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from kubernetes.config import kube_config
 from pydantic_ai.exceptions import (
     ModelContextWindowExceededError,
+    ModelEmptyResponseError,
     ModelHTTPError,
     ModelRateLimitError,
     ModelServerError,
@@ -29,7 +36,9 @@ from structlog.testing import capture_logs
 ModelFn = Callable[[list[ModelMessage], AgentInfo], ModelResponse]
 PING = "/api/v1/ping-model"
 UPSTREAM_BODY = "secret-upstream-body"
-ERROR_CATEGORY = type[ModelRateLimitError | ModelServerError] | None
+ERROR_CATEGORY = (
+    type[ModelRateLimitError | ModelServerError | ModelContextWindowExceededError] | None
+)
 
 
 def fake_model_app(fn: ModelFn) -> FastAPI:
@@ -111,23 +120,37 @@ def test_ping_forwards_role_max_tokens_and_usage(
 @pytest.mark.parametrize(
     ("category", "status", "expected"),
     [
-        pytest.param(ModelServerError, 503, 503, id="server-error-is-temporary"),
-        pytest.param(ModelRateLimitError, 429, 503, id="rate-limit-is-temporary"),
-        pytest.param(None, 401, 502, id="bad-key-is-refused"),
-        pytest.param(None, 404, 502, id="unknown-model-is-refused"),
-        pytest.param(ModelContextWindowExceededError, 400, 502, id="prompt-too-long-is-refused"),
+        pytest.param(
+            ModelServerError, 503, (503, ModelTemporarilyUnavailableError), id="server-error"
+        ),
+        pytest.param(
+            ModelRateLimitError, 429, (503, ModelTemporarilyUnavailableError), id="rate-limit"
+        ),
+        pytest.param(None, 401, (502, GatewayRejectedError), id="bad-key"),
+        pytest.param(None, 404, (502, GatewayRejectedError), id="unknown-model"),
+        pytest.param(
+            ModelContextWindowExceededError, 400, (502, PromptTooLongError), id="prompt-too-long"
+        ),
     ],
 )
 def test_gateway_errors_map_to_status_without_leaking_body(
     category: ERROR_CATEGORY,
     status: int,
-    expected: int,
+    expected: tuple[int, type[ServiceError]],
     start: Start,
 ) -> None:
     response = start(fake_model_app(raising_http_error(category, status))).post(PING, json={})
-    assert response.status_code == expected
+    assert (response.status_code, response.json()["detail"]) == (expected[0], expected[1].detail)
     assert UPSTREAM_BODY not in response.text
-    assert isinstance(response.json()["detail"], str)
+
+
+def test_an_empty_model_response_is_temporary(start: Start) -> None:
+    def fn(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        raise ModelEmptyResponseError("m", "empty", body=UPSTREAM_BODY)
+
+    response = start(fake_model_app(fn)).post(PING, json={})
+    assert response.status_code == 503
+    assert UPSTREAM_BODY not in response.text
 
 
 def test_thinking_only_answer_is_502_not_500(

@@ -2,9 +2,8 @@ from asf_project_runtime.errors import ProjectRuntimeError
 
 
 class InvalidOutcomeError(ProjectRuntimeError):
+    # Told to the agent whose run it refused, so in the words of its instructions.
     detail = (
-        "A run ends with exactly one event that has a handler, a deferral with the deferring "
-        "agent's reopened event, or no such event but one record that ends the flow of the event "
-        "it answers, with any records nobody acts on; every event it emits is known, and every "
-        "one with a handler routes to an agent."
+        "It didn't end with exactly one of the tools your instructions name for ending the run; "
+        "do the work, then end with one of them."
     )

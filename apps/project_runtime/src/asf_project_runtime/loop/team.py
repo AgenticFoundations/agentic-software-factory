@@ -1,5 +1,5 @@
 import json
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict
 from uuid import uuid4
 
@@ -7,7 +7,11 @@ from asf_model_client import MaxTokensReachedError, ModelAnswerUnusableError, Pr
 from pydantic_ai.exceptions import UsageLimitExceeded
 
 from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
-from asf_project_runtime.capabilities.errors import WorkNotKeptError
+from asf_project_runtime.capabilities.errors import (
+    ChangedAfterApprovalError,
+    WorkOffBranchError,
+    WorkTooLargeError,
+)
 from asf_project_runtime.engine.engine import RunRequest
 from asf_project_runtime.loop.errors import InvalidOutcomeError
 from asf_project_runtime.loop.handler import SUPERVISOR, AgentFaultError, Handler
@@ -17,20 +21,34 @@ from asf_project_runtime.workgraph.board import find_task
 from asf_project_runtime.workgraph.event_types import REQUIREMENTS_FINALIZED
 
 # What an agent's next attempt is told of a failure it caused, in words it can act on.
-NO_RESULT = "It didn't end with exactly one result from your tools; end this run by recording one."
 TOOLS_MISUSED = (
-    "It kept calling tools that don't exist, or with arguments they refused; call only your "
-    "tools, with the arguments they describe."
+    "It kept calling tools that don't exist, with arguments they refused, or again after they "
+    "refused; call only your tools, as they describe, and do what a tool says when it refuses."
 )
-REPLY_CUT_OFF = (
-    "A reply was cut off at its length limit; keep replies and tool calls short, and write a "
-    "large file in several smaller edits."
-)
-CONTEXT_FULL = (
-    "It outgrew the model's context; keep command output short, filtering it with grep, head or "
-    "tail."
-)
-TOO_MANY_STEPS = "It made too many model requests; finish in fewer steps."
+ADVICE: Mapping[type[Exception], str] = {
+    InvalidOutcomeError: InvalidOutcomeError.detail,
+    ModelAnswerUnusableError: TOOLS_MISUSED,
+    MaxTokensReachedError: (
+        "A reply was cut off at its length limit; keep each reply and tool call short, and split "
+        "long text across several tool calls."
+    ),
+    PromptTooLongError: (
+        "It outgrew the model's context; read only the parts of files you need and keep command "
+        "output short."
+    ),
+    UsageLimitExceeded: "It made too many model requests; finish in fewer steps.",
+    WorkOffBranchError: (
+        "Its commits didn't build on the commit its run started from; add commits on top of it, "
+        "without amending, rebasing or resetting to an older one."
+    ),
+    WorkTooLargeError: (
+        "Its commits held installed packages or build output; list them in .gitignore before "
+        "committing."
+    ),
+    ChangedAfterApprovalError: (
+        "It changed the approved work; complete the task on the approved commit as it is."
+    ),
+}
 
 
 class ProjectTeam:
@@ -88,21 +106,10 @@ class AgentHandler:
                 pass
             # Again for an agent without the project's code, whose run nothing checked.
             await check_outcome(run_work.emitted)
-        except WorkNotKeptError as exc:
-            reason = exc.detail
-        except InvalidOutcomeError:
-            reason = NO_RESULT
-        except ModelAnswerUnusableError:
-            reason = TOOLS_MISUSED
-        except MaxTokensReachedError:
-            reason = REPLY_CUT_OFF
-        except PromptTooLongError:
-            reason = CONTEXT_FULL
-        except UsageLimitExceeded:
-            reason = TOO_MANY_STEPS
-        else:
-            return run_work.emitted
-        raise AgentFaultError(reason)
+        except tuple(ADVICE) as exc:
+            advice = next(text for kind, text in ADVICE.items() if isinstance(exc, kind))
+            raise AgentFaultError(advice) from exc
+        return run_work.emitted
 
     async def _prompt(self, event: Event) -> str:
         lines = [f"Event {event.id} arrived for you: {event.type}, from {event.emitted_by}."]

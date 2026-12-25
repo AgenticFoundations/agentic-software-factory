@@ -7,6 +7,7 @@ from pydantic_ai.exceptions import (
     ModelAPIError,
     ModelConnectionError,
     ModelContextWindowExceededError,
+    ModelEmptyResponseError,
     ModelHTTPError,
     ModelRateLimitError,
     ModelRequestTimeout,
@@ -22,6 +23,7 @@ log = structlog.stdlib.get_logger(__name__)
 # pydantic-ai's: an exhausted quota is a 429 but not temporary.
 TEMPORARY_ERRORS = (
     ModelConnectionError,
+    ModelEmptyResponseError,
     ModelUnavailableError,
     ModelRateLimitError,
     ModelServerError,
@@ -38,7 +40,10 @@ class ModelAnswerUnusableError(ServiceError):
 
 
 class GatewayRejectedError(ServiceError):
-    detail = "The gateway rejected the request, such as for a bad key or an unknown model alias."
+    detail = (
+        "The gateway refused the request, for example for a bad key, an unknown model alias or "
+        "an exhausted quota."
+    )
 
 
 class PromptTooLongError(ServiceError):
@@ -55,9 +60,6 @@ def translate_model_errors() -> Iterator[None]:
         yield
     except OutputTokenLimitExceeded as exc:
         raise MaxTokensReachedError from exc
-    except UnexpectedModelBehavior as exc:
-        log.warning("model_answer_unusable", log_id="8b52d0", error_type=type(exc).__name__)
-        raise ModelAnswerUnusableError from exc
     except ModelAPIError as exc:
         # Fields only, not the exception: gateway error bodies can echo the prompt.
         log.warning(
@@ -73,3 +75,7 @@ def translate_model_errors() -> Iterator[None]:
         if isinstance(exc, TEMPORARY_ERRORS):
             raise ModelTemporarilyUnavailableError from exc
         raise GatewayRejectedError from exc
+    # After the API errors: an empty or malformed response is the provider's, not the model's.
+    except UnexpectedModelBehavior as exc:
+        log.warning("model_answer_unusable", log_id="8b52d0", error_type=type(exc).__name__)
+        raise ModelAnswerUnusableError from exc

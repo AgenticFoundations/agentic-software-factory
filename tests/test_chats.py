@@ -18,7 +18,11 @@ from asf_project_runtime.agents.agent_registry import ServedAgent
 from asf_project_runtime.api import dependencies
 from asf_project_runtime.chats import service
 from asf_project_runtime.chats.errors import EmptyMessageError
-from asf_project_runtime.chats.event_stream import ANSWER_TOO_LONG, TURN_TOO_LONG
+from asf_project_runtime.chats.event_stream import (
+    ANSWER_TOO_LONG,
+    CONVERSATION_TOO_LONG,
+    TURN_TOO_LONG,
+)
 from asf_project_runtime.engine import engine
 from asf_project_runtime.engine.engine import MAX_TOKENS, Engine
 from asf_project_runtime.engine.errors import (
@@ -46,7 +50,12 @@ from conftest import (
 from fastapi import routing
 from fastapi.testclient import TestClient
 from opensandbox_fake import FakeOpenSandbox
-from pydantic_ai.exceptions import ModelHTTPError, ModelServerError, OutputTokenLimitExceeded
+from pydantic_ai.exceptions import (
+    ModelContextWindowExceededError,
+    ModelHTTPError,
+    ModelServerError,
+    OutputTokenLimitExceeded,
+)
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -605,6 +614,20 @@ def raising(status: int, *, temporary: bool) -> FunctionModel:
             replying(lambda _m, _i: (_ for _ in ()).throw(OutputTokenLimitExceeded("cut off"))),
             ANSWER_TOO_LONG,
             id="past max tokens",
+        ),
+        pytest.param(
+            replying(
+                lambda _m, _i: (_ for _ in ()).throw(
+                    ModelHTTPError.for_category(
+                        ModelContextWindowExceededError,
+                        status_code=400,
+                        model_name="m",
+                        body=UPSTREAM_BODY,
+                    )
+                )
+            ),
+            CONVERSATION_TOO_LONG,
+            id="past the context window",
         ),
         pytest.param(
             replying(lambda _m, _i: (_ for _ in ()).throw(ValueError(UPSTREAM_BODY))),
