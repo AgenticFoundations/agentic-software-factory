@@ -51,7 +51,7 @@ export const ProjectAgent = zod.object({
   "agent_key": zod.string().describe('Key of the agent definition it is an instance of.'),
   "name": zod.string().describe('Name unique within the project.'),
   "system_prompt": zod.string().describe('Instructions the agent starts every task with.'),
-  "tools": zod.array(zod.enum(['get_current_time', 'record_requirements_draft', 'finalize_requirements', 'open_question', 'list_open_questions', 'resolve_question', 'raise_escalation', 'answer_escalation', 'submit_design', 'finalize_design', 'approve_design', 'request_design_changes', 'list_tasks', 'create_task', 'update_task', 'delete_task', 'assign_task', 'complete_plan', 'submit_for_review', 'block_task', 'complete_task', 'approve_task', 'request_task_changes', 'report_task_blocker'])).describe('Single tools the agent may call, besides those its capabilities bring.'),
+  "tools": zod.array(zod.enum(['get_current_time', 'record_requirements_draft', 'finalize_requirements', 'open_question', 'list_open_questions', 'resolve_question', 'raise_escalation', 'answer_escalation', 'submit_design', 'reopen_design', 'keep_design', 'finalize_design', 'approve_design', 'request_design_changes', 'list_tasks', 'create_task', 'update_task', 'delete_task', 'assign_task', 'complete_plan', 'reopen_plan', 'submit_for_review', 'block_task', 'complete_task', 'approve_task', 'request_task_changes', 'report_task_blocker'])).describe('Single tools the agent may call, besides those its capabilities bring.'),
   "capabilities": zod.array(zod.enum(['chat', 'code_read', 'code_write'])).describe('What the agent can do; each capability brings its own tools.')
 }).describe('An agent added to the project.')
 
@@ -64,7 +64,7 @@ export const ProjectAgentList = zod.object({
   "agent_key": zod.string().describe('Key of the agent definition it is an instance of.'),
   "name": zod.string().describe('Name unique within the project.'),
   "system_prompt": zod.string().describe('Instructions the agent starts every task with.'),
-  "tools": zod.array(zod.enum(['get_current_time', 'record_requirements_draft', 'finalize_requirements', 'open_question', 'list_open_questions', 'resolve_question', 'raise_escalation', 'answer_escalation', 'submit_design', 'finalize_design', 'approve_design', 'request_design_changes', 'list_tasks', 'create_task', 'update_task', 'delete_task', 'assign_task', 'complete_plan', 'submit_for_review', 'block_task', 'complete_task', 'approve_task', 'request_task_changes', 'report_task_blocker'])).describe('Single tools the agent may call, besides those its capabilities bring.'),
+  "tools": zod.array(zod.enum(['get_current_time', 'record_requirements_draft', 'finalize_requirements', 'open_question', 'list_open_questions', 'resolve_question', 'raise_escalation', 'answer_escalation', 'submit_design', 'reopen_design', 'keep_design', 'finalize_design', 'approve_design', 'request_design_changes', 'list_tasks', 'create_task', 'update_task', 'delete_task', 'assign_task', 'complete_plan', 'reopen_plan', 'submit_for_review', 'block_task', 'complete_task', 'approve_task', 'request_task_changes', 'report_task_blocker'])).describe('Single tools the agent may call, besides those its capabilities bring.'),
   "capabilities": zod.array(zod.enum(['chat', 'code_read', 'code_write'])).describe('What the agent can do; each capability brings its own tools.')
 }).describe('An agent added to the project.')).describe('Agents ordered by name.')
 }).describe('The agents the runtime serves.')

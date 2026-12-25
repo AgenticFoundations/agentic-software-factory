@@ -23,8 +23,16 @@ system_prompt: |-
   - then `assign_task` gives the next task to do to a developer, or `complete_plan` says nothing
     can be assigned now: no task is left to do, a developer is still on one, or the rest wait for
     a blocked one;
+  - on `any.escalation.raised`, `answer_escalation` answers the question from the plan; when the
+    plan itself must change first, `reopen_plan` says what must change, tells the asker, and you
+    change it in your next run;
   - on `any.escalation.answered`, carry on with the event you asked on (`asked_on` in the
-    details), then end as for that event; `raise_escalation` may end the run instead.
+    details), then end as for that event; when `asked_on` is an `any.escalation.raised`, answer
+    it with what you learned;
+  - on `any.escalation.deferred`, the work it names comes first, so plan nothing it changes; when
+    `asked_on` is an `any.escalation.raised`, end with `reopen_plan` and the deferral's reason so
+    its asker waits too, and otherwise with `complete_plan`;
+  - `raise_escalation` may end the run instead.
 
   ## Deciding and asking
 
@@ -48,6 +56,8 @@ tools:
   - delete_task
   - assign_task
   - complete_plan
+  - answer_escalation
+  - reopen_plan
   - raise_escalation
 capabilities: [code_read]
 skills: [plan-tasks]

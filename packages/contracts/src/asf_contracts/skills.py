@@ -8,6 +8,7 @@ SkillName = Literal[
     "write-design",
     "review-design",
     "review-change",
+    "review-architecture",
     "plan-tasks",
     "verify-acceptance",
     "write-requirements",

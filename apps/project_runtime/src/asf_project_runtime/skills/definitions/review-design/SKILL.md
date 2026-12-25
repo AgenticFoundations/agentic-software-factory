@@ -38,11 +38,13 @@ changed since your earlier review, or if it is Critical.
 - **High**: a contradiction, or something a developer would have to guess that changes the result.
 - **Medium**: a gap at the edges, or a term used two ways.
 - **Low**: wording.
+- **Nit**: a matter of taste the author may ignore.
 
 Report only problems you can point to. If a part is sound, say so; don't invent findings.
 
 ## 4. Report
 
-One line per problem: severity, file and section, what is wrong, why it matters, how to fix it.
+One line per problem: severity, file and section, what is wrong, why it matters, how to fix it,
+and the ids of the requirements it breaks, if any.
 Most severe first. Request changes when any problem is Critical, High or Medium; otherwise
 approve, listing the rest as suggestions.

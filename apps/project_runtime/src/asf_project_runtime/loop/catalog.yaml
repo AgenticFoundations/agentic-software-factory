@@ -48,3 +48,6 @@ events:
   schedule.architecture.review_due: {priority: 4, handler: {agent: architect}}
   architect.review.no_change: {ends_flow_of: [schedule.architecture.review_due]}
 
+# Each appends its event once every so many of another, in the same append.
+schedules:
+  - {every: 5, of: developer.task.completed, append: schedule.architecture.review_due}
