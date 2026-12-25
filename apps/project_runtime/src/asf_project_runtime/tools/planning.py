@@ -113,7 +113,7 @@ class PlanningTools:
         """
         tasks = await board(self._graph, ctx.deps.emitted)
         to_do = next((t for t in tasks if t.status == "to_do"), None)
-        # After a deferral, the plan waits for the reopened work, which may change what is to do.
+        # The reopened work may change what is to do.
         deferred = ctx.deps.event is not None and ctx.deps.event.type == ESCALATION_DEFERRED
         if to_do is not None and not deferred and not any(t.assignee is not None for t in tasks):
             refusal = ASSIGN_FIRST.format(task_id=to_do.id)

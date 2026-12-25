@@ -19,8 +19,13 @@ ONE_RESULT = "Your run already recorded its result; reply with one short line to
 ANSWER_FIRST = (
     "Your run is on an escalation: end it with `answer_escalation`, from what you know, and say "
     "in your answer who can settle what you can't. If your design or plan must change first, "
-    "end it with `reopen_design` or `reopen_plan`, whichever you have; to ask someone else first, "
-    "end it with `raise_escalation`, if you have it."
+    "end it with `reopen_design` or `reopen_plan`, whichever you have."
+)
+OR_ASK_FIRST = " To ask someone else first, end it with `raise_escalation`, if you have it."
+# A question passed on again and again would keep its asker waiting with no end.
+PASSED_ON_ONCE = (
+    "This question was already passed on once: answer it from what you know and say what you "
+    "assumed, or, if your design or plan must change first, reopen it."
 )
 RELAY_DEFERRAL = (
     "Your run is on a deferral of a question you passed on: pass it on to the one who asked you, "
@@ -42,7 +47,6 @@ class Work:
     id: int
 
     def reply(self) -> dict[str, JsonValue]:
-        """What a reply to this escalation carries: whom it answers, and what it was asked on."""
         return {"reply_to": self.id, "asked_on": self.payload.get("asked_on")}
 
 
@@ -91,6 +95,20 @@ class RunWork:
         work = self.work
         return work is not None and work.type == ESCALATION_RAISED
 
+    @property
+    def passed_on(self) -> bool:
+        """Whether the run's question was passed on already: to this agent, or by it earlier."""
+        work, event = self.work, self.event
+        if work is None or event is None or not self.on_escalation:
+            return False
+        asked_on = work.payload.get("asked_on")
+        to_it = isinstance(asked_on, dict) and asked_on.get("type") == ESCALATION_RAISED
+        return to_it or event.type != ESCALATION_RAISED
+
+    @property
+    def on_deferral(self) -> bool:
+        return self.event is not None and self.event.type == ESCALATION_DEFERRED
+
     def add(self, emitted: Emitted) -> str:
         self.emitted.append(emitted)
         return RECORDED
@@ -107,8 +125,9 @@ class RunWork:
         if self._ended:
             raise ModelRetry(ONE_RESULT)
         if self.on_escalation and deferral is None and emitted.type not in ESCALATION_RESULTS:
-            deferred = self.event is not None and self.event.type == ESCALATION_DEFERRED
-            raise ModelRetry(RELAY_DEFERRAL if deferred else ANSWER_FIRST)
+            if self.on_deferral:
+                raise ModelRetry(RELAY_DEFERRAL)
+            raise ModelRetry(ANSWER_FIRST + ("" if self.passed_on else OR_ASK_FIRST))
         self._ended = True
         self.to_merge = to_merge
         self.emitted += [emitted] if deferral is None else [deferral, emitted]

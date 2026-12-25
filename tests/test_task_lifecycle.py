@@ -22,10 +22,9 @@ from asf_project_runtime.loop.rules import give_up
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.loop.team import EARLIER_FAILURE, TOOLS_MISUSED, ProjectTeam
 from asf_project_runtime.repository.files import FileRepositoryStore
-from asf_project_runtime.run_work import RELAY_DEFERRAL, RunWork
+from asf_project_runtime.run_work import PASSED_ON_ONCE, RELAY_DEFERRAL, RunWork
 from asf_project_runtime.sandboxes.errors import SandboxStoppedAnsweringError
 from asf_project_runtime.tools.design import NOT_ON_REVIEW, NOT_TO_REOPEN
-from asf_project_runtime.tools.escalations import PASSED_ON_ONCE
 from asf_project_runtime.tools.findings import Finding, checked_findings, checked_suggestions
 from asf_project_runtime.tools.planning import NOT_TO_REOPEN as NOT_TO_REOPEN_PLAN
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
@@ -878,6 +877,11 @@ def test_giving_up_on_a_reply_answers_the_escalation_it_was_asked_on() -> None:
             False,
             id="counted-again-after-finalizing",
         ),
+        pytest.param(
+            [*["challenger.design.changes_requested"] * 3, "pm.requirements.finalized"],
+            False,
+            id="counted-again-after-new-requirements",
+        ),
     ],
 )
 async def test_a_design_goes_to_review_a_few_times_at_most(
@@ -998,6 +1002,13 @@ def test_the_architecture_review_comes_every_five_completed_tasks() -> None:
             RELAY_DEFERRAL,
             id="a-deferral-of-a-passed-on-question-kept",
         ),
+        pytest.param(
+            "raise_escalation",
+            {"to": "product-manager", "question": "Search?"},
+            "any.escalation.deferred",
+            RELAY_DEFERRAL,
+            id="a-deferral-of-a-passed-on-question-passed-on-again",
+        ),
     ],
 )
 async def test_a_tool_off_its_event_is_refused_in_the_run(
@@ -1038,3 +1049,12 @@ def test_a_nit_is_a_suggestion_that_never_sends_work_back() -> None:
     assert checked_suggestions([nit], send_back="request_task_changes") == [nit.model_dump()]
     with pytest.raises(ModelRetry):
         checked_findings([nit], approve="approve_task")
+
+
+async def test_a_first_asker_may_ask_again_on_its_answer(tmp_path: Path) -> None:
+    asked_on: dict[str, JsonValue] = {"type": "manager.task.assigned", "payload": {}, "id": 1}
+    answer: dict[str, JsonValue] = {"reply_to": 2, "answer": "Ask QA.", "asked_on": asked_on}
+    work = on("any.escalation.answered", answer)
+    ask = [ToolCallPart("raise_escalation", {"to": "qa", "question": "Which browsers?"})]
+    await run_alone(tmp_path, ["raise_escalation"], ask, work)
+    assert [e.type for e in work.emitted] == ["any.escalation.raised"]

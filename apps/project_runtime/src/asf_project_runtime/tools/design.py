@@ -19,7 +19,7 @@ from asf_project_runtime.workgraph.event_types import (
     REQUIREMENTS_FINALIZED,
 )
 
-# A design review that keeps finding something never ends on its own.
+# A review that keeps finding something never ends on its own.
 MAX_DESIGN_ROUNDS = 3
 DESIGN_ROUNDS_USED_UP = (
     "The design review sent this design back {rounds} times, so it goes to review no more: write "

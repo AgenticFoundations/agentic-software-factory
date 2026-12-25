@@ -3,7 +3,7 @@ from typing import Annotated
 from pydantic import Field, JsonValue
 from pydantic_ai import ModelRetry, RunContext
 
-from asf_project_runtime.run_work import RunWork, Work
+from asf_project_runtime.run_work import PASSED_ON_ONCE, RELAY_DEFERRAL, RunWork, Work
 from asf_project_runtime.workgraph.base import Emitted
 from asf_project_runtime.workgraph.event_types import (
     ESCALATION_ANSWERED,
@@ -16,11 +16,6 @@ NOBODY = (
 )
 NOT_ON_ESCALATION = (
     "Your run isn't on an escalation; end it as your instructions say for its event."
-)
-# A question passed on again and again would keep its asker waiting with no end.
-PASSED_ON_ONCE = (
-    "This question was already passed on once: answer it from what you know, and say what you "
-    "assumed."
 )
 
 
@@ -43,8 +38,8 @@ async def raise_escalation(
     run_work, work = ctx.deps, ctx.deps.work
     if run_work.resolve is not None and run_work.resolve(to) is None:
         raise ModelRetry(NOBODY.format(to=to))
-    if _passed_on(run_work):
-        raise ModelRetry(PASSED_ON_ONCE)
+    if run_work.passed_on:
+        raise ModelRetry(RELAY_DEFERRAL if run_work.on_deferral else PASSED_ON_ONCE)
     payload: dict[str, JsonValue] = {"to": to, "question": question}
     task = None
     if work is not None:
@@ -81,13 +76,3 @@ def _escalation(ctx: RunContext[RunWork]) -> Work:
     if work is None or not ctx.deps.on_escalation:
         raise ModelRetry(NOT_ON_ESCALATION)
     return work
-
-
-def _passed_on(run_work: RunWork) -> bool:
-    """Whether the escalation the run is on was passed on already: to it, or by it."""
-    work, event = run_work.work, run_work.event
-    if work is None or event is None or not run_work.on_escalation:
-        return False
-    asked_on = work.payload.get("asked_on")
-    to_it = isinstance(asked_on, dict) and asked_on.get("type") == ESCALATION_RAISED
-    return to_it or event.type != ESCALATION_RAISED

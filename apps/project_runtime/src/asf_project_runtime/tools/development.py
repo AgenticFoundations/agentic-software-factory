@@ -15,7 +15,7 @@ from asf_project_runtime.workgraph.event_types import (
 )
 
 NOT_ON_TASK = "Your run isn't on a task; end it as your instructions say for its event."
-# Reviews that keep finding something never end on their own.
+# A review that keeps finding something never ends on its own.
 MAX_TASK_ROUNDS = 5
 TASK_ROUNDS_USED_UP = (
     "This task went to review {rounds} times since it was assigned, so it goes to review no more: "
