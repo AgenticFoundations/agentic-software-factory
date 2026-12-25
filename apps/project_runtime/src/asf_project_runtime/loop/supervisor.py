@@ -11,6 +11,7 @@ from asf_project_runtime.loop.errors import InvalidOutcomeError
 from asf_project_runtime.loop.handler import Handler, Team
 from asf_project_runtime.loop.pick import is_due, pick, run_order
 from asf_project_runtime.loop.rules import concerns_deleted_task, finalize_draft, reuse_approval
+from asf_project_runtime.run_work import work_of
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent, WorkGraph
 from asf_project_runtime.workgraph.event_types import (
     ESCALATION_ANSWERED,
@@ -201,7 +202,8 @@ class Supervisor:
         handled = [(type_, spec) for type_, spec in specs if spec and spec.handler is not None]
         if len(handled) == 1:
             return
-        if len(specs) == 1 and specs[0][1] and answered.type in specs[0][1].ends_flow_of:
+        work = work_of(answered).type
+        if not handled and sum(bool(spec and work in spec.ends_flow_of) for _, spec in specs) == 1:
             return
         others = [spec for type_, spec in handled if type_ != ESCALATION_DEFERRED]
         if (

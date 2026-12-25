@@ -9,14 +9,14 @@ from typing import Any
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
-from asf_project_runtime.loop.catalog import EventCatalog, EventSpec, event_catalog
+from asf_project_runtime.loop.catalog import EventCatalog, EventSpec, Schedule, event_catalog
 from asf_project_runtime.loop.handler import Handler
 from asf_project_runtime.loop.pick import pick
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
 from asf_project_runtime.workgraph.sqlite import Base, SqliteWorkGraph
 from conftest import Start, project_runtime_app
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 from sqlalchemy import create_engine
 
 NOW = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
@@ -106,9 +106,13 @@ class FakeTeam:
 
 @asynccontextmanager
 async def work_loop(
-    graph: SqliteWorkGraph, agents: Mapping[str, FakeAgent], max_runs: int = 1
+    graph: SqliteWorkGraph,
+    agents: Mapping[str, FakeAgent],
+    max_runs: int = 1,
+    catalog: EventCatalog | None = None,
 ) -> AsyncIterator[Loop]:
-    supervisor = Supervisor(graph, event_catalog(), FakeTeam(agents), max_runs=max_runs)
+    catalog = catalog or event_catalog()
+    supervisor = Supervisor(graph, catalog, FakeTeam(agents), max_runs=max_runs)
     async with supervisor.running():
         yield Loop(graph, supervisor)
 
@@ -322,12 +326,17 @@ async def test_a_run_ends_with_one_handled_event_or_runs_again_later(
         pytest.param([Emitted("architect.review.no_change")], True, id="alone"),
         pytest.param(
             [Emitted("architect.review.no_change"), Emitted("manager.task.created")],
+            True,
+            id="beside-other-records",
+        ),
+        pytest.param(
+            [Emitted("architect.review.no_change"), Emitted("architect.review.no_change")],
             False,
-            id="beside-a-record-that-goes-on",
+            id="twice",
         ),
     ],
 )
-async def test_a_review_that_changes_nothing_ends_its_flow_alone(
+async def test_a_review_that_changes_nothing_ends_its_flow(
     graph: SqliteWorkGraph, outcome: list[Emitted], valid: bool
 ) -> None:
     architect = FakeAgent(lambda _event: outcome)
@@ -490,8 +499,26 @@ async def test_the_architect_reviews_each_commit_once(
         await loop.wait_done(ready.id)
         approvals = await loop.of_type("architect.task.approved")
     assert bool(architect.seen) == architect_reviews
-    reused = [] if architect_reviews else [("supervisor", {"commit": "c1"})]
+    handed_in = {"commit": "c1", "handed_in": {"commit": "c1"}}
+    reused = [] if architect_reviews else [("supervisor", handed_in)]
     assert [(e.emitted_by, e.payload) for e in approvals[1:]] == reused
+
+
+async def test_a_run_on_an_answer_ends_as_for_the_work_it_was_asked_on(
+    graph: SqliteWorkGraph,
+) -> None:
+    manager = FakeAgent(lambda _event: [Emitted("manager.plan.completed")])
+    async with work_loop(graph, {"manager": manager}) as loop:
+        (raised,) = await graph.append(
+            [NewEvent("any.escalation.raised", "manager", payload={"to": "architect"})]
+        )
+        asked_on: dict[str, JsonValue] = {"type": "developer.task.completed", "payload": {}}
+        payload: dict[str, JsonValue] = {"reply_to": raised.id, "asked_on": asked_on}
+        (answer,) = await loop.emit(
+            Emitted("any.escalation.answered", payload=payload), emitted_by="architect"
+        )
+        await loop.wait_done(answer.id)
+    assert [e.type for e in await graph.find()][-1] == "manager.plan.completed"
 
 
 async def test_work_on_a_deleted_task_ends_without_effect(graph: SqliteWorkGraph) -> None:
@@ -504,10 +531,14 @@ async def test_work_on_a_deleted_task_ends_without_effect(graph: SqliteWorkGraph
     assert len(await graph.find()) == 2
 
 
-async def test_every_fifth_completed_task_schedules_an_architecture_review(
+async def test_a_schedule_appends_its_event_every_so_many_of_another(
     graph: SqliteWorkGraph,
 ) -> None:
-    async with work_loop(graph, {}) as loop:
+    review = Schedule(
+        every=5, of="developer.task.completed", append="schedule.architecture.review_due"
+    )
+    catalog = event_catalog().model_copy(update={"schedules": (review,)})
+    async with work_loop(graph, {}, catalog=catalog) as loop:
         for task in range(1, 11):
             appended = await loop.emit(
                 Emitted("developer.task.completed", task=str(task)), emitted_by="developer-1"

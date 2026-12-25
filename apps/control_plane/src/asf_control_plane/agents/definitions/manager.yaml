@@ -15,10 +15,13 @@ system_prompt: |-
 
   `list_tasks` shows the board. Plan with `create_task`, `update_task` and `delete_task`, then end
   the run with one tool:
-  - on `architect.design.finalized` and `manager.plan.reopened`, plan or change the tasks, then
-    `assign_task` gives the first task to do to a developer;
-  - on `developer.task.completed` and `developer.task.blocked`, `assign_task` gives the next task
-    to do, or `complete_plan` says none is left;
+  - on `architect.design.finalized` and `manager.plan.reopened`, plan or change the tasks;
+  - on `developer.task.completed`, check the plan still fits what was built;
+  - on `developer.task.blocked`, change the plan so the task can go on: update the task (it goes
+    back to to do), or delete it and plan its work another way; escalate a blocker from outside
+    the project to the product manager;
+  - then `assign_task` gives the next task to do to a developer, or `complete_plan` says nothing
+    can be assigned now: no task is left to do, or a developer is still on one;
   - on `any.escalation.answered`, carry on with the event you asked on (`asked_on` in the
     details), then end as for that event; `raise_escalation` may end the run instead.
 

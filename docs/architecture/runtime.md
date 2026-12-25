@@ -137,12 +137,15 @@ classDiagram
         +checked_out
         +has_uncommitted_work() bool
         +save() commit
+        +check_merge(approved) MergeCheck
+        +merge_into_main() commit
     }
     class RepositoryStore {
         <<interface>>
         +head(branch) commit
         +bundle(commit) bytes
         +save(branch, commit, bundle, expected_head)
+        +drop(branch, expected_head)
     }
     class FileRepositoryStore
     SandboxRunner <|.. OpenSandboxRunner : implements
@@ -178,6 +181,8 @@ The runtime keeps the project's code; a sandbox only holds working copies of it,
 Runs can share a sandbox, a chat and the work loop at once, so each run works in its own folder: a git worktree, made on its first use of the sandbox, of the sandbox's shared git repository, at its branch's last saved commit (a project with no commit yet starts an empty repository). The store's bundle goes into the sandbox only when the sandbox lacks that commit. Each copy has main as `origin/main`, to compare the work with. Only the run's commits are kept: its folder goes with it, and with it what it left uncommitted and the packages it installed there. Every run is told it works on a detached HEAD, where only commits are kept, with main as `origin/main`; one that would end with work uncommitted is sent back once to commit it or remove it. The runtime's own git commands run no hooks. Runs in one sandbox stay apart by working in their own folders, not by any security boundary: they are the same project's.
 
 Once the run ends, its last commit is bundled in the sandbox, read back and saved as the branch's new head. It isn't saved, and the run fails, when another run moved the branch meanwhile, when it doesn't build on the commit the run started from, or when the bundle is over 50 MB (committed packages or build output); the work loop then runs it again, and a chat user sends again. Once the branch has a commit, every event the run emitted names the commit its work ended at (`commit` in its payload), so the model never types a commit id. Only heads' bundles are kept.
+
+A task merges into main only as the commit both its reviewers approved, and only when that commit builds on main, so main always gets exactly what QA tested. The check runs inside the developer's run, which is sent back to merge main and hand the work in again when main moved on. Once the run ends, main moves to the approved commit and the task's branch is dropped, each only if no other run moved it meanwhile.
 
 ```mermaid
 sequenceDiagram
@@ -221,7 +226,7 @@ erDiagram
     }
 ```
 
-The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler (records besides it are free), with a deferral plus the deferring agent's own reopened work, or with only a record that ends the flow of the event it answers, when nothing is left to do (a review that changes nothing). Anything else, an event its payload routes to nobody, to the supervisor or to the user, or a failed run leaves the event to run again a minute later. Runs are all or nothing: one cut off by a halt or a restart runs again from its start. The loop never polls: it wakes on every append and when the next `not_before` comes.
+The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler, with a deferral plus the deferring agent's own reopened work, or with no such event but one record that ends the flow of the event it answers, when nothing is left to do now (a review that changes nothing, a plan with nothing to assign); records nobody acts on are free besides any of these. A run on an escalation's answer ends as for the event it was asked on. Anything else, an event its payload routes to nobody, to the supervisor or to the user, or a failed run leaves the event to run again a minute later. Runs are all or nothing: one cut off by a halt or a restart runs again from its start. The loop never polls: it wakes on every append and when the next `not_before` comes.
 
 ```mermaid
 flowchart LR
@@ -241,7 +246,7 @@ The supervisor's own rules decide a few events in place of a run:
 - a commit the Architect already approved goes straight to QA;
 - an event about a deleted task is done with no effect.
 
-The first two handle their own events directly; the last two take the place of the handler's run when the event comes up. A schedule appends an event every so many of another kind, in the same append: every fifth completed task schedules an architecture review.
+The first two handle their own events directly; the last two take the place of the handler's run when the event comes up. A schedule appends an event every so many of another kind, in the same append; none is shipped yet.
 
 ```mermaid
 stateDiagram-v2
@@ -310,15 +315,15 @@ classDiagram
     dependencies --> Supervisor : creates
 ```
 
-An agent's run on an event is a new conversation, kept so it can be read back. Its prompt is the event (type, sender, task and payload) and the agent's own last result in the same work, such as the review it gave the earlier draft (work without a task counts from the requirements last finalized). Nobody reads its replies, so it runs without `chat` and ends by calling the tool that records its result; the events in its `RunWork` are the run's outcome. An escalation carries the event it was asked on, and its answer brings that back, so the asker carries on with the same work; a run on an escalation must reply to it, since its asker waits for that reply.
+An agent's run on an event is a new conversation, kept so it can be read back. Its prompt is the event (type, sender, payload, and its task as the board shows it) and the agent's own last result in the same work, such as the review it gave the earlier draft (work without a task counts from the requirements last finalized). Nobody reads its replies, so it runs without `chat` and ends by calling the tool that records its result; the events in its `RunWork` are the run's outcome. An escalation carries the event it was asked on, and its answer brings that back, so the asker carries on with the same work; a run on an escalation must reply to it, since its asker waits for that reply.
 
 Chats and the work loop share one limit on model requests at a time (`ASF_MAX_MODEL_REQUESTS_AT_ONCE`); `ASF_MAX_RUNS_AT_ONCE` sets the loop's slots.
 
 ### Tasks
 
-The manager plans from the finalized design: it creates, updates and deletes tasks (records), then assigns one task to a developer, which ends its run. It assigns the next one when a task is completed or blocked, or ends with `complete_plan` when none is left. A developer holds one task at a time, and only a task to do is assigned; a blocked task goes back to to do once the manager updates it. The developer hands its committed work in for review with the checks it ran (`submit_for_review`); the architect reviews it, then QA tests what the architect approved against the task's acceptance criteria, each approving with low findings as suggestions or sending it back with what must change, and any fix goes to the architect again. QA's blocker goes back to the developer, who fixes what it can or blocks the task. Every review names the commit it saw, as every event does.
+The manager plans from the finalized design: it creates, updates and deletes tasks (records), then assigns one task to a developer, which ends its run. It assigns the next one when a task is completed or blocked, or ends with `complete_plan` when nothing can be assigned now: no task is left to do, or a developer is still on one. Its tools see the board with the run's own changes on it. A developer holds one task at a time, and only a task to do is assigned; a blocked task goes back to to do once the manager updates it, and deleting a task frees its developer. Task ids are 8 hex characters. The developer hands its committed work in for review with the checks it ran and what it did about the last review's findings (`submit_for_review`); the architect reviews it, then QA tests what the architect approved, with the hand-in, against the task's acceptance criteria, each approving with low findings as suggestions or sending it back with what must change, and any fix goes to the architect again. QA's blocker goes back to the developer, who fixes what it can or blocks the task. Every review names the commit it saw, as every event does.
 
-On QA's approval the developer completes the task (`complete_task`), which is refused unless the architect approved the same commit. Once that run ends, main moves to the approved commit, or to it merged with main when main moved on since the task started, and the task's branch is dropped; a commit made after the approval, or a merge that conflicts, fails the run.
+On QA's approval the developer completes the task (`complete_task`), which is refused unless the architect approved the same commit; it then merges as Code describes.
 
 The board is read from the events, each task's status set by its own events:
 
@@ -330,6 +335,7 @@ stateDiagram-v2
     blocked --> to_do: manager.task.updated
     in_progress --> done: developer.task.completed
     to_do --> [*]: manager.task.deleted
+    in_progress --> [*]: manager.task.deleted
     blocked --> [*]: manager.task.deleted
 ```
 

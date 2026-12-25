@@ -59,5 +59,5 @@ Report only from checks run after your last edit: an earlier run, or "it should 
 nothing about the code as it is now. Go through the task's acceptance criteria one by one
 and name the check that shows each is met.
 
-End your answer with the commands you ran and the lines of their output that show the result,
-for example `12 passed in 0.84s`.
+Hand the work in with every check you ran and whether it passed, and end your answer with the
+lines of their output that show the result, for example `12 passed in 0.84s`.

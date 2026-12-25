@@ -1,10 +1,10 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
 from pydantic import JsonValue
 
-from asf_project_runtime.workgraph.base import Event, WorkGraph
+from asf_project_runtime.workgraph.base import Emitted, WorkGraph
 from asf_project_runtime.workgraph.event_types import (
     TASK_ASSIGNED,
     TASK_BLOCKED,
@@ -31,26 +31,50 @@ class Task:
     blocked_reason: str | None = None
 
 
-async def board(graph: WorkGraph) -> list[Task]:
-    """The tasks not deleted, in the order they were created, each as its events left it."""
+@dataclass(frozen=True)
+class _Change:
+    type: str
+    task: str
+    payload: Mapping[str, JsonValue]
+    # An assignment no run has taken up yet.
+    queued: bool
+
+
+async def board(graph: WorkGraph, pending: Sequence[Emitted] = ()) -> list[Task]:
+    """The tasks not deleted, in the order they were created, each as its events left it.
+
+    `pending` are a run's own events, which count before the run is saved.
+    """
+    changes = [
+        _Change(e.type, e.task, e.payload, e.status == "queued")
+        for e in await graph.find(types=TASK_EVENTS)
+        if e.task is not None
+    ]
+    changes += [
+        _Change(e.type, e.task, e.payload, queued=True)
+        for e in pending
+        if e.type in TASK_EVENTS and e.task is not None
+    ]
     tasks: dict[str, Task] = {}
-    for event in await graph.find(types=TASK_EVENTS):
-        if event.task is None:
+    for change in changes:
+        if change.type == TASK_CREATED:
+            tasks[change.task] = Task(change.task, "", "", [], [])
+        if change.task not in tasks:
             continue
-        if event.type == TASK_CREATED:
-            tasks[event.task] = Task(event.task, "", "", [], [])
-        if event.task not in tasks:
-            continue
-        if event.type == TASK_DELETED:
-            del tasks[event.task]
+        if change.type == TASK_DELETED:
+            del tasks[change.task]
         else:
-            tasks[event.task] = _apply(tasks[event.task], event)
+            tasks[change.task] = _apply(tasks[change.task], change)
     return list(tasks.values())
 
 
-def _apply(task: Task, event: Event) -> Task:
-    payload = event.payload
-    if event.type in {TASK_CREATED, TASK_UPDATED}:
+async def find_task(graph: WorkGraph, task_id: str, pending: Sequence[Emitted] = ()) -> Task | None:
+    return next((t for t in await board(graph, pending) if t.id == task_id), None)
+
+
+def _apply(task: Task, change: _Change) -> Task:
+    payload = change.payload
+    if change.type in {TASK_CREATED, TASK_UPDATED}:
         # A blocked task goes back to to do once the plan changed what blocked it.
         status = "to_do" if task.status == "blocked" else task.status
         return replace(
@@ -62,14 +86,14 @@ def _apply(task: Task, event: Event) -> Task:
             status=status,
             blocked_reason=None,
         )
-    if event.type == TASK_ASSIGNED:
+    if change.type == TASK_ASSIGNED:
         # In progress once the developer's run takes it up.
-        status = "to_do" if event.status == "queued" else "in_progress"
+        status = "to_do" if change.queued else "in_progress"
         return replace(task, status=status, assignee=_text(payload, "assignee"))
-    if event.type == TASK_BLOCKED:
+    if change.type == TASK_BLOCKED:
         reason = _text(payload, "reason")
         return replace(task, status="blocked", assignee=None, blocked_reason=reason)
-    if event.type == TASK_COMPLETED:
+    if change.type == TASK_COMPLETED:
         return replace(task, status="done", assignee=None)
     return replace(task, status="in_progress")
 

@@ -5,8 +5,8 @@ from pydantic import BaseModel, Field, JsonValue
 from pydantic_ai import ModelRetry, RunContext
 
 from asf_project_runtime.run_work import RunWork
-from asf_project_runtime.tools.board import Task, board
 from asf_project_runtime.workgraph.base import Emitted, WorkGraph
+from asf_project_runtime.workgraph.board import Task, board, find_task
 from asf_project_runtime.workgraph.event_types import (
     PLAN_COMPLETED,
     TASK_ASSIGNED,
@@ -17,9 +17,16 @@ from asf_project_runtime.workgraph.event_types import (
 
 NO_TASK = "No task on the board has the id `{task_id}`; list the tasks to find it."
 DONE = "Task `{task_id}` is done; create a new task for more work."
-NOT_TO_DO = "Task `{task_id}` is {status}; only a task to do can be assigned."
-BUSY = "`{assignee}` is still on task `{task_id}`; assign the next task once that one ends."
+NOT_TO_DO = (
+    "Task `{task_id}` is {status}; only a task to do can be assigned. Update a blocked task "
+    "first, or pick another."
+)
+BUSY = (
+    "`{assignee}` is still on task `{task_id}`: end your run with `complete_plan`, and assign the "
+    "next task once that one ends."
+)
 NOBODY = "No one in the team is `{assignee}`; name a role's key, such as `developer`."
+ASSIGN_FIRST = "Nobody is on a task and task `{task_id}` is to do: assign it with `assign_task`."
 
 
 class TaskFields(BaseModel):
@@ -40,28 +47,30 @@ TaskId = Annotated[str, Field(description="The task's id, as listed.")]
 
 
 class PlanningTools:
+    """The manager's tools; each sees the board with the run's own changes on it."""
+
     def __init__(self, graph: WorkGraph) -> None:
         self._graph = graph
 
-    async def list_tasks(self) -> list[Task]:
-        """The tasks on the board, in the order they were created, each with its status."""
-        return await board(self._graph)
+    async def list_tasks(self, ctx: RunContext[RunWork]) -> list[Task]:
+        """Lists the tasks on the board, in the order they were created, each with its status."""
+        return await board(self._graph, ctx.deps.emitted)
 
     async def create_task(self, ctx: RunContext[RunWork], task: TaskFields) -> str:
-        """Add a task to the board, to do."""
+        """Adds a task to the board, to do."""
         task_id = uuid4().hex[:8]
         payload: dict[str, JsonValue] = task.model_dump()
         ctx.deps.add(Emitted(TASK_CREATED, task=task_id, payload=payload))
         return f"Created task `{task_id}`."
 
     async def update_task(self, ctx: RunContext[RunWork], task_id: TaskId, task: TaskFields) -> str:
-        """Replace what a task not yet done says; a blocked one goes back to to do."""
+        """Replaces what a task not yet done says; a blocked one goes back to to do."""
         await self._unfinished(ctx, task_id)
         payload: dict[str, JsonValue] = task.model_dump()
         return ctx.deps.add(Emitted(TASK_UPDATED, task=task_id, payload=payload))
 
     async def delete_task(self, ctx: RunContext[RunWork], task_id: TaskId) -> str:
-        """Take a task not yet done off the board."""
+        """Takes a task not yet done off the board; its developer is free for the next one."""
         await self._unfinished(ctx, task_id)
         return ctx.deps.add(Emitted(TASK_DELETED, task=task_id))
 
@@ -74,7 +83,7 @@ class PlanningTools:
             Field(description="Who builds it: a role's key, such as `developer`, or a name."),
         ],
     ) -> str:
-        """Give a task to do to a developer to build, and end your run."""
+        """Gives a task to do to a developer to build, and ends your run."""
         task = await self._unfinished(ctx, task_id)
         if task.status != "to_do" or task.assignee is not None:
             status = "already assigned" if task.status == "to_do" else task.status
@@ -82,24 +91,25 @@ class PlanningTools:
         name = ctx.deps.resolve(assignee) if ctx.deps.resolve is not None else assignee
         if name is None:
             raise ModelRetry(NOBODY.format(assignee=assignee))
-        held = next((t for t in await board(self._graph) if t.assignee == name), None)
-        if held is not None:
+        tasks = await board(self._graph, ctx.deps.emitted)
+        if (held := next((t for t in tasks if t.assignee == name), None)) is not None:
             raise ModelRetry(BUSY.format(assignee=assignee, task_id=held.id))
         payload: dict[str, JsonValue] = {"assignee": name}
         return ctx.deps.hand_on(Emitted(TASK_ASSIGNED, task=task_id, payload=payload))
 
     async def complete_plan(self, ctx: RunContext[RunWork]) -> str:
-        """Record that no task is left to assign, and end your run."""
+        """Records that nothing can be assigned now, and ends your run.
+
+        That is when no task is left to do, or a developer is still on one.
+        """
+        tasks = await board(self._graph, ctx.deps.emitted)
+        to_do = next((t for t in tasks if t.status == "to_do"), None)
+        if to_do is not None and not any(t.assignee is not None for t in tasks):
+            raise ModelRetry(ASSIGN_FIRST.format(task_id=to_do.id))
         return ctx.deps.hand_on(Emitted(PLAN_COMPLETED))
 
     async def _unfinished(self, ctx: RunContext[RunWork], task_id: str) -> Task:
-        # A task this run created isn't on the board until the run is saved.
-        created = next(
-            (e for e in ctx.deps.emitted if e.type == TASK_CREATED and e.task == task_id), None
-        )
-        if created is not None:
-            return Task(task_id, "", "", [], [])
-        task = next((t for t in await board(self._graph) if t.id == task_id), None)
+        task = await find_task(self._graph, task_id, ctx.deps.emitted)
         if task is None:
             raise ModelRetry(NO_TASK.format(task_id=task_id))
         if task.status == "done":

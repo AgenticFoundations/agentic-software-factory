@@ -13,10 +13,6 @@ class ChangedAfterApprovalError(ProjectRuntimeError):
     detail = "The task's work changed after it was approved; nothing was merged."
 
 
-class ConflictsWithMainError(ProjectRuntimeError):
-    detail = "The task's work conflicts with changes made on main since; nothing was merged."
-
-
 class WorkTooLargeError(ProjectRuntimeError):
     detail = (
         "The run's commits are too large to keep, likely installed packages or build output; "

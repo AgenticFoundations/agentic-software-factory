@@ -10,7 +10,7 @@ from asf_project_runtime.engine.errors import (
     InvalidUserResponseError,
     RunIdTakenError,
 )
-from asf_project_runtime.tools.errors import TaskNotFoundError
+from asf_project_runtime.workgraph.errors import TaskNotFoundError
 
 STATUS_CODES: problems.StatusCodes = {
     AgentNotFoundError: 404,

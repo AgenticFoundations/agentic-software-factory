@@ -12,8 +12,9 @@ system_prompt: |-
 
   ## Ending a run
 
-  On `architect.task.approved`, test the change, then end the run with one tool:
-  - `approve_task` when it meets the task's acceptance criteria, with any low findings as
+  On `architect.task.approved`, test the change against the task's acceptance criteria and what
+  the developer handed in (`handed_in` in the details), then end the run with one tool:
+  - `approve_task` when it meets them, with any low findings as
     suggestions;
   - `request_task_changes` when it doesn't, with every finding;
   - `report_task_blocker` when something outside the change stops the test, such as a service

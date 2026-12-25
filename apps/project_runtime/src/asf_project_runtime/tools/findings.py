@@ -18,13 +18,13 @@ class Finding(BaseModel):
     fix: str = Field(description="The change that resolves it.")
 
 
-def suggestions_only(suggestions: list[Finding], *, send_back: str) -> list[JsonValue]:
+def checked_suggestions(suggestions: list[Finding], *, send_back: str) -> list[JsonValue]:
     if any(s.severity in BLOCKING for s in suggestions):
         raise ModelRetry(BLOCKED.format(tool=send_back))
     return [s.model_dump() for s in suggestions]
 
 
-def blocking(findings: list[Finding], *, approve: str) -> list[JsonValue]:
+def checked_findings(findings: list[Finding], *, approve: str) -> list[JsonValue]:
     if not any(f.severity in BLOCKING for f in findings):
         raise ModelRetry(NOT_BLOCKED.format(tool=approve))
     return [f.model_dump() for f in findings]

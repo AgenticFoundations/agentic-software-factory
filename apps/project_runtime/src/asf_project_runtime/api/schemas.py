@@ -6,6 +6,8 @@ from asf_contracts.capabilities import CapabilityNames
 from asf_contracts.tools import ToolNames
 from pydantic import BaseModel, Field, WithJsonSchema
 
+from asf_project_runtime.workgraph.board import TaskStatus
+
 AgentId = Annotated[UUID, Field(examples=["5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f"])]
 
 
@@ -67,7 +69,10 @@ class OpenQuestionList(BaseModel):
 class Task(BaseModel):
     """A task on the board: a piece of the design a developer builds and reviewers approve."""
 
-    id: str = Field(description="The task's id, unique in the project.", examples=["3f9a1c2e"])
+    id: str = Field(
+        description="The task's id, unique in the project: 8 lowercase hex characters.",
+        examples=["3f9a1c2e"],
+    )
     title: str = Field(
         description="What the task delivers, in a few words.", examples=["Book a court"]
     )
@@ -77,20 +82,20 @@ class Task(BaseModel):
     )
     acceptance_criteria: list[str] = Field(
         description="Scenarios that prove it, each naming the requirement it meets.",
-        examples=[["A member books a free court and sees it in their bookings (REQ-3)."]],
+        examples=[["A member books a free court and sees it in their bookings (BOOK-FR-003)."]],
     )
     requirement_ids: list[str] = Field(
-        description="The ids of the requirements it meets.", examples=[["REQ-3"]]
+        description="The ids of the requirements it meets.", examples=[["BOOK-FR-003"]]
     )
-    status: Literal["to_do", "in_progress", "blocked", "done"] = Field(
+    status: TaskStatus = Field(
         description="`to_do`: planned, or assigned but not yet taken up; `in_progress`: its "
         "developer works on it, or it is in review; `blocked`: its developer stopped, for "
         "`blocked_reason`, until the plan changes it; `done`: merged into main.",
         examples=["in_progress"],
     )
     assignee: str | None = Field(
-        description="Name of the developer holding it; `null` when nobody does, as once it is "
-        "blocked or done.",
+        description="Name of the developer agent holding it; `null` when nobody does, as once it "
+        "is blocked or done.",
         examples=["developer-1"],
     )
     blocked_reason: str | None = Field(

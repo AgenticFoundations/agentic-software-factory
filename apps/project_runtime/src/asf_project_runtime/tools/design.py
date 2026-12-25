@@ -4,7 +4,7 @@ from pydantic import Field, JsonValue
 from pydantic_ai import RunContext
 
 from asf_project_runtime.run_work import RunWork
-from asf_project_runtime.tools.findings import Finding, blocking, suggestions_only
+from asf_project_runtime.tools.findings import Finding, checked_findings, checked_suggestions
 from asf_project_runtime.workgraph.base import Emitted
 from asf_project_runtime.workgraph.event_types import (
     DESIGN_APPROVED,
@@ -41,9 +41,9 @@ async def approve_design(
         list[Finding], Field(description="The low findings, for the architect to take or leave.")
     ],
 ) -> str:
-    """Approve the design under review, and end your run."""
+    """Approves the design under review and ends your run."""
     payload: dict[str, JsonValue] = {
-        "suggestions": suggestions_only(suggestions, send_back="request_design_changes")
+        "suggestions": checked_suggestions(suggestions, send_back="request_design_changes")
     }
     return ctx.deps.hand_on(Emitted(DESIGN_APPROVED, payload=payload))
 
@@ -52,6 +52,8 @@ async def request_design_changes(
     ctx: RunContext[RunWork],
     findings: Annotated[list[Finding], Field(description="Every finding, most severe first.")],
 ) -> str:
-    """Send the design back to the architect with what must change, and end your run."""
-    payload: dict[str, JsonValue] = {"findings": blocking(findings, approve="approve_design")}
+    """Sends the design back to the architect with what must change, and ends your run."""
+    payload: dict[str, JsonValue] = {
+        "findings": checked_findings(findings, approve="approve_design")
+    }
     return ctx.deps.hand_on(Emitted(DESIGN_CHANGES_REQUESTED, payload=payload))

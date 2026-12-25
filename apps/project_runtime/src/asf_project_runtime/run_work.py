@@ -1,6 +1,8 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
+from typing import Literal
 
+from pydantic import JsonValue
 from pydantic_ai import ModelRetry
 
 from asf_project_runtime.workgraph.base import Emitted, Event
@@ -14,6 +16,28 @@ ANSWER_FIRST = (
     "Your run is on an escalation: end it with `answer_escalation`, from what you know, and say "
     "in your answer who can settle what you can't."
 )
+
+# How a task's approved commit stands against its working copy and main.
+MergeCheck = Literal["mergeable", "changed_after_approval", "behind_main"]
+
+
+@dataclass(frozen=True)
+class Work:
+    """The event a run's work is on."""
+
+    type: str
+    task: str | None
+    payload: Mapping[str, JsonValue]
+
+
+def work_of(event: Event) -> Work:
+    """The event itself, or for an answer to an escalation, the event it was asked on."""
+    asked_on = event.payload.get("asked_on")
+    if event.type == ESCALATION_ANSWERED and isinstance(asked_on, dict):
+        type_, payload = asked_on.get("type"), asked_on.get("payload")
+        if isinstance(type_, str) and isinstance(payload, dict):
+            return Work(type_, event.task, payload)
+    return Work(event.type, event.task, event.payload)
 
 
 @dataclass
@@ -29,8 +53,15 @@ class RunWork:
     # have; unset in a chat run, as no chat agent escalates.
     resolve: Callable[[str], str | None] | None = None
     emitted: list[Emitted] = field(default_factory=list[Emitted])
+    # Set when the run has the project's code: checks a task's approved commit and, if it can,
+    # has main moved to it once the run is saved.
+    merge_into_main: Callable[[str], Awaitable[MergeCheck]] | None = None
     saved: bool = False
     _ended: bool = field(default=False, init=False)
+
+    @property
+    def work(self) -> Work | None:
+        return None if self.event is None else work_of(self.event)
 
     def add(self, emitted: Emitted) -> str:
         self.emitted.append(emitted)

@@ -6,8 +6,8 @@ from fastapi.exceptions import RequestValidationError
 from asf_project_runtime.api import schemas
 from asf_project_runtime.api.dependencies import WorkGraphDep
 from asf_project_runtime.api.responses import error_responses
-from asf_project_runtime.tools.board import board
-from asf_project_runtime.tools.errors import TaskNotFoundError
+from asf_project_runtime.workgraph.board import board
+from asf_project_runtime.workgraph.errors import TaskNotFoundError
 
 router = APIRouter()
 

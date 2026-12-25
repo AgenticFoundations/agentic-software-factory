@@ -19,12 +19,12 @@ sandboxes or the repository.
 - `loop/`: the work loop: the event catalog, the supervisor that runs each event's handler and its own few rules, and the team, the project's agents as handlers; it only schedules, never runs git itself.
 - `agents/`: the agent registry, the project's agents as the control plane defines them, each handed out with the interface everything above uses to run it.
 - `engine/`: the agent loop: builds an agent from its definition, runs it on a conversation from the conversation store and saves the run.
-- `tools/`: the tool registry: single tools an agent's definition lists, one tool per entry; the event tools add to the run's `RunWork`. The board is read from the events (board.py).
+- `tools/`: the tool registry: single tools an agent's definition lists, one tool per entry; the event tools add to the run's `RunWork`.
 - `capabilities/`: the capability registry: what an agent's definition lists under capabilities (`chat`, `code_read`, `code_write`), each bringing its own tools; the code ones work in the project's sandbox, on the run's branch of the project's code.
 - `skills/`: the skills the runtime ships, one folder with a `SKILL.md` each under `definitions/`, and the capability that offers an agent the ones its definition lists.
 - `interactions/`: the kinds of question an agent can ask the user: each one's tool, request and response formats, and how a response becomes the tool result.
 - `run_work.py`: a run's part in the work: the event it is on and the events its tools emitted.
-- `workgraph/`: the work graph, the events the agents talk through, and the event type names code uses; SQLite today, in workgraph/sqlite.py, with its migrations.
+- `workgraph/`: the work graph, the events the agents talk through, the event type names code uses, and the board read from the events (board.py); SQLite today, in workgraph/sqlite.py, with its migrations.
 - `sandboxes/`: the SandboxRunner interface (base.py) and its OpenSandbox implementation (opensandbox.py).
 - `repository/`: the RepositoryStore interface (base.py), the project's code as git bundles, and its implementation on the data volume (files.py).
 - `settings.py`: the runtime's configuration.

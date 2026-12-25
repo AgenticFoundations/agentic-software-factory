@@ -151,7 +151,7 @@ export const TaskStatus = {
  * A task on the board: a piece of the design a developer builds and reviewers approve.
  */
 export interface Task {
-  /** The task's id, unique in the project. */
+  /** The task's id, unique in the project: 8 lowercase hex characters. */
   id: string;
   /** What the task delivers, in a few words. */
   title: string;
@@ -163,7 +163,7 @@ export interface Task {
   requirement_ids: string[];
   /** `to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, for `blocked_reason`, until the plan changes it; `done`: merged into main. */
   status: TaskStatus;
-  /** Name of the developer holding it; `null` when nobody does, as once it is blocked or done. */
+  /** Name of the developer agent holding it; `null` when nobody does, as once it is blocked or done. */
   assignee: string | null;
   /** Why its developer stopped; `null` unless it is blocked. */
   blocked_reason: string | null;

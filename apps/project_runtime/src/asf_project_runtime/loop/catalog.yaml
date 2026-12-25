@@ -3,7 +3,8 @@
 # it. A handler is an agent, the agent a payload field names (`agent_field`), the agent that raised
 # the escalation it replies to (`asker`), the task's developer (`task_assignee`) or a supervisor
 # rule. A run ends with one event that has a handler, a deferral with the deferrer's own reopened
-# event, or, alone, a record that ends the flow of the event it answers (`ends_flow_of`).
+# event, or no such event but one record that ends the flow of the event it answers
+# (`ends_flow_of`); records nobody acts on may go with any of these.
 events:
   user.project.halt_requested: {priority: 0, handler: supervisor}
   user.project.resume_requested: {priority: 0, handler: supervisor}
@@ -35,11 +36,13 @@ events:
   qa.task.blocked: {priority: 3, handler: task_assignee}
   developer.task.completed: {priority: 4, handler: {agent: manager}}
   developer.task.blocked: {priority: 4, handler: {agent: manager}}
-  manager.plan.completed: {ends_flow_of: [developer.task.completed, developer.task.blocked]}
+  manager.plan.completed:
+    ends_flow_of:
+      - architect.design.finalized
+      - manager.plan.reopened
+      - developer.task.completed
+      - developer.task.blocked
 
   schedule.architecture.review_due: {priority: 4, handler: {agent: architect}}
   architect.review.no_change: {ends_flow_of: [schedule.architecture.review_due]}
 
-# Each appends its event once every `every` events of type `of`, in the same append.
-schedules:
-  - {every: 5, of: developer.task.completed, append: schedule.architecture.review_due}

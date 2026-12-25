@@ -73,13 +73,13 @@ export type ProjectAgentList = zod.input<typeof ProjectAgentList>;
 export type ProjectAgentListOutput = zod.output<typeof ProjectAgentList>;
 
 export const Task = zod.object({
-  "id": zod.string().describe('The task\'s id, unique in the project.'),
+  "id": zod.string().describe('The task\'s id, unique in the project: 8 lowercase hex characters.'),
   "title": zod.string().describe('What the task delivers, in a few words.'),
   "description": zod.string().describe('The parts of the design it builds and the files it creates or changes.'),
   "acceptance_criteria": zod.array(zod.string()).describe('Scenarios that prove it, each naming the requirement it meets.'),
   "requirement_ids": zod.array(zod.string()).describe('The ids of the requirements it meets.'),
   "status": zod.enum(['to_do', 'in_progress', 'blocked', 'done']).describe('`to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, for `blocked_reason`, until the plan changes it; `done`: merged into main.'),
-  "assignee": zod.union([zod.string(),zod.null()]).describe('Name of the developer holding it; `null` when nobody does, as once it is blocked or done.'),
+  "assignee": zod.union([zod.string(),zod.null()]).describe('Name of the developer agent holding it; `null` when nobody does, as once it is blocked or done.'),
   "blocked_reason": zod.union([zod.string(),zod.null()]).describe('Why its developer stopped; `null` unless it is blocked.')
 }).describe('A task on the board: a piece of the design a developer builds and reviewers approve.')
 
@@ -88,13 +88,13 @@ export type TaskOutput = zod.output<typeof Task>;
 
 export const TaskList = zod.object({
   "items": zod.array(zod.object({
-  "id": zod.string().describe('The task\'s id, unique in the project.'),
+  "id": zod.string().describe('The task\'s id, unique in the project: 8 lowercase hex characters.'),
   "title": zod.string().describe('What the task delivers, in a few words.'),
   "description": zod.string().describe('The parts of the design it builds and the files it creates or changes.'),
   "acceptance_criteria": zod.array(zod.string()).describe('Scenarios that prove it, each naming the requirement it meets.'),
   "requirement_ids": zod.array(zod.string()).describe('The ids of the requirements it meets.'),
   "status": zod.enum(['to_do', 'in_progress', 'blocked', 'done']).describe('`to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, for `blocked_reason`, until the plan changes it; `done`: merged into main.'),
-  "assignee": zod.union([zod.string(),zod.null()]).describe('Name of the developer holding it; `null` when nobody does, as once it is blocked or done.'),
+  "assignee": zod.union([zod.string(),zod.null()]).describe('Name of the developer agent holding it; `null` when nobody does, as once it is blocked or done.'),
   "blocked_reason": zod.union([zod.string(),zod.null()]).describe('Why its developer stopped; `null` unless it is blocked.')
 }).describe('A task on the board: a piece of the design a developer builds and reviewers approve.')).describe('Tasks in the order they were planned.')
 }).describe('The project\'s board.')

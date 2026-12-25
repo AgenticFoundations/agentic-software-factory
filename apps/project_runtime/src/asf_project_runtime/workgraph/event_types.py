@@ -25,7 +25,6 @@ ESCALATION_RAISED = "any.escalation.raised"
 ESCALATION_ANSWERED = "any.escalation.answered"
 ESCALATION_DEFERRED = "any.escalation.deferred"
 
-# Every event about a single task.
 TASK_EVENTS = (
     TASK_CREATED,
     TASK_UPDATED,
