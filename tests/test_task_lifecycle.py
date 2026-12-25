@@ -22,10 +22,11 @@ from asf_project_runtime.loop.rules import give_up
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.loop.team import EARLIER_FAILURE, TOOLS_MISUSED, ProjectTeam
 from asf_project_runtime.repository.files import FileRepositoryStore
-from asf_project_runtime.run_work import RunWork
+from asf_project_runtime.run_work import RELAY_DEFERRAL, RunWork
 from asf_project_runtime.sandboxes.errors import SandboxStoppedAnsweringError
 from asf_project_runtime.tools.design import NOT_ON_REVIEW, NOT_TO_REOPEN
 from asf_project_runtime.tools.escalations import PASSED_ON_ONCE
+from asf_project_runtime.tools.findings import Finding, checked_findings, checked_suggestions
 from asf_project_runtime.tools.planning import NOT_TO_REOPEN as NOT_TO_REOPEN_PLAN
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
 from asf_project_runtime.workgraph.board import board
@@ -41,6 +42,7 @@ from conftest import (
 )
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
+from pydantic_ai import ModelRetry
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
     ModelMessage,
@@ -982,6 +984,20 @@ def test_the_architecture_review_comes_every_five_completed_tasks() -> None:
             PASSED_ON_ONCE,
             id="a-question-passed-on-twice",
         ),
+        pytest.param(
+            "raise_escalation",
+            {"to": "product-manager", "question": "Search?"},
+            "any.escalation.answered",
+            PASSED_ON_ONCE,
+            id="a-question-passed-on-again-after-its-answer",
+        ),
+        pytest.param(
+            "complete_plan",
+            {},
+            "any.escalation.deferred",
+            RELAY_DEFERRAL,
+            id="a-deferral-of-a-passed-on-question-kept",
+        ),
     ],
 )
 async def test_a_tool_off_its_event_is_refused_in_the_run(
@@ -1001,3 +1017,24 @@ async def test_after_a_deferral_the_plan_waits_with_a_task_to_do(tmp_path: Path)
     work = on("any.escalation.deferred", {"reply_to": 2, "reason": "API.", "asked_on": asked_on})
     await run_alone(tmp_path, ["complete_plan"], [ToolCallPart("complete_plan", {})], work)
     assert [e.type for e in work.emitted] == ["manager.plan.completed"]
+
+
+async def test_at_the_design_cap_an_answer_leaves_only_finalizing(tmp_path: Path) -> None:
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    sent_back = "challenger.design.changes_requested"
+    await graph.append([NewEvent(sent_back, "challenger-1", None)] * 3)
+    asked_on: dict[str, JsonValue] = {"type": sent_back, "payload": {}, "id": 3}
+    work = on(
+        "any.escalation.answered", {"reply_to": 4, "answer": "Keep it.", "asked_on": asked_on}
+    )
+    submit = [ToolCallPart("submit_design", {"document": "docs/design/booking.md"})]
+    (refusal, *_) = await run_alone(tmp_path, ["submit_design"], submit, work)
+    assert "goes to review no more" in refusal
+    assert "raise_escalation" not in refusal
+
+
+def test_a_nit_is_a_suggestion_that_never_sends_work_back() -> None:
+    nit = Finding(severity="nit", where="form.py", problem="Long name.", fix="Shorten it.")
+    assert checked_suggestions([nit], send_back="request_task_changes") == [nit.model_dump()]
+    with pytest.raises(ModelRetry):
+        checked_findings([nit], approve="approve_task")

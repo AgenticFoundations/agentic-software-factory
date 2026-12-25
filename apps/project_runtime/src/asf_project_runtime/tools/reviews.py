@@ -32,7 +32,7 @@ async def approve_task(
         list[Finding],
         Field(
             default_factory=list[Finding],
-            description="The low findings, if any, for the developer to take or leave.",
+            description="The low or nit findings, if any, for the developer to take or leave.",
         ),
     ],
 ) -> str:

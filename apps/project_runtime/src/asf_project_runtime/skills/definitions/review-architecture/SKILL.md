@@ -26,4 +26,4 @@ Reopen the design only for a change whose gain is clear now: it removes real dup
 risk, or a dependency must move. Leave out taste and rewrites "for later". Name each change, why
 it pays, and what it touches, in the reason.
 
-If nothing passes that bar, end with no change, and say in the summary what you checked.
+If nothing passes that bar, keep the design as it is, and say in the summary what you checked.

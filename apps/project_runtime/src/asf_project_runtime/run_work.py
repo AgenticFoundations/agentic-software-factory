@@ -15,12 +15,16 @@ from asf_project_runtime.workgraph.event_types import (
 RECORDED = "Recorded."
 RUN_ENDED = "Recorded. Make no more tool calls; reply with one short line to finish."
 ONE_RESULT = "Your run already recorded its result; reply with one short line to finish."
-# Its asker waits for this run's reply.
+# An escalation's asker waits for this run's reply.
 ANSWER_FIRST = (
     "Your run is on an escalation: end it with `answer_escalation`, from what you know, and say "
     "in your answer who can settle what you can't. If your design or plan must change first, "
     "end it with `reopen_design` or `reopen_plan`, whichever you have; to ask someone else first, "
     "end it with `raise_escalation`, if you have it."
+)
+RELAY_DEFERRAL = (
+    "Your run is on a deferral of a question you passed on: pass it on to the one who asked you, "
+    "with `reopen_plan` or `reopen_design`, whichever you have, and the deferral's reason."
 )
 ESCALATION_RESULTS = {ESCALATION_ANSWERED, ESCALATION_RAISED}
 
@@ -103,7 +107,8 @@ class RunWork:
         if self._ended:
             raise ModelRetry(ONE_RESULT)
         if self.on_escalation and deferral is None and emitted.type not in ESCALATION_RESULTS:
-            raise ModelRetry(ANSWER_FIRST)
+            deferred = self.event is not None and self.event.type == ESCALATION_DEFERRED
+            raise ModelRetry(RELAY_DEFERRAL if deferred else ANSWER_FIRST)
         self._ended = True
         self.to_merge = to_merge
         self.emitted += [emitted] if deferral is None else [deferral, emitted]

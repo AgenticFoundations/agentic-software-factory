@@ -19,8 +19,8 @@ NOT_ON_ESCALATION = (
 )
 # A question passed on again and again would keep its asker waiting with no end.
 PASSED_ON_ONCE = (
-    "This question was already passed on to you once: answer it from what you know, and say what "
-    "you assumed."
+    "This question was already passed on once: answer it from what you know, and say what you "
+    "assumed."
 )
 
 
@@ -43,7 +43,7 @@ async def raise_escalation(
     run_work, work = ctx.deps, ctx.deps.work
     if run_work.resolve is not None and run_work.resolve(to) is None:
         raise ModelRetry(NOBODY.format(to=to))
-    if run_work.on_escalation and work is not None and _asked_on_escalation(work):
+    if _passed_on(run_work):
         raise ModelRetry(PASSED_ON_ONCE)
     payload: dict[str, JsonValue] = {"to": to, "question": question}
     task = None
@@ -83,6 +83,11 @@ def _escalation(ctx: RunContext[RunWork]) -> Work:
     return work
 
 
-def _asked_on_escalation(escalation: Work) -> bool:
-    asked_on = escalation.payload.get("asked_on")
-    return isinstance(asked_on, dict) and asked_on.get("type") == ESCALATION_RAISED
+def _passed_on(run_work: RunWork) -> bool:
+    """Whether the escalation the run is on was passed on already: to it, or by it."""
+    work, event = run_work.work, run_work.event
+    if work is None or event is None or not run_work.on_escalation:
+        return False
+    asked_on = work.payload.get("asked_on")
+    to_it = isinstance(asked_on, dict) and asked_on.get("type") == ESCALATION_RAISED
+    return to_it or event.type != ESCALATION_RAISED

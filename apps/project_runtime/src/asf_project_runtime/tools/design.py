@@ -16,6 +16,7 @@ from asf_project_runtime.workgraph.event_types import (
     DESIGN_FINALIZED,
     DESIGN_REOPENED,
     ESCALATION_ANSWERED,
+    REQUIREMENTS_FINALIZED,
 )
 
 # A design review that keeps finding something never ends on its own.
@@ -25,9 +26,9 @@ DESIGN_ROUNDS_USED_UP = (
     "the findings still open into the design as known risks, commit it, and end the run with "
     "`finalize_design`"
 )
-# Not offered on the product manager's answer, where asking again would go round in a loop.
+# Not offered on an answer, where asking again would go round in a loop.
 OR_ASK = (
-    "; or, if one of them would break a requirement, ask the product manager with "
+    "; or, if fixing one of them would break a requirement, ask the product manager with "
     "`raise_escalation`."
 )
 NOT_TO_REOPEN = (
@@ -67,8 +68,10 @@ class DesignTools:
         return ctx.deps.hand_on(Emitted(DESIGN_DRAFTED, payload=payload))
 
     async def _send_backs_since_finalized(self) -> int:
-        events = await self._graph.find(types=[DESIGN_CHANGES_REQUESTED, DESIGN_FINALIZED])
-        last = max((e.id for e in events if e.type == DESIGN_FINALIZED), default=0)
+        """Counted from the design or the requirements last finalized, whichever came later."""
+        starts = [DESIGN_FINALIZED, REQUIREMENTS_FINALIZED]
+        events = await self._graph.find(types=[DESIGN_CHANGES_REQUESTED, *starts])
+        last = max((e.id for e in events if e.type in starts), default=0)
         return sum(e.type == DESIGN_CHANGES_REQUESTED and e.id > last for e in events)
 
 
@@ -129,7 +132,7 @@ async def approve_design(
         list[Finding],
         Field(
             default_factory=list[Finding],
-            description="The low findings, if any, for the architect to take or leave.",
+            description="The low or nit findings, if any, for the architect to take or leave.",
         ),
     ],
 ) -> str:

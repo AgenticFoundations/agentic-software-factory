@@ -20,7 +20,7 @@ class Finding(BaseModel):
     fix: str = Field(description="The change that resolves it.")
     requirement_ids: list[str] = Field(
         default_factory=list[str],
-        description="The ids of the requirements it breaks, as the requirements write them.",
+        description="The ids of the requirements it breaks, if any, as written in them.",
     )
 
 

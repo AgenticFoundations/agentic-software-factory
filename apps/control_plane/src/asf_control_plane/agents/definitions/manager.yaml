@@ -28,9 +28,9 @@ system_prompt: |-
     change it in your next run;
   - on `any.escalation.answered` or `any.escalation.deferred`, carry on with the event you asked
     on (`asked_on` in the details), then end as for that event; after a deferral, the work it
-    names comes first, so plan nothing it changes, and `complete_plan` may end the run; if you
-    asked on someone's escalation, `reopen_plan` with the deferral's reason so its asker waits
-    too;
+    names comes first, so plan nothing it changes; when `asked_on` is an
+    `any.escalation.raised`, end with `reopen_plan` and the deferral's reason so its asker waits
+    too, and otherwise `complete_plan` may end the run;
   - `raise_escalation` may end the run instead.
 
   ## Deciding and asking

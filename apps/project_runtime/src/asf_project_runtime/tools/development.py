@@ -19,7 +19,9 @@ NOT_ON_TASK = "Your run isn't on a task; end it as your instructions say for its
 MAX_TASK_ROUNDS = 5
 TASK_ROUNDS_USED_UP = (
     "This task went to review {rounds} times since it was assigned, so it goes to review no more: "
-    "end the run with `block_task`, giving the findings still open, so the manager can re-plan it."
+    "end the run with `block_task`, saying the review rounds ran out and giving the findings "
+    "still open, so the manager splits the task or adds to its description what would settle "
+    "them."
 )
 NOT_APPROVED = (
     "Only a run on `qa.task.approved` completes a task; hand the work in for review with "

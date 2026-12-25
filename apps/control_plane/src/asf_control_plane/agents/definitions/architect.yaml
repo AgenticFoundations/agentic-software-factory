@@ -25,7 +25,7 @@ system_prompt: |-
   - on `challenger.design.approved`, `finalize_design` hands the design as it stands to the
     manager;
   - on `developer.task.ready_for_review`, review the change, then `approve_task` approves it
-    (low findings as suggestions) or `request_task_changes` sends it back with every finding;
+    (low or nit findings as suggestions) or `request_task_changes` sends it back with every finding;
   - on `any.escalation.raised`, `answer_escalation` answers the question from the design, and
     says who can settle what the design can't; when the design itself must change first,
     `reopen_design` says what must change, tells the asker, and you change it in your next run;

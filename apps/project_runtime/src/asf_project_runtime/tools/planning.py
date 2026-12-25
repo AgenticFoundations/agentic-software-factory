@@ -33,7 +33,7 @@ ASSIGN_FIRST = "Nobody is on a task and task `{task_id}` is to do: assign it wit
 OR_WAIT = " If it waits for blocked task `{blocked_id}`, call `complete_plan` again."
 NOT_TO_REOPEN = (
     "Reopen the plan only on an escalation it must change for; change the tasks now and end as "
-    "your instructions say."
+    "your instructions say for its event."
 )
 
 
@@ -108,8 +108,8 @@ class PlanningTools:
     async def complete_plan(self, ctx: RunContext[RunWork]) -> str:
         """Records that nothing can be assigned now, and ends your run.
 
-        That is when no task is left to do, a developer is still on one, or the rest wait for a
-        blocked one.
+        That is when no task is left to do, a developer is still on one, the rest wait for a
+        blocked one, or, after a deferral, for the reopened work.
         """
         tasks = await board(self._graph, ctx.deps.emitted)
         to_do = next((t for t in tasks if t.status == "to_do"), None)
@@ -146,9 +146,9 @@ async def reopen_plan(
         ),
     ],
 ) -> str:
-    """Defers the escalation your run is on, and ends your run.
+    """Reopens the plan to change it in your next run, and ends your run.
 
-    It reopens the plan to change in your next run, and tells the asker.
+    It also tells the asker of the escalation your run is on to wait for it.
     """
     if not ctx.deps.on_escalation:
         raise ModelRetry(NOT_TO_REOPEN)
