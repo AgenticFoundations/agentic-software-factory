@@ -4,6 +4,7 @@ from asf_model_client.errors import (
     MaxTokensReachedError,
     ModelAnswerUnusableError,
     ModelTemporarilyUnavailableError,
+    PromptTooLongError,
     translate_model_errors,
 )
 from asf_model_client.model import build_model
@@ -14,6 +15,7 @@ __all__ = [
     "MaxTokensReachedError",
     "ModelAnswerUnusableError",
     "ModelTemporarilyUnavailableError",
+    "PromptTooLongError",
     "build_model",
     "load_config",
     "translate_model_errors",

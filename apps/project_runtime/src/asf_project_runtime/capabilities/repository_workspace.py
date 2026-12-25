@@ -100,6 +100,15 @@ class RepositoryWorkspace(WrapperWorkspace):
         await self._check_out()
         return await super().resolve(path, base=base)
 
+    async def reachable(self) -> bool:
+        try:
+            # Asks the sandbox directly: this working copy's own methods would check the code out
+            # first.
+            await self.wrapped.exists(".")
+        except WorkspaceError:
+            return False
+        return True
+
     async def has_uncommitted_work(self) -> bool:
         if self.checked_out is None:
             return False

@@ -4,6 +4,7 @@ from typing import Any
 import anyio
 from pydantic_ai import CallToolsNode, DeferredToolRequests
 from pydantic_ai.capabilities import AbstractCapability, AgentNode, NodeResult, WrapRunHandler
+from pydantic_ai.exceptions import RunTimedOut, UsageLimitExceeded
 from pydantic_ai.messages import InstructionCapabilityPart, OperatorSource
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.tools import RunContext
@@ -11,6 +12,7 @@ from pydantic_ai.workspaces import WorkspaceBackend, WorkspaceRef
 from pydantic_ai_harness.wrap_up_at_limits import wrapped_up_by
 from pydantic_graph import End
 
+from asf_project_runtime.capabilities.errors import SandboxLostError
 from asf_project_runtime.capabilities.repository_workspace import Branch, RepositoryWorkspace
 from asf_project_runtime.repository.base import RepositoryStore
 from asf_project_runtime.run_work import MergeCheck, RunWork
@@ -23,6 +25,8 @@ WORKING_COPY = (
     "stop to ask the user a question, and only committed work is kept: commit before either. "
     "Main is `origin/main`: `git diff origin/main...HEAD` shows the work since."
 )
+RAN_OUT_OF_TIME = "The run reached its time limit before its result."
+RAN_OUT_OF_REQUESTS = "The run reached its request limit before its result."
 COMMIT_FIRST = (
     "Your working copy has changes you haven't committed, and only commits are kept. Before you "
     "finish, even after recording your result, commit the files your work changed "
@@ -98,6 +102,10 @@ class ProjectSandbox(AbstractCapability[RunWork]):
         ctx.deps.check_merge = lambda approved: self._check_merge(ctx, approved)
         try:
             result = await handler()
+            if (check_outcome := ctx.deps.check_outcome) is not None:
+                if not ctx.deps.ended:
+                    await self._explain_no_result(ctx, result)
+                await check_outcome(ctx.deps.emitted)
             used = self._checked_out(ctx)
             if ctx.deps.to_merge is not None:
                 commit = await self._workspace(ctx).save_merge(ctx.deps.to_merge)
@@ -119,11 +127,34 @@ class ProjectSandbox(AbstractCapability[RunWork]):
     async def _check_merge(self, ctx: RunContext[RunWork], approved: str) -> MergeCheck:
         return await self._workspace(ctx).check_merge(approved)
 
+    async def _explain_no_result(
+        self, ctx: RunContext[RunWork], result: AgentRunResult[Any]
+    ) -> None:
+        """Raises what kept a run from its result when not its agent: limits or a lost sandbox.
+
+        Returns when nothing else stopped the run, which then counts against its agent.
+        """
+        # A run its limits wrapped up had its tools taken away, so it couldn't call its ending tool.
+        match wrapped_up_by(result.new_messages()):
+            case None:
+                pass
+            case "timeout":
+                raise RunTimedOut(RAN_OUT_OF_TIME)
+            case _:
+                raise UsageLimitExceeded(RAN_OUT_OF_REQUESTS)
+        # Agents are told to stop when a tool can't reach the sandbox.
+        probed = self._find_workspace(ctx)
+        if probed is not None and not await probed.reachable():
+            raise SandboxLostError
+
     def _workspace(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace:
-        workspace = self._checked_out(ctx) or next(iter(self._built.get(ctx.run_id, [])), None)
+        workspace = self._find_workspace(ctx)
         if workspace is None:
             raise SandboxesNotSetUpError
         return workspace
+
+    def _find_workspace(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace | None:
+        return self._checked_out(ctx) or next(iter(self._built.get(ctx.run_id, [])), None)
 
     def _checked_out(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace | None:
         built = self._built.get(ctx.run_id, [])

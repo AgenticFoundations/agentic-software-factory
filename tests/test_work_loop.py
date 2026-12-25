@@ -9,9 +9,12 @@ from typing import Any
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
+from asf_project_runtime.loop import supervisor as supervisor_module
 from asf_project_runtime.loop.catalog import EventCatalog, EventSpec, Schedule, event_catalog
-from asf_project_runtime.loop.handler import Handler
+from asf_project_runtime.loop.errors import InvalidOutcomeError
+from asf_project_runtime.loop.handler import AgentFaultError, Handler
 from asf_project_runtime.loop.pick import pick
+from asf_project_runtime.loop.rules import GAVE_UP, NO_ANSWER, TASK_GIVEN_UP
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
 from asf_project_runtime.workgraph.sqlite import Base, SqliteWorkGraph
@@ -39,12 +42,22 @@ class FakeAgent:
     reply: Reply = NO_REPLIES
     gate: asyncio.Event | None = None
     seen: list[Event] = field(default_factory=list[Event])
+    last_failures: list[str | None] = field(default_factory=list[str | None])
 
-    async def handle(self, event: Event) -> Sequence[Emitted]:
+    async def handle(
+        self,
+        event: Event,
+        *,
+        check_outcome: Callable[[Sequence[Emitted]], Awaitable[None]],
+        last_failure: str | None,
+    ) -> Sequence[Emitted]:
         self.seen.append(event)
+        self.last_failures.append(last_failure)
         if self.gate is not None:
             await self.gate.wait()
-        return self.reply(event)
+        outcome = self.reply(event)
+        await check_outcome(outcome)
+        return outcome
 
 
 async def until(condition: Callable[[], Awaitable[bool]]) -> None:
@@ -392,6 +405,123 @@ async def test_an_agent_waiting_on_its_escalation_takes_only_the_reply(
         )
         await loop.wait_done(task.id)
     assert [e.type for e in developer.seen] == ["any.escalation.deferred", "manager.task.assigned"]
+
+
+def failing() -> Reply:
+    """Fails each attempt for its agent, with the attempt's number in the reason."""
+    attempts: list[Event] = []
+
+    def reply(event: Event) -> Sequence[Emitted]:
+        attempts.append(event)
+        reason = f"broke {len(attempts)}"
+        raise AgentFaultError(reason)
+
+    return reply
+
+
+def gave_up(agent: str, event_type: str) -> str:
+    return GAVE_UP.format(agent=agent, attempts=3, event_type=event_type, reason="broke 3")
+
+
+@pytest.fixture
+def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(supervisor_module, "RETRY_DELAY", timedelta(0))
+
+
+@pytest.mark.usefixtures("quick_retries")
+@pytest.mark.parametrize(
+    ("emitted", "emitted_by", "agent", "ending"),
+    [
+        pytest.param(
+            Emitted("any.escalation.raised", payload={"to": "qa"}),
+            "product-manager",
+            "qa",
+            ("any.escalation.answered", "product-manager", "answer", NO_ANSWER.format(agent="qa")),
+            id="an-escalation-is-answered-for-its-asker",
+        ),
+        pytest.param(
+            Emitted("any.escalation.raised", payload={"to": "qa"}),
+            "an-agent-since-removed",
+            "qa",
+            ("supervisor.run.given_up", None, "reason", gave_up("qa", "any.escalation.raised")),
+            id="an-escalation-whose-asker-left-is-recorded",
+        ),
+        pytest.param(
+            assigned("t1"),
+            "manager",
+            "developer-1",
+            (
+                "developer.task.blocked",
+                "manager",
+                "reason",
+                gave_up("developer-1", "manager.task.assigned") + TASK_GIVEN_UP,
+            ),
+            id="a-task-blocks-for-the-manager",
+        ),
+        pytest.param(
+            Emitted("pm.requirements.finalized"),
+            "product-manager",
+            "architect",
+            (
+                "supervisor.run.given_up",
+                None,
+                "reason",
+                gave_up("architect", "pm.requirements.finalized"),
+            ),
+            id="anything-else-is-recorded",
+        ),
+    ],
+)
+async def test_a_run_that_keeps_failing_is_given_up_on_and_its_waiter_told(
+    graph: SqliteWorkGraph,
+    emitted: Emitted,
+    emitted_by: str,
+    agent: str,
+    ending: tuple[str, str | None, str, str],
+) -> None:
+    ending_type, handler, field_name, text = ending
+    fails = FakeAgent(failing())
+    async with work_loop(graph, {agent: fails}) as loop:
+        (event,) = await loop.emit(emitted, emitted_by=emitted_by)
+        (ended,) = await loop.wait_for(ending_type)
+        await loop.wait_done(event.id)
+    assert fails.last_failures == [None, "broke 1", "broke 2"]
+    assert (ended.task, ended.handler, ended.payload[field_name]) == (event.task, handler, text)
+
+
+@pytest.mark.usefixtures("quick_retries")
+async def test_a_refused_outcome_counts_against_its_agent_and_its_next_attempt_is_told_why(
+    graph: SqliteWorkGraph,
+) -> None:
+    architect = FakeAgent(lambda _event: [])
+    async with work_loop(graph, {"architect": architect}) as loop:
+        (finalized,) = await loop.emit(Emitted("pm.requirements.finalized"))
+        await loop.wait_for("supervisor.run.given_up")
+        await loop.wait_done(finalized.id)
+    assert architect.last_failures == [None, InvalidOutcomeError.detail, InvalidOutcomeError.detail]
+
+
+@pytest.mark.usefixtures("quick_retries")
+async def test_a_run_failing_for_its_infrastructure_runs_again_until_it_passes(
+    graph: SqliteWorkGraph,
+) -> None:
+    calls: list[Event] = []
+
+    def flaky(event: Event) -> Sequence[Emitted]:
+        calls.append(event)
+        if len(calls) <= supervisor_module.MAX_ATTEMPTS:
+            raise ConnectionError
+        return [Emitted("architect.design.drafted")]
+
+    architect = FakeAgent(flaky)
+    async with work_loop(graph, {"architect": architect}) as loop:
+        (finalized,) = await loop.emit(Emitted("pm.requirements.finalized"))
+        await loop.wait_done(finalized.id)
+    assert architect.last_failures == [None] * (supervisor_module.MAX_ATTEMPTS + 1)
+    assert [e.type for e in await graph.find()] == [
+        "pm.requirements.finalized",
+        "architect.design.drafted",
+    ]
 
 
 async def test_a_halt_cancels_the_run_and_resume_runs_it_from_the_start(

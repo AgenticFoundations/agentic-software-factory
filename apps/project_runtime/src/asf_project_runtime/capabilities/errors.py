@@ -18,3 +18,7 @@ class WorkTooLargeError(ProjectRuntimeError):
         "The run's commits are too large to keep, likely installed packages or build output; "
         "nothing was saved."
     )
+
+
+class SandboxLostError(ProjectRuntimeError):
+    detail = "The project's sandbox stopped answering during the run."

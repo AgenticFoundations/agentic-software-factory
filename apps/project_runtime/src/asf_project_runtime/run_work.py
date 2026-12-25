@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
@@ -53,11 +53,18 @@ class RunWork:
     # have; unset in a chat run, as no chat agent escalates.
     resolve: Callable[[str], str | None] | None = None
     emitted: list[Emitted] = field(default_factory=list[Emitted])
+    # Set in the work loop: refuses an outcome the loop won't accept, so it must run before any of
+    # the run's work is kept.
+    check_outcome: Callable[[Sequence[Emitted]], Awaitable[None]] | None = None
     # Set when the run has the project's code.
     check_merge: Callable[[str], Awaitable[MergeCheck]] | None = None
     to_merge: str | None = None
     saved: bool = False
     _ended: bool = field(default=False, init=False)
+
+    @property
+    def ended(self) -> bool:
+        return self._ended
 
     @property
     def work(self) -> Work | None:

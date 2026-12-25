@@ -6,6 +6,8 @@ from asf_http.problems import ServiceError
 from pydantic_ai.exceptions import (
     ModelAPIError,
     ModelConnectionError,
+    ModelContextWindowExceededError,
+    ModelEmptyResponseError,
     ModelHTTPError,
     ModelRateLimitError,
     ModelRequestTimeout,
@@ -37,11 +39,21 @@ class ModelAnswerUnusableError(ServiceError):
 
 
 class GatewayRejectedError(ServiceError):
-    detail = "The gateway rejected the request: bad key, unknown model alias or prompt too long."
+    detail = (
+        "The gateway refused the request, for example for a bad key, an unknown model alias or "
+        "an exhausted quota."
+    )
+
+
+class PromptTooLongError(ServiceError):
+    detail = "The prompt is longer than the model's context window."
 
 
 class ModelTemporarilyUnavailableError(ServiceError):
-    detail = "The model is unreachable, overloaded or rate-limited. Try again later."
+    detail = (
+        "The model is unreachable, overloaded or rate-limited, or sent an empty answer. Try again "
+        "later."
+    )
 
 
 @contextmanager
@@ -50,6 +62,10 @@ def translate_model_errors() -> Iterator[None]:
         yield
     except OutputTokenLimitExceeded as exc:
         raise MaxTokensReachedError from exc
+    # Before the model's own failures: an empty response is the provider's.
+    except ModelEmptyResponseError as exc:
+        log.warning("model_answer_empty", log_id="2e7a94", model_name=exc.model_name)
+        raise ModelTemporarilyUnavailableError from exc
     except UnexpectedModelBehavior as exc:
         log.warning("model_answer_unusable", log_id="8b52d0", error_type=type(exc).__name__)
         raise ModelAnswerUnusableError from exc
@@ -63,6 +79,8 @@ def translate_model_errors() -> Iterator[None]:
             status_code=exc.status_code if isinstance(exc, ModelHTTPError) else None,
             provider_error_code=exc.provider_error_code,
         )
+        if isinstance(exc, ModelContextWindowExceededError):
+            raise PromptTooLongError from exc
         if isinstance(exc, TEMPORARY_ERRORS):
             raise ModelTemporarilyUnavailableError from exc
         raise GatewayRejectedError from exc

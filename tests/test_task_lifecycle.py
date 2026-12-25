@@ -3,7 +3,8 @@
 import asyncio
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,18 +13,31 @@ import pytest
 import yaml
 from asf_contracts.agents import PublishedAgent
 from asf_project_runtime.agents.agent_registry import AgentRegistry
+from asf_project_runtime.capabilities.errors import SandboxLostError
 from asf_project_runtime.engine.engine import Engine, build_agent
 from asf_project_runtime.loop.catalog import event_catalog
+from asf_project_runtime.loop.errors import InvalidOutcomeError
+from asf_project_runtime.loop.handler import AgentFaultError, Handler
 from asf_project_runtime.loop.supervisor import Supervisor
-from asf_project_runtime.loop.team import ProjectTeam
+from asf_project_runtime.loop.team import EARLIER_FAILURE, TOOLS_MISUSED, ProjectTeam
 from asf_project_runtime.repository.files import FileRepositoryStore
 from asf_project_runtime.run_work import RunWork
+from asf_project_runtime.sandboxes.errors import SandboxStoppedAnsweringError
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
 from asf_project_runtime.workgraph.board import board
 from asf_project_runtime.workgraph.sqlite import SqliteWorkGraph
-from conftest import capabilities_in, project_runtime_app, replying, scripted, tool_registry
+from conftest import (
+    ClosingLocalWorkspace,
+    FakeSandboxRunner,
+    capabilities_in,
+    project_runtime_app,
+    replying,
+    scripted,
+    tool_registry,
+)
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
+from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
     ModelMessage,
     RetryPromptPart,
@@ -31,8 +45,14 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.models.function import AgentInfo
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.usage import UsageLimits
+from pydantic_ai.workspaces import (
+    WorkspaceError,
+    WorkspaceRef,
+)
 from pydantic_ai_harness.conversation_store import SqliteConversationStore
+from pydantic_ai_harness.wrap_up_at_limits import wrapped_up_by
 
 TASK = {
     "title": "Book a court",
@@ -421,3 +441,195 @@ async def test_an_escalation_about_a_deleted_task_keeps_nobody_waiting(tmp_path:
     await supervisor.emit([assigned], "manager-1")
     async with supervisor.running():
         await wait_for(graph, "developer.task.blocked")
+
+
+async def refuse(_outcome: Sequence[Emitted]) -> None:
+    raise InvalidOutcomeError
+
+
+def cut_off(messages: list[ModelMessage], _info: AgentInfo) -> ToolCallPart:
+    if any(isinstance(part, ToolReturnPart) for message in messages for part in message.parts):
+        raise ConnectionError
+    return commit("form")
+
+
+@pytest.mark.parametrize(
+    ("model", "error"),
+    [
+        pytest.param(
+            scripted([commit("form"), ToolCallPart("submit_for_review", REVIEW)], "Done."),
+            InvalidOutcomeError,
+            id="its-outcome-refused",
+        ),
+        pytest.param(
+            scripted([commit("form")], "Done."), InvalidOutcomeError, id="ended-without-its-result"
+        ),
+        pytest.param(replying(cut_off), ConnectionError, id="cut-off-after-its-commit"),
+    ],
+)
+async def test_a_run_that_doesnt_finish_keeps_none_of_its_work(
+    tmp_path: Path, model: FunctionModel, error: type[Exception]
+) -> None:
+    store = FileRepositoryStore(tmp_path / "repository")
+    agent = PublishedAgent.model_validate(
+        member(2, "developer", ["submit_for_review"], ["code_write"])
+    )
+    built = build_agent(
+        model,
+        tool_registry(tmp_path / "events.sqlite"),
+        capabilities_in(tmp_path),
+        agent,
+        attended=False,
+    )
+    with pytest.raises(error):
+        await built.run("Go.", deps=replace(on("manager.task.assigned", {}), check_outcome=refuse))
+    assert await store.head("task/t1") is None
+
+
+class LosableSandbox(ClosingLocalWorkspace):
+    def __init__(self, root: Path, closed: list[bool], lost: asyncio.Event) -> None:
+        super().__init__(root, closed)
+        self._lost = lost
+
+    async def exists(self, path: str) -> bool:
+        self._answer()
+        return await super().exists(path)
+
+    async def read_bytes(self, path: str) -> bytes:
+        self._answer()
+        return await super().read_bytes(path)
+
+    def _answer(self) -> None:
+        if self._lost.is_set():
+            raise WorkspaceError(SandboxStoppedAnsweringError.detail)
+
+
+@dataclass
+class LosableSandboxRunner(FakeSandboxRunner):
+    lost: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def workspace(self, last_used: WorkspaceRef | None) -> LosableSandbox:
+        self.asked.append(last_used)
+        self.root.mkdir(parents=True, exist_ok=True)
+        return LosableSandbox(self.root, self.closed, self.lost)
+
+
+async def test_a_run_ending_without_a_result_once_its_sandbox_is_lost_fails_for_the_sandbox(
+    tmp_path: Path,
+) -> None:
+    runner = LosableSandboxRunner(tmp_path / "sandbox")
+
+    def lose_it_then_stop(messages: list[ModelMessage], _info: AgentInfo) -> str | ToolCallPart:
+        if len(messages) > 1:
+            return "The sandbox wasn't available."
+        runner.lost.set()
+        return ToolCallPart("read_file", {"path": "README.md"})
+
+    built = build_agent(
+        replying(lose_it_then_stop),
+        tool_registry(tmp_path / "events.sqlite"),
+        capabilities_in(tmp_path, runner),
+        PublishedAgent.model_validate(member(1, "manager", [], ["code_read"])),
+        attended=False,
+    )
+    work = replace(on("architect.design.finalized", {}, None), check_outcome=refuse)
+    with pytest.raises(SandboxLostError):
+        await built.run("Go.", deps=work)
+
+
+async def test_a_completion_run_again_after_its_merge_completes_on_main(tmp_path: Path) -> None:
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    store = FileRepositoryStore(tmp_path / "repository")
+    tools = ["submit_for_review", "complete_task"]
+    built = on("manager.task.assigned", {})
+    await run_alone(
+        tmp_path, tools, [commit("form"), ToolCallPart("submit_for_review", REVIEW)], built
+    )
+    approved = built.emitted[0].payload["commit"]
+    await graph.append([new("architect.task.approved", "t1", commit=approved)])
+    complete = [ToolCallPart("complete_task", {})]
+    await run_alone(tmp_path, tools, complete, on("qa.task.approved", {"commit": approved}))
+    again = on("qa.task.approved", {"commit": approved})
+    await run_alone(tmp_path, tools, complete, again)
+    assert [e.type for e in again.emitted] == ["developer.task.completed"]
+    assert await store.head("main") == approved
+
+
+async def accept(_outcome: Sequence[Emitted]) -> None:
+    pass
+
+
+def developer_on_t1(tmp_path: Path, script: Script, prompts: list[str]) -> Handler:
+    definitions = tmp_path / "agents.yaml"
+    definitions.write_text(yaml.safe_dump(TEAM))
+
+    def recorded(role: str, prompt: str, results: list[str]) -> ToolCallPart | None:
+        prompts.append(prompt)
+        return script(role, prompt, results)
+
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    handler = ProjectTeam(AgentRegistry(definitions, engine(tmp_path, recorded)), graph).handler(
+        "developer-1"
+    )
+    assert handler is not None
+    return handler
+
+
+async def assignment(tmp_path: Path) -> Event:
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    (event,) = await graph.append([new("manager.task.assigned", "t1", "developer-1")])
+    return event
+
+
+async def test_an_agent_fault_fails_the_run_and_its_next_attempt_is_told_why(
+    tmp_path: Path,
+) -> None:
+    prompts: list[str] = []
+    handler = developer_on_t1(tmp_path, lambda *_: ToolCallPart("no_such_tool", {}), prompts)
+    with pytest.raises(AgentFaultError) as failed:
+        await handler.handle(await assignment(tmp_path), check_outcome=accept, last_failure="Oops.")
+    assert failed.value.reason == TOOLS_MISUSED
+    assert prompts[0].endswith(f"{EARLIER_FAILURE} Oops.")
+
+
+async def test_an_outcome_the_loop_refuses_keeps_none_of_the_runs_work(tmp_path: Path) -> None:
+    def build(_role: str, _prompt: str, results: list[str]) -> ToolCallPart:
+        return ToolCallPart("submit_for_review", REVIEW) if results else commit("form")
+
+    handler = developer_on_t1(tmp_path, build, [])
+    with pytest.raises(InvalidOutcomeError):
+        await handler.handle(await assignment(tmp_path), check_outcome=refuse, last_failure=None)
+    assert await FileRepositoryStore(tmp_path / "repository").head("task/t1") is None
+
+
+@pytest.mark.parametrize(
+    ("agent", "step"),
+    [
+        pytest.param(
+            member(2, "developer", ["submit_for_review"], ["code_write"]),
+            shell("true"),
+            id="working",
+        ),
+        pytest.param(
+            member(1, "manager", ["create_task", "complete_plan"], ["code_read"]),
+            ToolCallPart("create_task", {"task": TASK}),
+            id="after-recording-events",
+        ),
+    ],
+)
+async def test_a_run_its_limits_wrapped_up_before_its_result_fails_for_its_limits(
+    tmp_path: Path, agent: dict[str, Any], step: ToolCallPart
+) -> None:
+    def busy(messages: list[ModelMessage], _info: AgentInfo) -> str | ToolCallPart:
+        return "Out of steps." if wrapped_up_by(messages) else step
+
+    built = build_agent(
+        replying(busy),
+        tool_registry(tmp_path / "events.sqlite"),
+        capabilities_in(tmp_path),
+        PublishedAgent.model_validate(agent),
+        attended=False,
+    )
+    work = replace(on("manager.task.assigned", {}), check_outcome=refuse)
+    with pytest.raises(UsageLimitExceeded):
+        await built.run("Go.", deps=work, usage_limits=UsageLimits(request_limit=3))
