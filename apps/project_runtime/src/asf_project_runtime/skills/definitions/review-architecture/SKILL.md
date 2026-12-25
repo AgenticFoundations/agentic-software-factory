@@ -18,7 +18,10 @@ tasks changed (`git log` shows them). Read the project's dependency files, such 
 - **Simpler structure**: code that drifted from the design, a part two tasks built twice, a
   layer or abstraction with one user, a module doing two jobs.
 - **Dependencies**: a dependency with a newer major version, a known vulnerability, or no
-  release for a long time, and own code a well-maintained library now covers.
+  release for a long time, and own code a well-maintained library now covers. Check them with
+  the project's package manager (such as `npm outdated`, `npm audit` or `uv tree --outdated`).
+
+Report only what a command or the code shows; don't invent findings.
 
 ## 3. Decide
 

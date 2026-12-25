@@ -9,7 +9,6 @@ from asf_project_runtime.tools.escalations import defer
 from asf_project_runtime.workgraph.base import Emitted, WorkGraph
 from asf_project_runtime.workgraph.board import Task, board, find_task
 from asf_project_runtime.workgraph.event_types import (
-    ESCALATION_DEFERRED,
     PLAN_COMPLETED,
     PLAN_REOPENED,
     TASK_ASSIGNED,
@@ -114,7 +113,7 @@ class PlanningTools:
         tasks = await board(self._graph, ctx.deps.emitted)
         to_do = next((t for t in tasks if t.status == "to_do"), None)
         # The reopened work may change what is to do.
-        deferred = ctx.deps.event is not None and ctx.deps.event.type == ESCALATION_DEFERRED
+        deferred = ctx.deps.on_deferral
         if to_do is not None and not deferred and not any(t.assignee is not None for t in tasks):
             refusal = ASSIGN_FIRST.format(task_id=to_do.id)
             blocked = next((t for t in tasks if t.status == "blocked"), None)
@@ -140,8 +139,8 @@ async def reopen_plan(
         str,
         Field(
             description=(
-                "What in the plan must change, and why: your next run changes it from this, and "
-                "the escalation's asker waits for it."
+                "What in the plan must change, or the work it waits for, and why: your next run "
+                "changes it from this, and the escalation's asker waits for it."
             )
         ),
     ],

@@ -19,9 +19,9 @@ NOT_ON_ESCALATION = (
 )
 # A question passed on again and again would keep its asker waiting with no end.
 PASSED_ON_ONCE = (
-    "This question was already passed on once: answer it from what you know and say what you "
-    "assumed, or, if your design or plan must change first, end it with `reopen_design` or "
-    "`reopen_plan`, whichever you have."
+    "This question was already passed on once: answer it with `answer_escalation` from what "
+    "you know and say what you assumed, or, if your design or plan must change first, end it "
+    "with `reopen_design` or `reopen_plan`, whichever you have."
 )
 
 

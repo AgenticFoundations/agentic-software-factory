@@ -32,7 +32,8 @@ system_prompt: |-
   - on `schedule.architecture.review_due`, `reopen_design` with the changes the review found, or
     `keep_design` when none is worth making;
   - on `any.escalation.answered`, carry on with the event you asked on (`asked_on` in the
-    details), then end as for that event;
+    details), then end as for that event; when `asked_on` is an `any.escalation.raised`, answer
+    it, or `reopen_design`, with what you learned;
   - `raise_escalation` with `to: product-manager` may end the run instead, to ask what only the
     requirements can settle.
 
