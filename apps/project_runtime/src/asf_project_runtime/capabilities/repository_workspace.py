@@ -5,6 +5,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from uuid import uuid4
 
+import anyio
 import structlog
 from pydantic_ai.workspaces import (
     CommandResult,
@@ -31,6 +32,8 @@ MAIN = "main"
 # run's commits move it, as they could a branch every working copy shares.
 MAIN_REF = "refs/remotes/origin/main"
 COMMAND_SECONDS = 120
+# Removing a working copy stays under the pod's 30 s shutdown grace.
+CLOSE_SECONDS = 20
 # Saving holds a bundle in the runtime's memory about twice over, and a chat and a loop run can
 # save at once; past this, the run committed what git shouldn't hold, such as installed packages.
 MAX_BUNDLE_BYTES = 50 * 1024 * 1024
@@ -126,7 +129,8 @@ class RepositoryWorkspace(WrapperWorkspace):
     async def aclose(self) -> None:
         try:
             if self.checked_out is not None:
-                await self._remove_working_copy()
+                with anyio.move_on_after(CLOSE_SECONDS):
+                    await self._remove_working_copy()
         finally:
             await self._sandbox.aclose()
 

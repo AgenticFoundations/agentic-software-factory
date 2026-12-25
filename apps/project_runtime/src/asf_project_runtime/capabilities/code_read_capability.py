@@ -26,7 +26,7 @@ class CodeReadCapability(CombinedCapability[Any]):
         repo_context = [] if attended else [RepoContext[Any](walk_up="repo_root")]
         super().__init__(
             [
-                ProjectSandbox(sandboxes, repository),
+                ProjectSandbox(sandboxes, repository, writes=False),
                 # It never writes, so hashes would only add tokens to every read.
                 FileSystem(tools=FILE_TOOL_NAMES, read_only=True, content_hashes=False),
                 *repo_context,
