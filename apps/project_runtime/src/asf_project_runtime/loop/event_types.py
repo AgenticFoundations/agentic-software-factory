@@ -10,7 +10,6 @@ ESCALATION_RAISED = "any.escalation.raised"
 ESCALATION_ANSWERED = "any.escalation.answered"
 ESCALATION_DEFERRED = "any.escalation.deferred"
 
-# The events the supervisor's own rules handle.
 SUPERVISOR_HANDLED = frozenset({HALT_REQUESTED, RESUME_REQUESTED, REQUIREMENTS_DRAFTED})
 # The catalog must define every event the code names.
 NAMED_BY_THE_SUPERVISOR = frozenset(
