@@ -69,6 +69,18 @@ export const AgentDefinitionToolsItem = {
   finalize_design: 'finalize_design',
   approve_design: 'approve_design',
   request_design_changes: 'request_design_changes',
+  list_tasks: 'list_tasks',
+  create_task: 'create_task',
+  update_task: 'update_task',
+  delete_task: 'delete_task',
+  assign_task: 'assign_task',
+  complete_plan: 'complete_plan',
+  submit_for_review: 'submit_for_review',
+  block_task: 'block_task',
+  complete_task: 'complete_task',
+  approve_task: 'approve_task',
+  request_task_changes: 'request_task_changes',
+  report_task_blocker: 'report_task_blocker',
 } as const;
 
 export type AgentDefinitionCapabilitiesItem = typeof AgentDefinitionCapabilitiesItem[keyof typeof AgentDefinitionCapabilitiesItem];

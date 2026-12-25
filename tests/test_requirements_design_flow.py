@@ -243,7 +243,7 @@ async def test_a_challenger_sending_back_only_low_findings_is_told_to_approve(
     def review(role: str, prompt: str) -> ToolCallPart | None:
         if role == "architect" and "pm.requirements.finalized" in prompt:
             return ToolCallPart("submit_design", DOCUMENT)
-        if role == "challenger" and "approve the design" in prompt:
+        if role == "challenger" and "approve it with `approve_design`" in prompt:
             return ToolCallPart("approve_design", {"suggestions": [low]})
         if role == "challenger":
             return ToolCallPart("request_design_changes", {"findings": [low]})

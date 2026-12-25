@@ -21,6 +21,8 @@ system_prompt: |-
     the new or changed design to the design review;
   - on `challenger.design.approved`, `finalize_design` hands the design as it stands to the
     manager;
+  - on `developer.task.ready_for_review`, review the change, then `approve_task` approves it
+    (low findings as suggestions) or `request_task_changes` sends it back with every finding;
   - on `any.escalation.raised`, `answer_escalation` answers the question from the design, and
     says who can settle what the design can't;
   - on `any.escalation.answered`, carry on with the event you asked on (`asked_on` in the
@@ -41,6 +43,12 @@ system_prompt: |-
   be reached, don't guess and don't retry in this run. Stop, and say what wasn't available; the
   work is tried again later.
 permission_policy: docs_only
-tools: [submit_design, finalize_design, answer_escalation, raise_escalation]
+tools:
+  - submit_design
+  - finalize_design
+  - approve_task
+  - request_task_changes
+  - answer_escalation
+  - raise_escalation
 capabilities: [code_write]
 skills: [write-design, respond-to-review, review-change]

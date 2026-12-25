@@ -15,6 +15,8 @@ from pydantic_ai.workspaces import (
 )
 
 from asf_project_runtime.capabilities.errors import (
+    ChangedAfterApprovalError,
+    ConflictsWithMainError,
     GitFailedError,
     WorkOffBranchError,
     WorkTooLargeError,
@@ -115,12 +117,34 @@ class RepositoryWorkspace(WrapperWorkspace):
             return commit
         if branch.start is not None and not await git.builds_on(branch.start):
             raise WorkOffBranchError
-        bundle = f"{git.directory}.bundle"
-        await git.run(git.directory, "bundle", "create", "-q", bundle, "HEAD")
-        if ((await self.wrapped.stat(bundle)).size or 0) > MAX_BUNDLE_BYTES:
-            raise WorkTooLargeError
-        data = await self.wrapped.read_bytes(bundle)
-        await self._repository.save(branch.name, commit, data, expected_head=branch.head)
+        await self._repository.save(
+            branch.name, commit, await self._bundle(git), expected_head=branch.head
+        )
+        return commit
+
+    async def merge_into_main(self, approved: str) -> str:
+        """Moves main to the task's approved commit and drops the task's branch.
+
+        When main moved on since the task started, the commit is merged with it first. Returns
+        main's new head.
+        """
+        await self._check_out()
+        branch = self.checked_out
+        git = await self._git()
+        if branch is None or await git.head() != approved:
+            raise ChangedAfterApprovalError
+        if branch.main_head is not None and not await git.builds_on(branch.main_head):
+            merged = await git.probe(git.directory, "merge", "-q", "--no-edit", MAIN_REF)
+            if merged.exit_code != 0:
+                await git.probe(git.directory, "merge", "--abort")
+                raise ConflictsWithMainError
+        commit = await git.head()
+        if commit is None:
+            raise GitFailedError
+        await self._repository.save(
+            MAIN, commit, await self._bundle(git), expected_head=branch.main_head
+        )
+        await self._repository.drop(branch.name)
         return commit
 
     async def aclose(self) -> None:
@@ -144,6 +168,13 @@ class RepositoryWorkspace(WrapperWorkspace):
                 detail = exc.detail if isinstance(exc, ProjectRuntimeError) else str(exc)
                 raise WorkspaceError(detail) from exc
             self.checked_out = branch
+
+    async def _bundle(self, git: "_Git") -> bytes:
+        bundle = f"{git.directory}.bundle"
+        await git.run(git.directory, "bundle", "create", "-q", bundle, "HEAD")
+        if ((await self.wrapped.stat(bundle)).size or 0) > MAX_BUNDLE_BYTES:
+            raise WorkTooLargeError
+        return await self.wrapped.read_bytes(bundle)
 
     async def _remove_working_copy(self) -> None:
         # A sandbox gone by now took the folder with it.

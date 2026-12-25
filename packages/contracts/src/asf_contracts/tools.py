@@ -16,6 +16,18 @@ ToolName = Literal[
     "finalize_design",
     "approve_design",
     "request_design_changes",
+    "list_tasks",
+    "create_task",
+    "update_task",
+    "delete_task",
+    "assign_task",
+    "complete_plan",
+    "submit_for_review",
+    "block_task",
+    "complete_task",
+    "approve_task",
+    "request_task_changes",
+    "report_task_blocker",
 ]
 GET_CURRENT_TIME: ToolName = "get_current_time"
 

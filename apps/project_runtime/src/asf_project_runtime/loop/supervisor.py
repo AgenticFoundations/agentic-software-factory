@@ -215,11 +215,19 @@ class Supervisor:
         raise InvalidOutcomeError
 
     async def _awaiting_reply(self) -> set[str]:
-        """The agents waiting for the answer to an escalation they raised."""
+        """The agents waiting for the answer to an escalation they raised.
+
+        An escalation about a deleted task gets no answer, so nobody waits for it.
+        """
         replies = await self._graph.find(types=[ESCALATION_ANSWERED, ESCALATION_DEFERRED])
         replied = [reply.payload.get("reply_to") for reply in replies]
         raised = await self._graph.find(types=[ESCALATION_RAISED])
-        return {e.emitted_by for e in raised if e.id not in replied}
+        deletions = await self._graph.find(types=[TASK_DELETED])
+        return {
+            e.emitted_by
+            for e in raised
+            if e.id not in replied and not concerns_deleted_task(e, deletions)
+        }
 
     async def _scheduled(self, emitted: Sequence[Emitted]) -> list[Emitted]:
         """The scheduled events these complete."""

@@ -11,10 +11,14 @@ from pydantic_ai.workspaces import WorkspaceBackend, WorkspaceRef
 from pydantic_ai_harness.wrap_up_at_limits import wrapped_up_by
 from pydantic_graph import End
 
+from asf_project_runtime.capabilities.errors import ChangedAfterApprovalError
 from asf_project_runtime.capabilities.repository_workspace import Branch, RepositoryWorkspace
 from asf_project_runtime.repository.base import RepositoryStore
 from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.sandboxes.base import SandboxRunner
+from asf_project_runtime.sandboxes.errors import SandboxesNotSetUpError
+from asf_project_runtime.workgraph.base import Emitted
+from asf_project_runtime.workgraph.event_types import TASK_COMPLETED
 
 WORKING_COPY = (
     "Your working copy of the project's code is checked out on a detached HEAD on purpose: commit "
@@ -94,7 +98,10 @@ class ProjectSandbox(AbstractCapability[RunWork]):
         try:
             result = await handler()
             used = self._checked_out(ctx)
-            if used is not None:
+            completed = next((e for e in ctx.deps.emitted if e.type == TASK_COMPLETED), None)
+            if completed is not None:
+                commit = await self._merge(ctx, completed)
+            elif used is not None:
                 commit = await used.save()
             else:
                 commit = (await Branch.for_run(ctx.deps.event, self.repository)).start
@@ -108,6 +115,17 @@ class ProjectSandbox(AbstractCapability[RunWork]):
             with anyio.move_on_after(CLOSE_SECONDS, shield=True):
                 for workspace in self._built.pop(ctx.run_id, []):
                     await workspace.aclose()
+
+    async def _merge(self, ctx: RunContext[RunWork], completed: Emitted) -> str:
+        # A completed task's approved work goes to main, whether or not the run used the sandbox.
+        approved = completed.payload.get("approved")
+        built = self._built.get(ctx.run_id, [])
+        workspace = self._checked_out(ctx) or next(iter(built), None)
+        if workspace is None:
+            raise SandboxesNotSetUpError
+        if not isinstance(approved, str):
+            raise ChangedAfterApprovalError
+        return await workspace.merge_into_main(approved)
 
     def _checked_out(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace | None:
         built = self._built.get(ctx.run_id, [])
