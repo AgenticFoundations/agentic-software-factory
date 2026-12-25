@@ -35,7 +35,6 @@ CATALOG_MISSING = "the catalog must define {events}"
 CATALOG_MISMATCH = "the catalog's supervisor events must be {events}"
 # A failed run's event, or a failed pass of the loop, is tried again after this long.
 RETRY_DELAY = timedelta(minutes=1)
-# The events the supervisor's own rules handle.
 SUPERVISOR_HANDLED = frozenset({HALT_REQUESTED, RESUME_REQUESTED, REQUIREMENTS_DRAFTED})
 
 
