@@ -280,6 +280,22 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "The work loop knows agents only through its Team interface; only loop.team runs them"
+type = "forbidden"
+source_modules = ["asf_project_runtime.loop.*"]
+forbidden_modules = [
+  "asf_project_runtime.loop.team",
+  "asf_project_runtime.agents",
+  "asf_project_runtime.engine",
+  "asf_project_runtime.tools",
+]
+ignore_imports = [
+  "asf_project_runtime.loop.team -> asf_project_runtime.agents.agent_registry",
+  "asf_project_runtime.loop.team -> asf_project_runtime.engine.engine",
+  "asf_project_runtime.loop.team -> asf_project_runtime.tools.run_work",
+]
+
+[[tool.importlinter.contracts]]
 name = "Only the work graph's SQLite store and its migrations use SQLAlchemy and Alembic, so the store can be replaced there alone"
 type = "forbidden"
 source_modules = ["asf_project_runtime"]

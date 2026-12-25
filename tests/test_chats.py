@@ -1,10 +1,12 @@
 import asyncio
 import json
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import anyio
 import httpx
 import httpx2
 import pytest
@@ -26,11 +28,20 @@ from asf_project_runtime.engine.errors import (
     RunIdTakenError,
 )
 from asf_project_runtime.interactions.kinds import ASK_USER
+from asf_project_runtime.loop.errors import InvalidOutcomeError
 from asf_project_runtime.sandboxes.base import SandboxRunner
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import SandboxServiceSettings
-from asf_project_runtime.tools.catalog import project_tools
-from conftest import FakeSandboxRunner, Start, project_runtime_app, replying, scripted
+from asf_project_runtime.workgraph.base import Emitted, Event
+from conftest import (
+    FakeSandboxRunner,
+    Reply,
+    Start,
+    project_runtime_app,
+    replying,
+    scripted,
+    tool_registry,
+)
 from fastapi import routing
 from fastapi.testclient import TestClient
 from opensandbox_fake import FakeOpenSandbox
@@ -724,17 +735,112 @@ def test_a_missing_sandbox_fails_only_the_tool_call(start: Start) -> None:
     assert types(response)[-1] == "RUN_FINISHED"
 
 
-def pm(model: Model, store: SqliteConversationStore) -> ServedAgent:
+@dataclass
+class RecordingSink:
+    emitted: list[tuple[Sequence[Emitted], str]] = field(default_factory=list)
+
+    async def emit(self, emitted: Sequence[Emitted], emitted_by: str) -> list[Event]:
+        self.emitted.append((emitted, emitted_by))
+        return []
+
+
+def pm(
+    model: Model, store: SqliteConversationStore, definition: dict[str, Any] = PM
+) -> ServedAgent:
     capabilities = project_capabilities(FakeSandboxRunner(Path("unused")))
-    engine = Engine(model, project_tools(), capabilities, store)
-    return ServedAgent(PublishedAgent.model_validate(PM), engine)
+    engine = Engine(model, tool_registry(), capabilities, store)
+    return ServedAgent(PublishedAgent.model_validate(definition), engine)
 
 
-async def start_turn(agent: ServedAgent, text: str) -> AsyncGenerator[BaseEvent]:
+async def start_turn(
+    agent: ServedAgent, text: str, sink: RecordingSink | None = None
+) -> AsyncGenerator[BaseEvent]:
     run_input = AGUIAdapter.build_run_input(json.dumps(turn(user(text))).encode())
     [message] = run_input.messages
     assert isinstance(message, UserMessage)
-    return await service.start_chat(agent, run_input, message)
+    return await service.start_chat(agent, run_input, message, sink or RecordingSink())
+
+
+DRAFT = {"document": "docs/requirements/booking.sdoc", "commit": "r1", "changed_ids": []}
+DRAFTING_PM = PM | {"tools": ["record_requirements_draft"]}
+
+
+def drafting(after: Reply) -> FunctionModel:
+    def reply(messages: list[ModelMessage], info: AgentInfo) -> str | ToolCallPart:
+        if any(isinstance(part, ToolReturnPart) for m in messages for part in m.parts):
+            return after(messages, info)
+        return ToolCallPart("record_requirements_draft", DRAFT)
+
+    return replying(reply)
+
+
+async def test_a_saved_turn_appends_the_events_its_tools_emitted(tmp_path: Path) -> None:
+    store = SqliteConversationStore(database=tmp_path / "chat.sqlite")
+    sink = RecordingSink()
+    agent = pm(drafting(lambda _m, _i: "Drafted."), store, DRAFTING_PM)
+    events = [event async for event in await start_turn(agent, "Hi", sink)]
+    assert events[-1].type == "RUN_FINISHED"
+    [(emitted, emitted_by)] = sink.emitted
+    assert [(e.type, e.payload) for e in emitted] == [("pm.requirements.drafted", DRAFT)]
+    assert emitted_by == PM["name"]
+
+
+async def test_a_failed_turn_appends_nothing(tmp_path: Path) -> None:
+    def fail(_messages: list[ModelMessage], _info: AgentInfo) -> str:
+        raise ModelHTTPError.for_category(
+            ModelServerError, status_code=503, model_name="m", body=UPSTREAM_BODY
+        )
+
+    store = SqliteConversationStore(database=tmp_path / "chat.sqlite")
+    sink = RecordingSink()
+    events = [
+        event
+        async for event in await start_turn(pm(drafting(fail), store, DRAFTING_PM), "Hi", sink)
+    ]
+    assert events[-1].type == "RUN_ERROR"
+    assert sink.emitted == []
+
+
+class RefusingSink(RecordingSink):
+    async def emit(self, emitted: Sequence[Emitted], emitted_by: str) -> list[Event]:
+        await super().emit(emitted, emitted_by)
+        raise InvalidOutcomeError
+
+
+async def test_a_turn_whose_events_the_work_refuses_still_finishes(tmp_path: Path) -> None:
+    store = SqliteConversationStore(database=tmp_path / "chat.sqlite")
+    agent = pm(drafting(lambda _m, _i: "Drafted."), store, DRAFTING_PM)
+    sink = RefusingSink()
+    events = [event async for event in await start_turn(agent, "Hi", sink)]
+    assert events[-1].type == "RUN_FINISHED"
+    assert len(sink.emitted) == 1
+
+
+@dataclass
+class SlowSink(RecordingSink):
+    started: anyio.Event = field(default_factory=anyio.Event)
+
+    async def emit(self, emitted: Sequence[Emitted], emitted_by: str) -> list[Event]:
+        self.started.set()
+        await anyio.sleep(0.05)
+        return await super().emit(emitted, emitted_by)
+
+
+async def test_a_saved_turns_events_survive_the_client_leaving(tmp_path: Path) -> None:
+    store = SqliteConversationStore(database=tmp_path / "chat.sqlite")
+    agent = pm(drafting(lambda _m, _i: "Drafted."), store, DRAFTING_PM)
+    sink = SlowSink()
+
+    async def consume() -> None:
+        async for _ in await start_turn(agent, "Hi", sink):
+            pass
+
+    # The way the server stops a stream whose client has gone: by cancelling its task group.
+    async with anyio.create_task_group() as group:
+        group.start_soon(consume)
+        await sink.started.wait()
+        group.cancel_scope.cancel()
+    assert len(sink.emitted) == 1
 
 
 async def test_a_turn_cut_off_midway_is_not_saved(tmp_path: Path) -> None:

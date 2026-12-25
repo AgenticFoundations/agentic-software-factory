@@ -14,12 +14,14 @@ from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.engine.engine import Engine
 from asf_project_runtime.loop.catalog import event_catalog
 from asf_project_runtime.loop.supervisor import Supervisor
+from asf_project_runtime.loop.team import ProjectTeam
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
 from asf_project_runtime.settings import (
     AgentSettings,
     ConcurrencySettings,
     DataSettings,
     SandboxServiceSettings,
+    requirements_draft_timeout,
 )
 from asf_project_runtime.tools.catalog import project_tools
 from asf_project_runtime.tools.tool_registry import ToolRegistry
@@ -39,8 +41,16 @@ def model() -> Model:
 ModelDep = Annotated[Model, Depends(model, scope="lifespan")]
 
 
-def tool_registry() -> ToolRegistry:
-    return project_tools()
+def work_graph() -> WorkGraph:
+    return SqliteWorkGraph(DataSettings.model_validate({}).data_path / EVENTS_FILE)
+
+
+WorkGraphDep = Annotated[WorkGraph, Depends(work_graph, scope="lifespan")]
+
+
+def tool_registry(graph: WorkGraphDep) -> ToolRegistry:
+    settings_file = AgentSettings.model_validate({}).project_settings_path
+    return project_tools(graph, lambda: requirements_draft_timeout(settings_file))
 
 
 ToolsDep = Annotated[ToolRegistry, Depends(tool_registry, scope="lifespan")]
@@ -81,18 +91,11 @@ def agent_registry(engine: EngineDep) -> AgentRegistry:
 AgentRegistryDep = Annotated[AgentRegistry, Depends(agent_registry, scope="lifespan")]
 
 
-def work_graph() -> WorkGraph:
-    return SqliteWorkGraph(DataSettings.model_validate({}).data_path / EVENTS_FILE)
-
-
-async def supervisor(
-    graph: Annotated[WorkGraph, Depends(work_graph, scope="lifespan")],
-) -> AsyncIterator[Supervisor]:
-    # Agents handle no events yet; until they do, only the halt, resume and draft rules run.
+async def supervisor(graph: WorkGraphDep, agents: AgentRegistryDep) -> AsyncIterator[Supervisor]:
     supervisor = Supervisor(
         graph,
         event_catalog(),
-        handlers={},
+        ProjectTeam(agents, graph),
         max_runs=ConcurrencySettings.model_validate({}).max_runs_at_once,
     )
     async with supervisor.running():

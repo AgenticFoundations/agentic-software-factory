@@ -9,6 +9,16 @@ EventStatus = Literal["queued", "running", "done"]
 
 
 @dataclass(frozen=True)
+class Emitted:
+    """An event as a run emits it, before the work loop routes it to its handler."""
+
+    type: str
+    task: str | None = None
+    payload: Mapping[str, JsonValue] = field(default_factory=dict[str, JsonValue])
+    not_before: datetime | None = None
+
+
+@dataclass(frozen=True)
 class NewEvent:
     type: str
     # The agent whose run emitted it, or `user` or `supervisor`.

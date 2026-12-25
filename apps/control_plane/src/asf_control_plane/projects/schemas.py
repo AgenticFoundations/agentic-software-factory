@@ -1,10 +1,10 @@
 from typing import Annotated
 
+from asf_contracts.project import DEFAULT_DRAFT_TIMEOUT_MINUTES
 from asf_http.api import RequestModel
 from pydantic import AfterValidator, BaseModel, Field
 
 from asf_control_plane.common import (
-    DEFAULT_DRAFT_TIMEOUT_MINUTES,
     MAX_DRAFT_TIMEOUT_MINUTES,
     MAX_SANDBOXES,
     MIN_DRAFT_TIMEOUT_MINUTES,

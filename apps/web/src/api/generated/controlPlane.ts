@@ -53,6 +53,24 @@ export const AgentDefinitionPermissionPolicy = {
   code: 'code',
 } as const;
 
+export type AgentDefinitionToolsItem = typeof AgentDefinitionToolsItem[keyof typeof AgentDefinitionToolsItem];
+
+
+export const AgentDefinitionToolsItem = {
+  get_current_time: 'get_current_time',
+  record_requirements_draft: 'record_requirements_draft',
+  finalize_requirements: 'finalize_requirements',
+  open_question: 'open_question',
+  list_open_questions: 'list_open_questions',
+  resolve_question: 'resolve_question',
+  raise_escalation: 'raise_escalation',
+  answer_escalation: 'answer_escalation',
+  submit_design: 'submit_design',
+  finalize_design: 'finalize_design',
+  approve_design: 'approve_design',
+  request_design_changes: 'request_design_changes',
+} as const;
+
 export type AgentDefinitionCapabilitiesItem = typeof AgentDefinitionCapabilitiesItem[keyof typeof AgentDefinitionCapabilitiesItem];
 
 
@@ -87,7 +105,7 @@ export interface AgentDefinition {
      */
   permission_policy: AgentDefinitionPermissionPolicy;
   /** Single tools the agent may call, besides those its capabilities bring. */
-  tools: 'get_current_time'[];
+  tools: AgentDefinitionToolsItem[];
   /** What the agent can do; each capability brings its own tools. */
   capabilities: AgentDefinitionCapabilitiesItem[];
 }

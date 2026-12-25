@@ -28,14 +28,13 @@ def test_the_catalog_lists_and_gets_definitions(client: TestClient) -> None:
     assert greeting == next(d for d in items if d["key"] == "greeting")
     assert greeting["permission_policy"] == "read_only"
     assert (greeting["tools"], greeting["capabilities"]) == (["get_current_time"], ["chat"])
-    developer = client.get("/api/v1/agents/developer").json()
-    assert (developer["tools"], developer["capabilities"]) == ([], ["code_write"])
-    manager = client.get("/api/v1/agents/product-manager").json()
-    assert manager["permission_policy"] == "docs_only"
-    assert (manager["tools"], manager["capabilities"]) == (
-        ["get_current_time"],
-        ["chat", "code_write"],
-    )
+    for key, definition in CATALOG.items():
+        served = client.get(f"/api/v1/agents/{key}").json()
+        assert served["permission_policy"] == definition.permission_policy
+        assert (served["tools"], served["capabilities"]) == (
+            definition.tools,
+            definition.capabilities,
+        )
     missing = client.get("/api/v1/agents/nope")
     assert (missing.status_code, missing.json()["detail"]) == (
         404,

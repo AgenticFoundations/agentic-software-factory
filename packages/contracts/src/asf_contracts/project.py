@@ -1,6 +1,8 @@
 import yaml
 from pydantic import BaseModel, ConfigDict
 
+DEFAULT_DRAFT_TIMEOUT_MINUTES = 60
+
 
 class ProjectSettings(BaseModel):
     """The project's own settings its runtime follows."""

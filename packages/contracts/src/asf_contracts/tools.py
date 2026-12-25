@@ -3,7 +3,20 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 # Must match the names the runtime's tool registry holds.
-ToolName = Literal["get_current_time"]
+ToolName = Literal[
+    "get_current_time",
+    "record_requirements_draft",
+    "finalize_requirements",
+    "open_question",
+    "list_open_questions",
+    "resolve_question",
+    "raise_escalation",
+    "answer_escalation",
+    "submit_design",
+    "finalize_design",
+    "approve_design",
+    "request_design_changes",
+]
 GET_CURRENT_TIME: ToolName = "get_current_time"
 
 ToolNames = Annotated[

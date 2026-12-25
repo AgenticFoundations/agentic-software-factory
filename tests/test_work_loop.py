@@ -10,10 +10,10 @@ import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from asf_project_runtime.loop.catalog import EventCatalog, EventSpec, event_catalog
-from asf_project_runtime.loop.handler import Emitted
+from asf_project_runtime.loop.handler import Handler
 from asf_project_runtime.loop.pick import pick
 from asf_project_runtime.loop.supervisor import Supervisor
-from asf_project_runtime.workgraph.base import Event, NewEvent
+from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
 from asf_project_runtime.workgraph.sqlite import Base, SqliteWorkGraph
 from conftest import Start, project_runtime_app
 from pydantic import ValidationError
@@ -86,11 +86,29 @@ class Loop:
         return await self.of_type(event_type)
 
 
+# The project's agents, by name; a test runs only some of them.
+TEAM = frozenset(
+    {"product-manager", "architect", "challenger", "manager", "qa", "developer-1", "developer-2"}
+)
+
+
+@dataclass(frozen=True)
+class FakeTeam:
+    agents: Mapping[str, Handler]
+    names: frozenset[str] = TEAM
+
+    def resolve(self, name_or_role: str) -> str | None:
+        return name_or_role if name_or_role in self.names | self.agents.keys() else None
+
+    def handler(self, name: str) -> Handler | None:
+        return self.agents.get(name)
+
+
 @asynccontextmanager
 async def work_loop(
     graph: SqliteWorkGraph, agents: Mapping[str, FakeAgent], max_runs: int = 1
 ) -> AsyncIterator[Loop]:
-    supervisor = Supervisor(graph, event_catalog(), agents, max_runs=max_runs)
+    supervisor = Supervisor(graph, event_catalog(), FakeTeam(agents), max_runs=max_runs)
     async with supervisor.running():
         yield Loop(graph, supervisor)
 
@@ -287,7 +305,7 @@ async def test_a_run_ends_with_one_handled_event_or_runs_again_later(
     async with work_loop(graph, {"architect": architect}) as loop:
         # The escalation a deferral replies to: event 1, raised by the challenger.
         await loop.emit(
-            Emitted("any.escalation.raised", payload={"to": "nobody"}), emitted_by="challenger"
+            Emitted("any.escalation.raised", payload={"to": "qa"}), emitted_by="challenger"
         )
         (finalized,) = await loop.emit(Emitted("pm.requirements.finalized"))
         if valid:
@@ -354,14 +372,14 @@ async def test_an_agent_waiting_on_its_escalation_takes_only_the_reply(
     developer = FakeAgent(lambda _event: [Emitted("developer.task.ready_for_review", task="t2")])
     async with work_loop(graph, {"developer-1": developer}) as loop:
         (raised,) = await loop.emit(
-            Emitted("any.escalation.raised", payload={"to": "nobody"}), emitted_by="developer-1"
+            Emitted("any.escalation.raised", payload={"to": "qa"}), emitted_by="developer-1"
         )
         (task,) = await loop.emit(assigned("t2"), emitted_by="manager")
         await asyncio.sleep(0.2)
         assert developer.seen == []
         await loop.emit(
             Emitted("any.escalation.deferred", payload={"reply_to": raised.id}),
-            emitted_by="nobody",
+            emitted_by="qa",
         )
         await loop.wait_done(task.id)
     assert [e.type for e in developer.seen] == ["any.escalation.deferred", "manager.task.assigned"]
@@ -542,7 +560,7 @@ def test_the_supervisor_refuses_a_catalog_its_rules_cannot_work_with(
     shipped = event_catalog()
     catalog = EventCatalog(events=change(shipped.events), schedules=shipped.schedules)
     with pytest.raises(ValueError, match=refusal):
-        Supervisor(graph, catalog, {}, max_runs=1)
+        Supervisor(graph, catalog, FakeTeam({}), max_runs=1)
 
 
 @pytest.mark.parametrize(
