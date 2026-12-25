@@ -12,7 +12,12 @@ from conftest import LOCAL, Start, control_plane_app
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from kubernetes.config import kube_config
-from pydantic_ai.exceptions import ModelHTTPError, ModelRateLimitError, ModelServerError
+from pydantic_ai.exceptions import (
+    ModelContextWindowExceededError,
+    ModelHTTPError,
+    ModelRateLimitError,
+    ModelServerError,
+)
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ThinkingPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -110,6 +115,7 @@ def test_ping_forwards_role_max_tokens_and_usage(
         pytest.param(ModelRateLimitError, 429, 503, id="rate-limit-is-temporary"),
         pytest.param(None, 401, 502, id="bad-key-is-refused"),
         pytest.param(None, 404, 502, id="unknown-model-is-refused"),
+        pytest.param(ModelContextWindowExceededError, 400, 502, id="prompt-too-long-is-refused"),
     ],
 )
 def test_gateway_errors_map_to_status_without_leaking_body(

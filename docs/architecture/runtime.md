@@ -226,17 +226,20 @@ erDiagram
     }
 ```
 
-The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler, with a deferral plus the deferring agent's own reopened work, or with no such event but one record that ends the flow of the event it answers, when nothing is left to do now (a review that changes nothing, a plan with nothing to assign); records nobody acts on are free besides any of these. A run on an escalation's answer ends as for the event it was asked on. The outcome is checked before the run's code is saved, so a refused run keeps nothing. Runs are all or nothing: a failed run, or one cut off by a halt or a restart, runs again from its start, a failed one a minute later. A run that fails for its agent (an outcome the loop refuses, such as an event routed to nobody, to the supervisor or to the user; work that can't be kept; an unusable model answer; a run too long) is told why on its next attempt, and after three the supervisor gives up: an escalation's asker is answered that there is no answer, a task's work blocks the task for the manager, and anything else is recorded as `supervisor.run.failed`. Other failures, such as the model gateway or the sandbox service being down, run again until they pass. The loop never polls: it wakes on every append and when the next `not_before` comes.
+The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler, with a deferral plus the deferring agent's own reopened work, or with no such event but one record that ends the flow of the event it answers, when nothing is left to do now (a review that changes nothing, a plan with nothing to assign); records nobody acts on are free besides any of these. A run on an escalation's answer ends as for the event it was asked on. The outcome, routes included, is checked inside the run before its code is saved, so a refused run keeps nothing. Runs are all or nothing: a failed run, or one cut off by a halt or a restart, runs again from its start, a failed one a minute later. A run that fails for its agent (an outcome the loop refuses, such as no result or an event routed to nobody, to the supervisor or to the user; work that can't be kept; tool calls the model kept getting wrong; a reply past its length limit; a prompt past the model's context window; too many model requests) is told why on its next attempt, in words the agent can act on. After three such attempts the supervisor gives up: an escalation's asker is answered that nobody could answer, a task's work blocks the task for the manager, and anything else, or an answer or block nobody can take, is recorded as `supervisor.run.given_up`. The counts are kept in memory, so a restart starts them again. Other failures, such as the model gateway or the sandbox service being down, a sandbox lost mid-run or a run past its time limit, run again until they pass. The loop never polls: it wakes on every append and when the next `not_before` comes.
 
 ```mermaid
 flowchart LR
     wake(["append, or the next not_before"]) --> rules["supervisor rules:<br/>halt, resume, draft timeout"]
     rules --> pick["pick rule"]
     pick --> run["handler's run"]
-    run --> check{"outcome valid?"}
-    check -->|"yes"| append["append the outcome,<br/>the event done"]
-    check -->|"no, or the run failed"| retry["event queued again,<br/>due in a minute"]
+    run --> check{"outcome valid?<br/>checked in the run"}
+    check -->|"yes"| save["code saved"] --> append["append the outcome,<br/>the event done"]
+    check -->|"no, or the run failed"| fault{"the agent's fault,<br/>a third time?"}
+    fault -->|"no"| retry["event queued again,<br/>due in a minute"]
+    fault -->|"yes"| gaveup["append what ends it:<br/>an answer, a block or a record"]
     append --> wake
+    gaveup --> wake
 ```
 
 The supervisor's own rules decide a few events in place of a run:
@@ -256,6 +259,7 @@ stateDiagram-v2
     queued --> running: picked
     running --> done: outcome appended
     running --> queued: halted, restarted or failed
+    running --> done: given up after three agent faults
 ```
 
 ```mermaid

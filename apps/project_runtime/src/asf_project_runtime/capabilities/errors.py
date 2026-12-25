@@ -10,7 +10,10 @@ class WorkNotKeptError(ProjectRuntimeError):
 
 
 class WorkOffBranchError(WorkNotKeptError):
-    detail = "The run's last commit doesn't build on the commit it started from; nothing was saved."
+    detail = (
+        "The run's last commit doesn't build on the commit it started from; nothing was saved. "
+        "Commit on top of it; don't reset, rebase or check out other commits."
+    )
 
 
 class ChangedAfterApprovalError(WorkNotKeptError):
@@ -22,3 +25,7 @@ class WorkTooLargeError(WorkNotKeptError):
         "The run's commits are too large to keep, likely installed packages or build output; "
         "nothing was saved."
     )
+
+
+class SandboxLostError(ProjectRuntimeError):
+    detail = "The project's sandbox stopped answering during the run."

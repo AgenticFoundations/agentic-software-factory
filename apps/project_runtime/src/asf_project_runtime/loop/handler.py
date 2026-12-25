@@ -6,19 +6,27 @@ from asf_project_runtime.workgraph.base import Emitted, Event
 SUPERVISOR = "supervisor"
 
 
+class AgentFaultError(Exception):
+    """A run that failed for something its agent did, which another attempt may avoid."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 class Handler(Protocol):
     async def handle(
         self,
         event: Event,
         *,
-        check: Callable[[Sequence[Emitted]], Awaitable[None]],
+        check_outcome: Callable[[Sequence[Emitted]], Awaitable[None]],
         last_failure: str | None,
     ) -> Sequence[Emitted]:
         """What it emits ends the run, all or nothing.
 
-        `check` refuses an outcome the loop won't accept, before the run keeps any work.
-        `last_failure` is why the run's last attempt failed, if it did. Raises `RunFailedError`
-        when the run failed for something its agent did.
+        `check_outcome` refuses an outcome the loop won't accept, before the run keeps any work.
+        `last_failure` is why the run's last attempt failed, if it did. A failure its agent caused
+        is raised with the reason its next attempt is told.
         """
         ...
 

@@ -21,7 +21,7 @@ TASK_QA_BLOCKED = "qa.task.blocked"
 TASK_COMPLETED = "developer.task.completed"
 TASK_BLOCKED = "developer.task.blocked"
 PLAN_COMPLETED = "manager.plan.completed"
-RUN_FAILED = "supervisor.run.failed"
+RUN_GIVEN_UP = "supervisor.run.given_up"
 ESCALATION_RAISED = "any.escalation.raised"
 ESCALATION_ANSWERED = "any.escalation.answered"
 ESCALATION_DEFERRED = "any.escalation.deferred"
@@ -60,7 +60,7 @@ NAMED_EVENTS = frozenset(
         DESIGN_FINALIZED,
         *TASK_EVENTS,
         PLAN_COMPLETED,
-        RUN_FAILED,
+        RUN_GIVEN_UP,
         ESCALATION_RAISED,
         ESCALATION_ANSWERED,
         ESCALATION_DEFERRED,

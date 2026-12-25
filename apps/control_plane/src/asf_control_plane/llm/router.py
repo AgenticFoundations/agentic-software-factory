@@ -3,6 +3,7 @@ from asf_model_client import (
     MaxTokensReachedError,
     ModelAnswerUnusableError,
     ModelTemporarilyUnavailableError,
+    PromptTooLongError,
 )
 from fastapi import APIRouter
 from fastapi.exceptions import RequestValidationError
@@ -30,6 +31,7 @@ router = APIRouter(tags=["llm"])
             MaxTokensReachedError,
             ModelAnswerUnusableError,
             ModelTemporarilyUnavailableError,
+            PromptTooLongError,
         ),
     },
 )

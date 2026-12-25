@@ -11,6 +11,7 @@ from pydantic_ai.workspaces import WorkspaceBackend, WorkspaceRef
 from pydantic_ai_harness.wrap_up_at_limits import wrapped_up_by
 from pydantic_graph import End
 
+from asf_project_runtime.capabilities.errors import SandboxLostError
 from asf_project_runtime.capabilities.repository_workspace import Branch, RepositoryWorkspace
 from asf_project_runtime.repository.base import RepositoryStore
 from asf_project_runtime.run_work import MergeCheck, RunWork
@@ -98,7 +99,13 @@ class ProjectSandbox(AbstractCapability[RunWork]):
         ctx.deps.check_merge = lambda approved: self._check_merge(ctx, approved)
         try:
             result = await handler()
-            await ctx.deps.accept()
+            if (check_outcome := ctx.deps.check_outcome) is not None:
+                # Its agent is told to stop when a tool can't reach the sandbox, so a run without a
+                # result whose sandbox no longer answers failed for the sandbox, not the agent.
+                built = self._built.get(ctx.run_id, [])
+                if not ctx.deps.emitted and built and not await built[0].answers():
+                    raise SandboxLostError
+                await check_outcome(ctx.deps.emitted)
             used = self._checked_out(ctx)
             if ctx.deps.to_merge is not None:
                 commit = await self._workspace(ctx).save_merge(ctx.deps.to_merge)

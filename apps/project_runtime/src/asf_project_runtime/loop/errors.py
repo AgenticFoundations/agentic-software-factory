@@ -8,11 +8,3 @@ class InvalidOutcomeError(ProjectRuntimeError):
         "it answers, with any records nobody acts on; every event it emits is known, and every "
         "one with a handler routes to an agent."
     )
-
-
-class RunFailedError(Exception):
-    """A run that failed for something its agent did, which another attempt may avoid."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason

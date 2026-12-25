@@ -12,8 +12,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from asf_project_runtime.loop import supervisor as supervisor_module
 from asf_project_runtime.loop.catalog import EventCatalog, EventSpec, Schedule, event_catalog
-from asf_project_runtime.loop.errors import RunFailedError
-from asf_project_runtime.loop.handler import Handler
+from asf_project_runtime.loop.handler import AgentFaultError, Handler
 from asf_project_runtime.loop.pick import pick
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
@@ -48,7 +47,7 @@ class FakeAgent:
         self,
         event: Event,
         *,
-        check: Callable[[Sequence[Emitted]], Awaitable[None]],
+        check_outcome: Callable[[Sequence[Emitted]], Awaitable[None]],
         last_failure: str | None,
     ) -> Sequence[Emitted]:
         self.seen.append(event)
@@ -56,7 +55,7 @@ class FakeAgent:
         if self.gate is not None:
             await self.gate.wait()
         outcome = self.reply(event)
-        await check(outcome)
+        await check_outcome(outcome)
         return outcome
 
 
@@ -408,54 +407,78 @@ async def test_an_agent_waiting_on_its_escalation_takes_only_the_reply(
 
 
 BROKE = "It broke."
+GAVE_UP = f"failed 3 times; the last one: {BROKE}"
 
 
 def failing(_event: Event) -> Sequence[Emitted]:
-    raise RunFailedError(BROKE)
+    raise AgentFaultError(BROKE)
 
 
+@pytest.fixture
+def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(supervisor_module, "RETRY_DELAY", timedelta(0))
+
+
+@pytest.mark.usefixtures("quick_retries")
 @pytest.mark.parametrize(
-    ("emitted", "agent", "ending"),
+    ("emitted", "emitted_by", "agent", "ending"),
     [
         pytest.param(
             Emitted("any.escalation.raised", payload={"to": "qa"}),
+            "product-manager",
             "qa",
-            "any.escalation.answered",
+            ("any.escalation.answered", "product-manager", "Nobody could answer"),
             id="an-escalation-is-answered-for-its-asker",
         ),
-        pytest.param(assigned("t1"), "developer-1", "developer.task.blocked", id="a-task-blocks"),
+        pytest.param(
+            Emitted("any.escalation.raised", payload={"to": "qa"}),
+            "an-agent-since-removed",
+            "qa",
+            ("supervisor.run.given_up", None, GAVE_UP),
+            id="an-escalation-whose-asker-left-is-recorded",
+        ),
+        pytest.param(
+            assigned("t1"),
+            "manager",
+            "developer-1",
+            (
+                "developer.task.blocked",
+                "manager",
+                f"developer-1's runs on manager.task.assigned {GAVE_UP}",
+            ),
+            id="a-task-blocks-for-the-manager",
+        ),
         pytest.param(
             Emitted("pm.requirements.finalized"),
+            "product-manager",
             "architect",
-            "supervisor.run.failed",
+            ("supervisor.run.given_up", None, GAVE_UP),
             id="anything-else-is-recorded",
         ),
     ],
 )
 async def test_a_run_that_keeps_failing_is_given_up_on_and_its_waiter_told(
     graph: SqliteWorkGraph,
-    monkeypatch: pytest.MonkeyPatch,
     emitted: Emitted,
+    emitted_by: str,
     agent: str,
-    ending: str,
+    ending: tuple[str, str | None, str],
 ) -> None:
-    monkeypatch.setattr(supervisor_module, "RETRY_DELAY", timedelta(0))
+    ending_type, handler, text = ending
     fails = FakeAgent(failing)
     async with work_loop(graph, {agent: fails}) as loop:
-        (event,) = await loop.emit(emitted)
-        (ended,) = await loop.wait_for(ending)
+        (event,) = await loop.emit(emitted, emitted_by=emitted_by)
+        (ended,) = await loop.wait_for(ending_type)
         await loop.wait_done(event.id)
     assert fails.last_failures == [None, BROKE, BROKE]
-    assert f"failed 3 times; the last time: {BROKE}" in json.dumps(dict(ended.payload))
-    assert ended.task == event.task
-    if ending == "any.escalation.answered":
-        assert (ended.payload["reply_to"], ended.handler) == (event.id, "product-manager")
+    assert text in json.dumps(dict(ended.payload))
+    assert (ended.task, ended.handler) == (event.task, handler)
 
 
+@pytest.mark.usefixtures("quick_retries")
 async def test_a_run_failing_for_its_infrastructure_runs_again_until_it_passes(
-    graph: SqliteWorkGraph, monkeypatch: pytest.MonkeyPatch
+    graph: SqliteWorkGraph,
 ) -> None:
-    monkeypatch.setattr(supervisor_module, "RETRY_DELAY", timedelta(0))
     calls: list[Event] = []
 
     def flaky(event: Event) -> Sequence[Emitted]:

@@ -6,6 +6,7 @@ from asf_model_client import (
     MaxTokensReachedError,
     ModelAnswerUnusableError,
     ModelTemporarilyUnavailableError,
+    PromptTooLongError,
 )
 
 from asf_control_plane.agents.errors import (
@@ -62,6 +63,7 @@ STATUS_CODES: problems.StatusCodes = {
     GatewayRejectedError: 502,
     MaxTokensReachedError: 502,
     ModelAnswerUnusableError: 502,
+    PromptTooLongError: 502,
     ResourcesNotStartingError: 502,
     ResourcesRejectedError: 502,
     SandboxServiceRejectedError: 502,

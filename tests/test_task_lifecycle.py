@@ -3,8 +3,8 @@
 import asyncio
 import json
 import re
-from collections.abc import Callable, Sequence
-from dataclasses import replace
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,19 +12,29 @@ from typing import Any
 import pytest
 import yaml
 from asf_contracts.agents import PublishedAgent
-from asf_model_client import ModelAnswerUnusableError
 from asf_project_runtime.agents.agent_registry import AgentRegistry
+from asf_project_runtime.capabilities.errors import SandboxLostError
 from asf_project_runtime.engine.engine import Engine, build_agent
 from asf_project_runtime.loop.catalog import event_catalog
-from asf_project_runtime.loop.errors import InvalidOutcomeError, RunFailedError
+from asf_project_runtime.loop.errors import InvalidOutcomeError
+from asf_project_runtime.loop.handler import AgentFaultError
 from asf_project_runtime.loop.supervisor import Supervisor
-from asf_project_runtime.loop.team import ProjectTeam
+from asf_project_runtime.loop.team import NO_RESULT, TOOLS_MISUSED, ProjectTeam
 from asf_project_runtime.repository.files import FileRepositoryStore
 from asf_project_runtime.run_work import RunWork
+from asf_project_runtime.sandboxes.errors import SandboxStoppedAnsweringError
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
 from asf_project_runtime.workgraph.board import board
 from asf_project_runtime.workgraph.sqlite import SqliteWorkGraph
-from conftest import capabilities_in, project_runtime_app, replying, scripted, tool_registry
+from conftest import (
+    ClosingLocalWorkspace,
+    FakeSandboxRunner,
+    capabilities_in,
+    project_runtime_app,
+    replying,
+    scripted,
+    tool_registry,
+)
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
 from pydantic_ai.messages import (
@@ -35,6 +45,10 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.workspaces import (
+    WorkspaceError,
+    WorkspaceRef,
+)
 from pydantic_ai_harness.conversation_store import SqliteConversationStore
 
 TASK = {
@@ -462,8 +476,59 @@ async def test_a_run_that_doesnt_finish_keeps_none_of_its_work(
         attended=False,
     )
     with pytest.raises(error):
-        await built.run("Go.", deps=replace(on("manager.task.assigned", {}), check=refuse))
+        await built.run("Go.", deps=replace(on("manager.task.assigned", {}), check_outcome=refuse))
     assert await store.head("task/t1") is None
+
+
+class LosableSandbox(ClosingLocalWorkspace):
+    def __init__(self, root: Path, closed: list[bool], lost: asyncio.Event) -> None:
+        super().__init__(root, closed)
+        self._lost = lost
+
+    async def exists(self, path: str) -> bool:
+        self._answer()
+        return await super().exists(path)
+
+    async def read_bytes(self, path: str) -> bytes:
+        self._answer()
+        return await super().read_bytes(path)
+
+    def _answer(self) -> None:
+        if self._lost.is_set():
+            raise WorkspaceError(SandboxStoppedAnsweringError.detail)
+
+
+@dataclass
+class LosableSandboxRunner(FakeSandboxRunner):
+    lost: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def workspace(self, last_used: WorkspaceRef | None) -> LosableSandbox:
+        self.asked.append(last_used)
+        self.root.mkdir(parents=True, exist_ok=True)
+        return LosableSandbox(self.root, self.closed, self.lost)
+
+
+async def test_a_run_ending_without_a_result_once_its_sandbox_is_lost_fails_for_the_sandbox(
+    tmp_path: Path,
+) -> None:
+    runner = LosableSandboxRunner(tmp_path / "sandbox")
+
+    def lose_it_then_stop(messages: list[ModelMessage], _info: AgentInfo) -> str | ToolCallPart:
+        if len(messages) > 1:
+            return "The sandbox wasn't available."
+        runner.lost.set()
+        return ToolCallPart("read_file", {"path": "README.md"})
+
+    built = build_agent(
+        replying(lose_it_then_stop),
+        tool_registry(tmp_path / "events.sqlite"),
+        capabilities_in(tmp_path, runner),
+        PublishedAgent.model_validate(member(1, "manager", [], ["code_read"])),
+        attended=False,
+    )
+    work = replace(on("architect.design.finalized", {}, None), check_outcome=refuse)
+    with pytest.raises(SandboxLostError):
+        await built.run("Go.", deps=work)
 
 
 async def test_a_completion_run_again_after_its_merge_completes_on_main(tmp_path: Path) -> None:
@@ -484,23 +549,50 @@ async def test_a_completion_run_again_after_its_merge_completes_on_main(tmp_path
     assert await store.head("main") == approved
 
 
+async def accept(_outcome: Sequence[Emitted]) -> None:
+    pass
+
+
+@pytest.mark.parametrize(
+    ("script", "check_outcome", "told"),
+    [
+        pytest.param(
+            lambda _role, _prompt, _results: ToolCallPart("no_such_tool", {}),
+            accept,
+            TOOLS_MISUSED,
+            id="tools-misused",
+        ),
+        pytest.param(
+            lambda _role, _prompt, results: (
+                ToolCallPart("submit_for_review", REVIEW) if results else commit("form")
+            ),
+            refuse,
+            NO_RESULT,
+            id="outcome-refused-before-its-work-is-kept",
+        ),
+    ],
+)
 async def test_an_agent_fault_fails_the_run_and_its_next_attempt_is_told_why(
     tmp_path: Path,
+    script: Script,
+    check_outcome: Callable[[Sequence[Emitted]], Awaitable[None]],
+    told: str,
 ) -> None:
     definitions = tmp_path / "agents.yaml"
     definitions.write_text(yaml.safe_dump(TEAM))
     graph = SqliteWorkGraph(tmp_path / "events.sqlite")
     prompts: list[str] = []
 
-    def unusable(_role: str, prompt: str, _results: list[str]) -> ToolCallPart:
+    def recorded(role: str, prompt: str, results: list[str]) -> ToolCallPart | None:
         prompts.append(prompt)
-        return ToolCallPart("no_such_tool", {})
+        return script(role, prompt, results)
 
-    team = ProjectTeam(AgentRegistry(definitions, engine(tmp_path, unusable)), graph)
-    handler = team.handler("manager-1")
+    team = ProjectTeam(AgentRegistry(definitions, engine(tmp_path, recorded)), graph)
+    handler = team.handler("developer-1")
     assert handler is not None
-    (event,) = await graph.append([NewEvent("architect.design.finalized", "architect-1", None)])
-    with pytest.raises(RunFailedError) as failed:
-        await handler.handle(event, check=refuse, last_failure="It broke.")
-    assert failed.value.reason == ModelAnswerUnusableError.detail
-    assert prompts[0].endswith("Your last attempt at this failed, so avoid it: It broke.")
+    (event,) = await graph.append([new("manager.task.assigned", "t1", "developer-1")])
+    with pytest.raises(AgentFaultError) as failed:
+        await handler.handle(event, check_outcome=check_outcome, last_failure="It broke.")
+    assert failed.value.reason == told
+    assert prompts[0].endswith("Your last attempt at this failed. It broke.")
+    assert await FileRepositoryStore(tmp_path / "repository").head("task/t1") is None

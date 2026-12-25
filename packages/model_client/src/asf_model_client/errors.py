@@ -6,6 +6,7 @@ from asf_http.problems import ServiceError
 from pydantic_ai.exceptions import (
     ModelAPIError,
     ModelConnectionError,
+    ModelContextWindowExceededError,
     ModelHTTPError,
     ModelRateLimitError,
     ModelRequestTimeout,
@@ -37,7 +38,11 @@ class ModelAnswerUnusableError(ServiceError):
 
 
 class GatewayRejectedError(ServiceError):
-    detail = "The gateway rejected the request: bad key, unknown model alias or prompt too long."
+    detail = "The gateway rejected the request, such as for a bad key or an unknown model alias."
+
+
+class PromptTooLongError(ServiceError):
+    detail = "The prompt is longer than the model's context window."
 
 
 class ModelTemporarilyUnavailableError(ServiceError):
@@ -63,6 +68,8 @@ def translate_model_errors() -> Iterator[None]:
             status_code=exc.status_code if isinstance(exc, ModelHTTPError) else None,
             provider_error_code=exc.provider_error_code,
         )
+        if isinstance(exc, ModelContextWindowExceededError):
+            raise PromptTooLongError from exc
         if isinstance(exc, TEMPORARY_ERRORS):
             raise ModelTemporarilyUnavailableError from exc
         raise GatewayRejectedError from exc

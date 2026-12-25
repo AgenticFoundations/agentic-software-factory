@@ -3,18 +3,34 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict
 from uuid import uuid4
 
-from asf_model_client import MaxTokensReachedError, ModelAnswerUnusableError
-from pydantic_ai.exceptions import RunTimedOut, UsageLimitExceeded
+from asf_model_client import MaxTokensReachedError, ModelAnswerUnusableError, PromptTooLongError
+from pydantic_ai.exceptions import UsageLimitExceeded
 
 from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
 from asf_project_runtime.capabilities.errors import WorkNotKeptError
 from asf_project_runtime.engine.engine import RunRequest
-from asf_project_runtime.loop.errors import RunFailedError
-from asf_project_runtime.loop.handler import SUPERVISOR, Handler
+from asf_project_runtime.loop.errors import InvalidOutcomeError
+from asf_project_runtime.loop.handler import SUPERVISOR, AgentFaultError, Handler
 from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, Event, WorkGraph
 from asf_project_runtime.workgraph.board import find_task
 from asf_project_runtime.workgraph.event_types import REQUIREMENTS_FINALIZED
+
+# What an agent's next attempt is told of a failure it caused, in words it can act on.
+NO_RESULT = "It didn't end with exactly one result from your tools; end this run by recording one."
+TOOLS_MISUSED = (
+    "It kept calling tools that don't exist, or with arguments they refused; call only your "
+    "tools, with the arguments they describe."
+)
+REPLY_CUT_OFF = (
+    "A reply was cut off at its length limit; keep replies and tool calls short, and write a "
+    "large file in several smaller edits."
+)
+CONTEXT_FULL = (
+    "It outgrew the model's context; keep command output short, filtering it with grep, head or "
+    "tail."
+)
+TOO_MANY_STEPS = "It made too many model requests; finish in fewer steps."
 
 
 class ProjectTeam:
@@ -37,9 +53,6 @@ class ProjectTeam:
         return None if found is None else AgentHandler(found, self._graph, self.resolve)
 
 
-RUN_TOO_LONG = "The run took too long or made too many model requests; finish in fewer steps."
-
-
 class AgentHandler:
     def __init__(
         self, agent: ServedAgent, graph: WorkGraph, resolve: Callable[[str], str | None]
@@ -52,13 +65,13 @@ class AgentHandler:
         self,
         event: Event,
         *,
-        check: Callable[[Sequence[Emitted]], Awaitable[None]],
+        check_outcome: Callable[[Sequence[Emitted]], Awaitable[None]],
         last_failure: str | None,
     ) -> Sequence[Emitted]:
-        run_work = RunWork(event=event, resolve=self._resolve, check=check)
+        run_work = RunWork(event=event, resolve=self._resolve, check_outcome=check_outcome)
         prompt = await self._prompt(event)
         if last_failure is not None:
-            prompt += f"\n\nYour last attempt at this failed, so avoid it: {last_failure}"
+            prompt += f"\n\nYour last attempt at this failed. {last_failure}"
         try:
             run = await self._agent.start_run(
                 RunRequest(
@@ -73,11 +86,23 @@ class AgentHandler:
             )
             async for _ in run:
                 pass
-        except (WorkNotKeptError, ModelAnswerUnusableError, MaxTokensReachedError) as exc:
-            raise RunFailedError(exc.detail) from exc
-        except (RunTimedOut, UsageLimitExceeded) as exc:
-            raise RunFailedError(RUN_TOO_LONG) from exc
-        return run_work.emitted
+            # Again for an agent without the project's code, whose run nothing checked.
+            await check_outcome(run_work.emitted)
+        except WorkNotKeptError as exc:
+            reason = exc.detail
+        except InvalidOutcomeError:
+            reason = NO_RESULT
+        except ModelAnswerUnusableError:
+            reason = TOOLS_MISUSED
+        except MaxTokensReachedError:
+            reason = REPLY_CUT_OFF
+        except PromptTooLongError:
+            reason = CONTEXT_FULL
+        except UsageLimitExceeded:
+            reason = TOO_MANY_STEPS
+        else:
+            return run_work.emitted
+        raise AgentFaultError(reason)
 
     async def _prompt(self, event: Event) -> str:
         lines = [f"Event {event.id} arrived for you: {event.type}, from {event.emitted_by}."]
