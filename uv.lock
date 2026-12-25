@@ -471,6 +471,8 @@ version = "0.0.0"
 source = { editable = "apps/project_runtime" }
 dependencies = [
     { name = "ag-ui-protocol" },
+    { name = "alembic" },
+    { name = "anyio" },
     { name = "asf-contracts" },
     { name = "asf-http" },
     { name = "asf-logging" },
@@ -483,6 +485,8 @@ dependencies = [
     { name = "pydantic-ai-harness", extra = ["opensandbox", "repair-tool-arguments", "skills"] },
     { name = "pydantic-ai-slim", extra = ["ag-ui"] },
     { name = "pydantic-settings" },
+    { name = "pyyaml" },
+    { name = "sqlalchemy" },
     { name = "structlog" },
     { name = "uvicorn" },
 ]
@@ -490,6 +494,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "ag-ui-protocol" },
+    { name = "alembic" },
+    { name = "anyio" },
     { name = "asf-contracts", editable = "packages/contracts" },
     { name = "asf-http", editable = "packages/http" },
     { name = "asf-logging", editable = "packages/logging" },
@@ -502,6 +508,8 @@ requires-dist = [
     { name = "pydantic-ai-harness", extras = ["opensandbox", "repair-tool-arguments", "skills"], specifier = "==0.81.0" },
     { name = "pydantic-ai-slim", extras = ["ag-ui"], specifier = "==2.81.0" },
     { name = "pydantic-settings" },
+    { name = "pyyaml" },
+    { name = "sqlalchemy" },
     { name = "structlog" },
     { name = "uvicorn" },
 ]

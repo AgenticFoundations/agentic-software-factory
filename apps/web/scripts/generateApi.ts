@@ -97,26 +97,26 @@ function writeInteractionTools(openApiFile: string): void {
   );
 }
 
-// The UI reaches a runtime only through the control plane's forward, so its paths are rewritten to it.
+// The UI reaches a runtime only through the control plane's forward, which reaches its public
+// routes alone, so only those are kept, at the paths the forward serves them on.
 function forwardRuntimePaths(openApiFile: string): void {
   const spec = JSON.parse(readFileSync(openApiFile, "utf8")) as RuntimeOpenApi;
   spec.paths = Object.fromEntries(
-    Object.entries(spec.paths).map(([route, operations]) => {
-      if (!route.startsWith(RUNTIME_PREFIX)) {
-        throw new Error(`Runtime route ${route} is not public.`);
-      }
-      const forwarded = Object.fromEntries(
-        Object.entries(operations).map(([method, operation]) => [
-          method,
-          {
-            ...operation,
-            parameters: [PROJECT_ID, ...(operation.parameters ?? [])],
-            responses: withoutItemSchemas(operation.responses),
-          },
-        ]),
-      );
-      return [FORWARD_PREFIX + route.slice(RUNTIME_PREFIX.length), forwarded];
-    }),
+    Object.entries(spec.paths)
+      .filter(([route]) => route.startsWith(RUNTIME_PREFIX))
+      .map(([route, operations]) => {
+        const forwarded = Object.fromEntries(
+          Object.entries(operations).map(([method, operation]) => [
+            method,
+            {
+              ...operation,
+              parameters: [PROJECT_ID, ...(operation.parameters ?? [])],
+              responses: withoutItemSchemas(operation.responses),
+            },
+          ]),
+        );
+        return [FORWARD_PREFIX + route.slice(RUNTIME_PREFIX.length), forwarded];
+      }),
   );
   writeFileSync(openApiFile, JSON.stringify(spec));
 }

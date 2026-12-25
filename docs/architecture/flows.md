@@ -18,7 +18,7 @@ sequenceDiagram
     CP-->>User: 201 project (creating) + Location
     R->>DB: read projects due for an attempt
     R->>K8s: apply namespace asf-<slug> (security labels, deny-all network)
-    R->>K8s: apply llm-gateway and sandbox-service Secrets, network policies (control plane in; gateway and sandbox service out)
+    R->>K8s: apply llm-gateway and sandbox-service Secrets, network policies (control plane in, gateway and sandbox service out)
     R->>K8s: apply ConfigMap runtime-config (the project's agents, permission policies and settings)
     R->>K8s: apply volume claim data (the runtime's data, kept until the project is deleted)
     R->>K8s: apply runtime (Deployment + Service), image asf-runtime:<harness_version>
@@ -111,7 +111,7 @@ sequenceDiagram
     User->>CP: POST /projects/{id}/stop (active only)
     CP->>DB: state = stopping
     CP-->>User: 200 project (stopping)
-    R->>RT: halt agents (planned)
+    R->>RT: POST /halt (planned)
     R->>SBX: remove the project's sandboxes
     R->>DB: state = stopped
     Note over RT: runtime keeps running,<br/>so chat history stays readable
@@ -119,6 +119,7 @@ sequenceDiagram
     CP->>DB: state = starting
     CP-->>User: 200 project (starting)
     R->>SBX: create max_sandboxes sandboxes, tagged with the project
+    R->>RT: POST /resume (planned)
     R->>DB: state = active
 ```
 

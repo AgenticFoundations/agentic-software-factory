@@ -1,26 +1,39 @@
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from asf_model_client import build_model, load_config
 from fastapi import Depends
 from pydantic_ai.conversation_store import ConversationStore
 from pydantic_ai.models import Model
+from pydantic_ai.models.concurrency import ConcurrencyLimitedModel
 from pydantic_ai_harness.conversation_store import SqliteConversationStore
 
 from asf_project_runtime.agents.agent_registry import AgentRegistry
 from asf_project_runtime.capabilities.capability_registry import CapabilityRegistry
 from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.engine.engine import Engine
+from asf_project_runtime.loop.catalog import event_catalog
+from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.sandboxes.opensandbox import OpenSandboxRunner
-from asf_project_runtime.settings import AgentSettings, ChatSettings, SandboxServiceSettings
+from asf_project_runtime.settings import (
+    AgentSettings,
+    ConcurrencySettings,
+    DataSettings,
+    SandboxServiceSettings,
+)
 from asf_project_runtime.tools.catalog import project_tools
 from asf_project_runtime.tools.tool_registry import ToolRegistry
+from asf_project_runtime.workgraph.base import WorkGraph
+from asf_project_runtime.workgraph.sqlite import SqliteWorkGraph
 
 CONVERSATIONS_FILE = "conversations.sqlite"
+EVENTS_FILE = "events.sqlite"
 
 
 def model() -> Model:
     # Missing gateway settings fail startup, so the runtime never reports healthy without them.
-    return build_model(load_config())
+    limit = ConcurrencySettings.model_validate({}).max_model_requests_at_once
+    return ConcurrencyLimitedModel(build_model(load_config()), limiter=limit)
 
 
 ModelDep = Annotated[Model, Depends(model, scope="lifespan")]
@@ -45,7 +58,7 @@ CapabilitiesDep = Annotated[CapabilityRegistry, Depends(capability_registry, sco
 def conversation_store() -> ConversationStore:
     # A missing data path fails startup, rather than conversations being lost.
     return SqliteConversationStore(
-        database=ChatSettings.model_validate({}).data_path / CONVERSATIONS_FILE
+        database=DataSettings.model_validate({}).data_path / CONVERSATIONS_FILE
     )
 
 
@@ -66,3 +79,24 @@ def agent_registry(engine: EngineDep) -> AgentRegistry:
 
 
 AgentRegistryDep = Annotated[AgentRegistry, Depends(agent_registry, scope="lifespan")]
+
+
+def work_graph() -> WorkGraph:
+    return SqliteWorkGraph(DataSettings.model_validate({}).data_path / EVENTS_FILE)
+
+
+async def supervisor(
+    graph: Annotated[WorkGraph, Depends(work_graph, scope="lifespan")],
+) -> AsyncIterator[Supervisor]:
+    # Agents handle no events yet; until they do, only the halt, resume and draft rules run.
+    supervisor = Supervisor(
+        graph,
+        event_catalog(),
+        handlers={},
+        max_runs=ConcurrencySettings.model_validate({}).max_runs_at_once,
+    )
+    async with supervisor.running():
+        yield supervisor
+
+
+SupervisorDep = Annotated[Supervisor, Depends(supervisor, scope="lifespan")]

@@ -13,6 +13,7 @@ from pydantic_ai.messages import (
     ModelResponse,
 )
 from pydantic_ai.models import Model
+from pydantic_ai.models.concurrency import ConcurrencyLimitedModel
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 
@@ -58,8 +59,9 @@ def test_the_model_comes_from_the_environment(
     monkeypatch.setenv("ASF_LLM_BASE_URL", "http://gateway.invalid/v1")
     monkeypatch.setenv("ASF_LLM_API_KEY", "test-key")
     model = dependencies.model()
-    assert isinstance(model, OpenAIChatModel)
-    assert model.model_name == "model-a"
+    assert isinstance(model, ConcurrencyLimitedModel)
+    assert isinstance(model.wrapped, OpenAIChatModel)
+    assert model.wrapped.model_name == "model-a"
 
 
 def test_missing_gateway_settings_fail_startup_without_echoing_the_key(

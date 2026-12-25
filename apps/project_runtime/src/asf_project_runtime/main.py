@@ -4,7 +4,7 @@ from asf_http.request_logging import add_request_logging, bind_path_params
 from asf_logging.config import configure_logging
 from fastapi import APIRouter, Depends, FastAPI
 
-from asf_project_runtime.api import agents, chats, health
+from asf_project_runtime.api import agents, chats, health, loop
 from asf_project_runtime.api.openapi import add_interaction_schemas
 from asf_project_runtime.api.responses import STATUS_CODES
 from asf_project_runtime.settings import LogSettings
@@ -29,11 +29,13 @@ def create_app() -> FastAPI:
         servers=SERVERS,
         openapi_tags=[
             {"name": "public", "description": "What any user of the project may call."},
+            {"name": "work loop", "description": "The agents' work, for the control plane."},
         ],
         dependencies=[Depends(bind_path_params)],
     )
     add_request_logging(app)
     add_problem_handlers(app, STATUS_CODES)
     app.include_router(public)
+    app.include_router(loop.router)
     add_interaction_schemas(app)
     return app
