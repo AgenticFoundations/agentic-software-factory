@@ -16,7 +16,7 @@ An agent is a PydanticAI `Agent` built from its definition: its system prompt as
 
 - **Capabilities** each bring a fixed set of tools under the tools' own names:
   - `chat` (`ask_user_question`): the Harness `AskUser`, multiple-choice questions to the user, carried out by the user's client. A call ends the run with the call open, and the client sends the user's answer, an `AskUserResponse` as JSON, as the tool's result in its next turn; a tool message with `error` declines. The runtime checks the answer against the open question (only options offered, one pick for a single-select question) before the model sees it, and refuses one that doesn't fit. A client can't add tools of its own.
-  - `code_write` (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`, `shell`): the Harness `Coder`, with its coding guidance and its safeguards for long runs (old tool results cleared at 70% of the model's context window, taken as 200,000 tokens for a model the Harness doesn't know, such as our gateway alias; malformed tool calls repaired, loops noticed, a final answer at the last allowed step). A run with `chat` is told to ask only when a choice is really the user's; any other is told nobody will answer and to work on its own. `code_read` (`read_file`, `list_files`, `grep`) is the read-only case, the Harness `FileSystem` in read-only mode; a definition lists one of the two. Both work in one of the project's sandboxes. The run's workspace comes through the `SandboxRunner` interface and is closed when the run ends. The sandbox is found and attached on first use: a run continues in the sandbox its conversation last used while that one is ready, and otherwise takes the project's oldest ready one. A run that never touches it never asks the sandbox service, and a sandbox that is missing or fails fails only the tool call, which the agent reads like any other result. The agent loop and the routes never see sandboxes.
+  - `code_write` (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`, `shell`, `search_work_log`, `read_work_log`): the Harness `Coder`, with its coding guidance and its safeguards for long runs (old tool results cleared at 70% of the model's context window, taken as 200,000 tokens for a model the Harness doesn't know, such as our gateway alias; malformed tool calls repaired, loops noticed, a final answer at the last allowed step), plus a log of every tool result the model can search again after it was cleared, and a check that a run which edited code ran a passing check after its last edit. A run with `chat` is told to ask only when a choice is really the user's; any other is told nobody will answer and to work on its own, and is reminded every few steps to end with the tool that records its result. `code_read` (`read_file`, `list_files`, `grep`) is the read-only case, the Harness `FileSystem` in read-only mode; a definition lists one of the two. Both work in one of the project's sandboxes, on the project's code (see [Code](#code)); a run without `chat` also reads the repository's own instruction files (`AGENTS.md`). The run's workspace comes through the `SandboxRunner` interface and is closed when the run ends. The sandbox is found and attached on first use: a run continues in the sandbox its conversation last used while that one is ready, and otherwise takes the project's oldest ready one. A chat turn that never touches it never asks the sandbox service, and a sandbox that is missing or fails fails only the tool call, which the agent reads like any other result. The agent loop and the routes never see sandboxes.
 - **Tools** are single tools, one per registry entry, so a definition can pick them one by one: `get_current_time`, the event tools, which either end the run with its one result (`submit_design`, `approve_design`, `raise_escalation`, ...) or add events without ending it (`record_requirements_draft`, `finalize_requirements`, `open_question`, `resolve_question`), and `list_open_questions`. An event tool doesn't write to the work graph: it adds the event to the run's `RunWork`, which also holds the event the run is on. Its events count only once the run is saved. Mistakes, such as a second result or an escalation to someone the project doesn't have, are refused inside the run, so the model corrects them there. A definition may give a tool another name or description; the model sees those, and its calls still reach the tool.
 - **Skills** (each for one kind of job, such as `write-requirements` or `verify-change`) are instructions an agent loads only when it needs them, so its system prompt stays short. Each is a folder with a `SKILL.md` (the Agent Skills format) that ships in the runtime image, so what an agent loads is always what its harness runs; the definition only names which ones the agent gets. The Harness `Skills` capability offers the agent only those: the model sees each one's name and description in its instructions and loads one with `load_capability`, after which its text stays in the conversation. Skills are read from the runtime's own files, never the sandbox, so a project's code can't add or change one. Skills adapted from public projects keep their licence in a `LICENSE.txt` beside the `SKILL.md`.
 
@@ -67,6 +67,7 @@ The runtime talks to roles, not products. Each role has exactly one adapter file
 |---|---|
 | **Sandbox service** — where the project's commands run | OpenSandbox |
 | **Work graph** — the events the agents talk through | An events table in SQLite (SQLAlchemy, Alembic) |
+| **Repository store** — the project's code, kept apart from sandboxes | Git bundles on the data volume |
 | **Agent framework** | PydanticAI + Pydantic AI Harness |
 
 ```mermaid
@@ -76,10 +77,11 @@ flowchart LR
         rt -->|"agent workspaces via SandboxRunner"| obs["OpenSandboxRunner"]
         rt -->|"conversations"| conv[("SQLite<br/>data volume")]
         rt -->|"events via WorkGraph"| events[("SQLite<br/>data volume")]
+        rt -->|"code via RepositoryStore"| bundles[("git bundles<br/>data volume")]
     end
     rt -->|"model calls"| gw[(LLM gateway)]
     obs -->|"SDK and workspace backend"| sbs["Sandbox service"]
-    sbs --> sbx["Sandbox<br/>/workspace: the agent's files<br/>sandbox image"]
+    sbs --> sbx["Sandbox<br/>/workspace: the run's branch checked out<br/>sandbox image"]
     sbx -.->|"clone, push (planned)"| gh[(GitHub)]
 ```
 
@@ -127,16 +129,30 @@ classDiagram
     }
     class ProjectSandbox {
         <<capability>>
-        +get_workspace(ref)
+        +get_workspace(ref) RepositoryWorkspace
         +wrap_run()
     }
+    class RepositoryWorkspace {
+        +branch
+        +save() commit
+    }
+    class RepositoryStore {
+        <<interface>>
+        +head(branch) commit
+        +bundle(commit) bytes
+        +save(branch, commit, bundle, parent)
+    }
+    class FileRepositoryStore
     SandboxRunner <|.. OpenSandboxRunner : implements
+    RepositoryStore <|.. FileRepositoryStore : implements
     CapabilityRegistry --> ChatCapability : builds
     CapabilityRegistry --> CodeReadCapability : builds
     CapabilityRegistry --> CodeWriteCapability : builds
     CodeReadCapability --> ProjectSandbox : includes
     CodeWriteCapability --> ProjectSandbox : includes
     ProjectSandbox --> SandboxRunner : depends on
+    ProjectSandbox --> RepositoryWorkspace : hands out
+    RepositoryWorkspace --> RepositoryStore : checks out and saves
     AgentRegistry --> ServedAgent : hands out
     ServedAgent --> Engine : runs on
     Engine --> ToolRegistry : resolves tools
@@ -146,11 +162,36 @@ classDiagram
     dependencies --> ToolRegistry : creates
     dependencies --> CapabilityRegistry : creates
     dependencies --> OpenSandboxRunner : creates
+    dependencies --> FileRepositoryStore : creates
 ```
 
 The runtime talks to sandboxes only through the `SandboxRunner` interface; `api/dependencies.py` is the
 only place that picks the implementation, so moving off OpenSandbox means adding one module and
 changing one line there.
+
+## Code
+
+The runtime keeps the project's code; a sandbox only holds a working copy of it, which can go at any time. The repository store keeps a git bundle for each commit a run saved, holding the history up to it, and each branch's last saved commit. A task's work is on its own branch, `task/<id>`, which starts from main; all other work, such as requirements and design, is on main.
+
+A run checks its branch out on its first use of the sandbox: the store's bundle goes into the sandbox only when the sandbox lacks the commit, and what an earlier run left uncommitted is discarded (ignored files, such as installed packages, stay). A task's sandbox also has `main`, to compare the work with. Once the run ends, what it committed is bundled in the sandbox, read back and saved as the branch's new head, unless another run moved the branch meanwhile; then the run fails and is run again. Every event the run emitted names the commit its work ended at (`commit` in its payload), so the model never types a commit id.
+
+```mermaid
+sequenceDiagram
+    participant R as Run
+    participant W as RepositoryWorkspace
+    participant S as RepositoryStore
+    participant X as Sandbox
+    R->>W: first tool call
+    W->>S: head(branch), head(main)
+    W->>X: git init; fetch the bundle if the commit is missing
+    W->>X: git checkout -B branch commit; git clean
+    R->>X: tools: edit, run, git commit
+    R->>W: run ends
+    W->>X: git bundle create HEAD
+    X-->>W: bundle
+    W->>S: save(branch, commit, bundle, parent)
+    W->>R: events name the commit
+```
 
 ## Layout
 
@@ -269,7 +310,7 @@ An agent's run on an event is a new conversation, kept so it can be read back. I
 
 Chats and the work loop share one limit on model requests at a time (`ASF_MAX_MODEL_REQUESTS_AT_ONCE`); `ASF_MAX_RUNS_AT_ONCE` sets the loop's slots.
 
-## The sandbox image (planned; the control plane still defaults to python:3.12-slim)
+## The sandbox image (planned; the control plane defaults to python:3.12, which has git)
 
 Agents' work runs in sandboxes built from the sandbox image: the OpenSandbox execd server plus the toolchain agents need — git, Python, uv, Node and pnpm, StrictDoc. The image carries no network policy of its own; network policy gives it internet access for package installs and blocks everything internal. Nothing builds or starts a sandbox from this image yet, and the sandbox-to-GitHub edge lands with it.
 

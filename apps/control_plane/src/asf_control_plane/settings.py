@@ -62,7 +62,7 @@ class SandboxServiceSettings(BaseSettings):
     # The Host header to send when the API sits behind an ingress that routes by host name and is
     # reached by another address (development).
     api_host: str | None = None
-    image: str = "python:3.12-slim"
+    image: str = "python:3.12"
     cpu: str = "500m"
     memory: str = "1Gi"
 

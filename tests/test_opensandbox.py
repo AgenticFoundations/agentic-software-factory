@@ -53,7 +53,7 @@ def test_ensure_creates_the_projects_sandboxes_tagged_and_never_expiring(
     assert len(api.live()) == 2
     created = api.created[0]
     assert created["metadata"] == {PROJECT_KEY: str(ref.id), MANAGED_BY: "asf"}
-    assert created["image"] == {"uri": "python:3.12-slim"}
+    assert created["image"] == {"uri": "python:3.12"}
     assert created["timeout"] is None
     assert created["resourceLimits"] == {"cpu": "500m", "memory": "1Gi"}
     assert {r.headers["OPEN-SANDBOX-API-KEY"] for r in api.requests} == {KEY}

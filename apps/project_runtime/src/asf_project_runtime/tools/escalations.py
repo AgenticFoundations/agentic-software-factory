@@ -3,7 +3,7 @@ from typing import Annotated
 from pydantic import Field, JsonValue
 from pydantic_ai import ModelRetry, RunContext
 
-from asf_project_runtime.tools.run_work import RunWork
+from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted
 from asf_project_runtime.workgraph.event_types import ESCALATION_ANSWERED, ESCALATION_RAISED
 

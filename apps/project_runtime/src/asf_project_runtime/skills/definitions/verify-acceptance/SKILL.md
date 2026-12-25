@@ -12,8 +12,8 @@ code, tests or documents.
 ## 1. Read
 
 The task, its acceptance criteria, the requirements in `docs/requirements/` it points to, and the
-design's "Testing and running" section in `docs/design/`. Note the branch you are on, then check
-out the commit named for testing.
+design's "Testing and running" section in `docs/design/`. The task's branch is checked out at
+the commit named for testing.
 
 When you have tested this task before, read your earlier result and the developer's response
 first: accept a pushed-back point when its evidence holds, and run every scenario again.

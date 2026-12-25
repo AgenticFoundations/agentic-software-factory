@@ -5,7 +5,7 @@ from typing import Annotated
 from pydantic import Field, JsonValue
 from pydantic_ai import ModelRetry, RunContext
 
-from asf_project_runtime.tools.run_work import RunWork
+from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, WorkGraph
 from asf_project_runtime.workgraph.event_types import QUESTION_OPENED, QUESTION_RESOLVED
 

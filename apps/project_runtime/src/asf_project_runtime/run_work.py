@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from pydantic_ai import ModelRetry
 
@@ -46,3 +46,7 @@ class RunWork:
         self._ended = True
         self.emitted.append(emitted)
         return RUN_ENDED
+
+    def name_commit(self, commit: str) -> None:
+        """Names on each event the run emitted the commit its work ended at."""
+        self.emitted = [replace(e, payload={**e.payload, "commit": commit}) for e in self.emitted]

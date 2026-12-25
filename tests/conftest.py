@@ -15,7 +15,11 @@ from asf_control_plane.db import create_db_engine
 from asf_control_plane.main import create_app, run_reconciler
 from asf_control_plane.projects.entities import ProjectRecord
 from asf_project_runtime.api import dependencies as runtime_dependencies
+from asf_project_runtime.capabilities.capability_registry import CapabilityRegistry
+from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.main import create_app as create_runtime_app
+from asf_project_runtime.repository.files import FileRepositoryStore
+from asf_project_runtime.sandboxes.base import SandboxRunner
 from asf_project_runtime.tools.catalog import project_tools
 from asf_project_runtime.tools.tool_registry import ToolRegistry
 from asf_project_runtime.workgraph.sqlite import SqliteWorkGraph
@@ -24,6 +28,7 @@ from fastapi.testclient import TestClient
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 from pydantic_ai.workspaces import LocalWorkspaceBackend, WorkspaceRef
+from pydantic_ai_harness.work_log import InMemoryWorkLogStore
 from sqlalchemy import Engine, text, update
 from sqlalchemy.orm import Session
 from testcontainers.community.postgres import PostgresContainer
@@ -184,6 +189,15 @@ class FakeSandboxRunner:
         self.asked.append(last_used)
         self.root.mkdir(parents=True, exist_ok=True)
         return ClosingLocalWorkspace(self.root, self.closed)
+
+
+def fake_capabilities(root: Path, runner: SandboxRunner | None = None) -> CapabilityRegistry:
+    """The project's capabilities, with a sandbox in `root/sandbox` and the code saved apart."""
+    return project_capabilities(
+        runner or FakeSandboxRunner(root / "sandbox"),
+        FileRepositoryStore(root / "repository"),
+        InMemoryWorkLogStore(),
+    )
 
 
 DRAFT_TIMEOUT = timedelta(hours=1)

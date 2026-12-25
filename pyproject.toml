@@ -253,7 +253,7 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Project runtime is layered: api, then chats or the work loop, then agents, then the engine, then tools, capabilities or skills, then interactions, then workgraph or sandboxes"
+name = "Project runtime is layered: api, then chats or the work loop, then agents, then the engine, then tools, capabilities or skills, then interactions or run work, then workgraph, sandboxes or the repository"
 type = "layers"
 containers = ["asf_project_runtime"]
 layers = [
@@ -262,8 +262,8 @@ layers = [
   "(agents)",
   "(engine)",
   "(tools) | (capabilities) | (skills)",
-  "(interactions)",
-  "(workgraph) | (sandboxes)",
+  "(interactions) | (run_work)",
+  "(workgraph) | (sandboxes) | (repository)",
 ]
 
 [[tool.importlinter.contracts]]
@@ -273,10 +273,12 @@ source_modules = ["asf_project_runtime.*"]
 forbidden_modules = [
   "asf_project_runtime.sandboxes.opensandbox",
   "asf_project_runtime.workgraph.sqlite",
+  "asf_project_runtime.repository.files",
 ]
 ignore_imports = [
   "asf_project_runtime.api.dependencies -> asf_project_runtime.sandboxes.opensandbox",
   "asf_project_runtime.api.dependencies -> asf_project_runtime.workgraph.sqlite",
+  "asf_project_runtime.api.dependencies -> asf_project_runtime.repository.files",
 ]
 
 [[tool.importlinter.contracts]]
@@ -292,7 +294,6 @@ forbidden_modules = [
 ignore_imports = [
   "asf_project_runtime.loop.team -> asf_project_runtime.agents.agent_registry",
   "asf_project_runtime.loop.team -> asf_project_runtime.engine.engine",
-  "asf_project_runtime.loop.team -> asf_project_runtime.tools.run_work",
 ]
 
 [[tool.importlinter.contracts]]
@@ -306,7 +307,7 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Only capabilities give agents sandboxes"
+name = "Only capabilities give agents sandboxes and the project's code"
 type = "forbidden"
 source_modules = [
   "asf_project_runtime.chats",
@@ -319,8 +320,11 @@ source_modules = [
   "asf_project_runtime.api.*",
   "asf_project_runtime.main",
 ]
-forbidden_modules = ["asf_project_runtime.sandboxes"]
-ignore_imports = ["asf_project_runtime.api.dependencies -> asf_project_runtime.sandboxes.opensandbox"]
+forbidden_modules = ["asf_project_runtime.sandboxes", "asf_project_runtime.repository"]
+ignore_imports = [
+  "asf_project_runtime.api.dependencies -> asf_project_runtime.sandboxes.opensandbox",
+  "asf_project_runtime.api.dependencies -> asf_project_runtime.repository.files",
+]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
