@@ -83,7 +83,7 @@ class AgentHandler:
             if start < e.id < event.id
             and e.emitted_by == self._agent.definition.name
             and e.task == event.task
-            # A result hands the work on to another agent; records and drafts don't.
+            # A result hands the work on to an agent; records and drafts don't.
             and e.handler not in {None, SUPERVISOR}
         ]
         return mine[-1] if mine else None
