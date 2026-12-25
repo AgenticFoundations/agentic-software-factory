@@ -40,7 +40,8 @@ class CodeWriteCapability(CombinedCapability[Any]):
                     autonomy="high" if attended else "max",
                     max_image_side=None,
                 ),
-                # Documents need no passing check, wherever they are; requirements are StrictDoc.
+                # Documents need no passing check: anything under docs/, and markup anywhere
+                # (`.sdoc` is StrictDoc).
                 RequireVerification(exempt_paths=("docs/*", "*.md", "*.mdx", "*.rst", "*.sdoc")),
                 WorkLog(work_logs),
             ]

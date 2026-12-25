@@ -28,7 +28,7 @@ class RequirementsTools:
             ),
         ],
     ) -> str:
-        """Record a change to a requirements document, once it is committed.
+        """Commit the change first. Records a change to a requirements document.
 
         Unless the user confirms it first, or a newer draft follows, the team starts on it once
         the project's waiting time has passed.
@@ -50,7 +50,7 @@ class RequirementsTools:
             ),
         ],
     ) -> str:
-        """Hand the requirements the user confirmed, once committed, to the team to build."""
+        """Commit the requirements first. Hands those the user confirmed to the team to build."""
         if ctx.deps.event is not None:
             raise ModelRetry(CHAT_ONLY)
         return ctx.deps.add(

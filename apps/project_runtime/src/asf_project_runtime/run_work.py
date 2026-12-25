@@ -48,5 +48,4 @@ class RunWork:
         return RUN_ENDED
 
     def stamp_commit(self, commit: str) -> None:
-        """Puts the commit the run's work ended at on each event it emitted."""
         self.emitted = [replace(e, payload={**e.payload, "commit": commit}) for e in self.emitted]

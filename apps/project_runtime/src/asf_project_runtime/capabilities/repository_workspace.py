@@ -27,46 +27,52 @@ from asf_project_runtime.workgraph.base import Event
 log = structlog.stdlib.get_logger(__name__)
 
 MAIN = "main"
+# Where a working copy finds main, so a task's work can be compared with it. A remote ref: no
+# run's commits ever move it, as they could a branch every working copy shares.
+MAIN_REF = "refs/remotes/origin/main"
 GIT_SECONDS = 120
-# Bundles pass through the runtime's memory whole; past this, the run committed what git
-# shouldn't hold, such as installed packages.
-MAX_BUNDLE_BYTES = 100 * 1024 * 1024
+# Saving holds a bundle in the runtime's memory about twice over, and a chat and a loop run can
+# save at once; past this, the run committed what git shouldn't hold, such as installed packages.
+MAX_BUNDLE_BYTES = 50 * 1024 * 1024
 
 
 @dataclass(frozen=True)
 class Branch:
-    """The branch a run works on: a task's own, which starts from main, or main for all else."""
+    """The branch a run works on, its saved head, and main's.
+
+    A task's own branch starts from main; all other work is on main.
+    """
 
     name: str
     head: str | None
-    main: str | None
+    main_head: str | None
 
     @property
     def start(self) -> str | None:
-        return self.head or self.main
+        return self.head or self.main_head
 
     @classmethod
-    async def for_run(cls, event: Event | None, store: RepositoryStore) -> "Branch":
+    async def for_run(cls, event: Event | None, repository: RepositoryStore) -> "Branch":
         name = f"task/{event.task}" if event is not None and event.task else MAIN
-        head = await store.head(name)
-        return cls(name, head, head if name == MAIN else await store.head(MAIN))
+        head = await repository.head(name)
+        return cls(name, head, head if name == MAIN else await repository.head(MAIN))
 
 
 class RepositoryWorkspace(WrapperWorkspace):
     """The run's own working copy of its branch in the sandbox, made on first use.
 
-    Runs can share a sandbox, so each works in its own folder, a git worktree of the sandbox's one
-    store of commits. A run that never uses the sandbox never waits for it.
+    Runs can share a sandbox, so each works in its own folder, a git worktree of the sandbox's
+    shared repository. A run that never uses the sandbox never waits for it.
     """
 
     def __init__(
-        self, sandbox: SandboxWorkspace, event: Event | None, store: RepositoryStore
+        self, sandbox: SandboxWorkspace, event: Event | None, repository: RepositoryStore
     ) -> None:
         super().__init__(Workspace(sandbox))
         self.checked_out: Branch | None = None
         self._sandbox = sandbox
         self._event = event
-        self._store = store
+        self._repository = repository
         self._name = uuid4().hex
         # Tools may run at once; only the first checks out.
         self._lock = asyncio.Lock()
@@ -92,37 +98,38 @@ class RepositoryWorkspace(WrapperWorkspace):
         await self._check_out()
         return await super().resolve(path, base=base)
 
-    async def save(self) -> str | None:
-        """The commit the run's work ended at, saved as its branch's head when the run made it.
+    async def has_uncommitted_work(self) -> bool:
+        if self.checked_out is None:
+            return False
+        return await (await self._git()).has_uncommitted_work()
 
-        None if the run never checked out, or the branch has no commit yet.
+    async def save(self) -> str | None:
+        """Saves the run's new commit as its branch's head.
+
+        Returns the commit the run ended at, saved or not; None when it never checked out or the
+        branch has no commit.
         """
         branch = self.checked_out
         if branch is None:
             return None
         git = await self._git()
         commit = await git.head()
-        if await git.has_uncommitted_changes():
-            log.warning("work_left_uncommitted", log_id="d41f7a", branch=branch.name)
         if commit is None or commit == branch.start:
             return commit
         if branch.start is not None and not await git.builds_on(branch.start):
             raise WorkOffBranchError
         bundle = f"{git.directory}.bundle"
-        await git.check("-C", git.directory, "bundle", "create", "-q", bundle, "HEAD")
+        await git.run(git.directory, "bundle", "create", "-q", bundle, "HEAD")
         if ((await self.wrapped.stat(bundle)).size or 0) > MAX_BUNDLE_BYTES:
             raise WorkTooLargeError
         data = await self.wrapped.read_bytes(bundle)
-        await self._store.save(branch.name, commit, data, expected_head=branch.head)
+        await self._repository.save(branch.name, commit, data, expected_head=branch.head)
         return commit
 
     async def aclose(self) -> None:
         try:
             if self.checked_out is not None:
-                git = await self._git()
-                # A sandbox gone by now took the folder with it.
-                with suppress(WorkspaceError):
-                    await git.remove_working_copy()
+                await self._remove_working_copy()
         finally:
             await self._sandbox.aclose()
 
@@ -130,13 +137,21 @@ class RepositoryWorkspace(WrapperWorkspace):
         async with self._lock:
             if self.checked_out is not None:
                 return
-            branch = await Branch.for_run(self._event, self._store)
+            branch = await Branch.for_run(self._event, self._repository)
             try:
-                await (await self._git()).check_out(self._store, branch)
-            except ProjectRuntimeError as exc:
-                # Told to the model as the tool's failure; the next use tries again.
-                raise WorkspaceError(exc.detail) from exc
+                await (await self._git()).check_out(self._repository, branch)
+            except (ProjectRuntimeError, WorkspaceError) as exc:
+                # Told to the model as the tool's failure; the next use tries again, in a clean
+                # folder.
+                await self._remove_working_copy()
+                detail = exc.detail if isinstance(exc, ProjectRuntimeError) else str(exc)
+                raise WorkspaceError(detail) from exc
             self.checked_out = branch
+
+    async def _remove_working_copy(self) -> None:
+        # A sandbox gone by now took the folder with it.
+        with suppress(WorkspaceError):
+            await (await self._git()).remove_working_copy()
 
     async def _git(self) -> "_Git":
         root = await self.wrapped.working_dir()
@@ -146,40 +161,32 @@ class RepositoryWorkspace(WrapperWorkspace):
 @dataclass
 class _Git:
     workspace: Workspace
-    # The sandbox's store of commits, which every run's working copy shares.
-    store: str
+    # Every run's working copy shares its commits.
+    bare: str
     directory: str
 
-    async def check_out(self, store: RepositoryStore, branch: Branch) -> None:
-        await self.workspace.make_dir(posixpath.dirname(self.directory))
-        await self.check("init", "-q", "--bare", self.store)
+    async def check_out(self, repository: RepositoryStore, branch: Branch) -> None:
+        runs = posixpath.dirname(self.directory)
+        await self.workspace.make_dir(runs)
+        await self.run(runs, "init", "-q", "--bare", self.bare)
         if branch.start is None:
-            await self.check("init", "-q", "-b", MAIN, self.directory)
+            await self.run(runs, "init", "-q", "-b", MAIN, self.directory)
         else:
-            await self._fetch(store, branch.start)
+            await self._fetch(repository, branch.start)
             # Detached: two runs can work on the same branch, each in its own copy.
-            await self._in_store("worktree", "add", "-q", "--detach", self.directory, branch.start)
-            if branch.name != MAIN and branch.main is not None:
-                # So a task's work can be compared with main.
-                await self._fetch(store, branch.main)
-                await self._in_store("update-ref", f"refs/heads/{MAIN}", branch.main)
-        await self.check("-C", self.directory, "config", "user.name", "ASF agent")
-        await self.check("-C", self.directory, "config", "user.email", "agent@asf.invalid")
-        # A pager would wait for a terminal the agent doesn't have.
-        await self.check("-C", self.directory, "config", "core.pager", "cat")
-        exclude = await self.run(
-            "-C",
-            self.directory,
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-path",
-            "info/exclude",
-        )
-        # The shell tool keeps its logs in the working copy; they aren't the project's.
-        await self.workspace.write_bytes(exclude.stdout.strip(), b".pydantic-ai-harness/\n")
+            await self.run(
+                self.bare, "worktree", "add", "-q", "--detach", self.directory, branch.start
+            )
+        if branch.main_head is not None:
+            await self._fetch(repository, branch.main_head)
+            await self.run(self.bare, "update-ref", MAIN_REF, branch.main_head)
+        await self.run(self.directory, "config", "user.name", "ASF agent")
+        await self.run(self.directory, "config", "user.email", "agent@asf.invalid")
+        # In case the sandbox runs commands in a terminal, where git waits in its pager.
+        await self.run(self.directory, "config", "core.pager", "cat")
 
     async def head(self) -> str | None:
-        result = await self.run("-C", self.directory, "rev-parse", "-q", "--verify", "HEAD")
+        result = await self.probe(self.directory, "rev-parse", "-q", "--verify", "HEAD")
         commit = result.stdout.strip()
         if not commit:
             return None
@@ -187,37 +194,34 @@ class _Git:
             raise GitFailedError
         return commit
 
-    async def has_uncommitted_changes(self) -> bool:
-        status = await self.run("-C", self.directory, "status", "--porcelain", "-uno")
+    async def has_uncommitted_work(self) -> bool:
+        status = await self.probe(self.directory, "status", "--porcelain")
         return bool(status.stdout.strip())
 
     async def builds_on(self, commit: str) -> bool:
-        ancestor = await self.run(
-            "-C", self.directory, "merge-base", "--is-ancestor", commit, "HEAD"
-        )
+        ancestor = await self.probe(self.directory, "merge-base", "--is-ancestor", commit, "HEAD")
         return ancestor.exit_code == 0
 
     async def remove_working_copy(self) -> None:
         await self.workspace.run(["rm", "-rf", self.directory, f"{self.directory}.bundle"])
-        await self.run("-C", self.store, "worktree", "prune")
+        await self.probe(self.bare, "worktree", "prune")
 
-    async def check(self, *args: str) -> None:
-        result = await self.run(*args)
+    async def run(self, where: str, *args: str) -> None:
+        result = await self.probe(where, *args)
         if result.exit_code != 0:
             # The exit code only: git's output can quote the project's files.
             log.warning("git_failed", log_id="5c0e9a", exit_code=result.exit_code)
             raise GitFailedError
 
-    async def run(self, *args: str) -> CommandResult:
-        return await self.workspace.run(["git", *args], timeout=GIT_SECONDS)
+    async def probe(self, where: str, *args: str) -> CommandResult:
+        # Hooks are the project's code: the runtime's own git commands never run them.
+        argv = ["git", "-c", "core.hooksPath=/dev/null", "-C", where, *args]
+        return await self.workspace.run(argv, timeout=GIT_SECONDS)
 
-    async def _in_store(self, *args: str) -> None:
-        await self.check("-C", self.store, *args)
-
-    async def _fetch(self, store: RepositoryStore, commit: str) -> None:
+    async def _fetch(self, repository: RepositoryStore, commit: str) -> None:
         # Sandboxes mostly outlive runs, so most runs find the commit already there.
-        found = await self.run("-C", self.store, "cat-file", "-e", f"{commit}^{{commit}}")
+        found = await self.probe(self.bare, "cat-file", "-e", f"{commit}^{{commit}}")
         if found.exit_code != 0:
             bundle = f"{self.directory}.bundle"
-            await self.workspace.write_bytes(bundle, await store.bundle(commit))
-            await self._in_store("fetch", "-q", bundle)
+            await self.workspace.write_bytes(bundle, await repository.bundle(commit))
+            await self.run(self.bare, "fetch", "-q", bundle)

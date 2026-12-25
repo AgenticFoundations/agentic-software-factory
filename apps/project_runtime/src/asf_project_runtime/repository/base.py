@@ -9,8 +9,8 @@ class RepositoryStore(Protocol):
     """The project's code: each branch's last saved commit, and a git bundle for each.
 
     It is the code's lasting copy; a sandbox holds working copies that may go at any time. Commit
-    ids come from sandboxes, which the runtime doesn't trust: a store refuses any that isn't
-    `COMMIT` with `NotACommitError`.
+    ids come from sandboxes, which the runtime doesn't trust: a store refuses any that isn't a full
+    commit id.
     """
 
     async def head(self, branch: str) -> str | None:
@@ -18,7 +18,10 @@ class RepositoryStore(Protocol):
         ...
 
     async def bundle(self, commit: str) -> bytes:
-        """The bundle saved with a branch's head: its whole history."""
+        """The bundle saved with a branch's head: its whole history.
+
+        Raises `RepositoryChangedError` once no head names the commit any more.
+        """
         ...
 
     async def save(

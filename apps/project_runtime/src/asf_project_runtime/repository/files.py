@@ -6,6 +6,7 @@ from asf_project_runtime.repository.base import COMMIT, RepositoryStore
 from asf_project_runtime.repository.errors import NotACommitError, RepositoryChangedError
 
 HEADS = "heads.json"
+BUNDLES = "bundles"
 
 
 class FileRepositoryStore(RepositoryStore):
@@ -18,18 +19,19 @@ class FileRepositoryStore(RepositoryStore):
         return (await asyncio.to_thread(self._heads)).get(branch)
 
     async def bundle(self, commit: str) -> bytes:
-        return await asyncio.to_thread(self._bundle_path(commit).read_bytes)
+        try:
+            return await asyncio.to_thread(self._bundle_path(commit).read_bytes)
+        except FileNotFoundError as exc:
+            raise RepositoryChangedError from exc
 
     async def save(
         self, branch: str, commit: str, bundle: bytes, *, expected_head: str | None
     ) -> None:
-        path = self._bundle_path(commit)
         async with self._lock:
-            await asyncio.to_thread(self._save, branch, commit, path, bundle, expected_head)
+            await asyncio.to_thread(self._save, branch, commit, bundle, expected_head)
 
-    def _save(
-        self, branch: str, commit: str, path: Path, bundle: bytes, expected_head: str | None
-    ) -> None:
+    def _save(self, branch: str, commit: str, bundle: bytes, expected_head: str | None) -> None:
+        path = self._bundle_path(commit)
         heads = self._heads()
         if heads.get(branch) != expected_head:
             raise RepositoryChangedError
@@ -50,7 +52,7 @@ class FileRepositoryStore(RepositoryStore):
     def _bundle_path(self, commit: str) -> Path:
         if not COMMIT.fullmatch(commit):
             raise NotACommitError
-        return self._root / "bundles" / f"{commit}.bundle"
+        return self._root / BUNDLES / f"{commit}.bundle"
 
 
 def _write(path: Path, data: bytes) -> None:

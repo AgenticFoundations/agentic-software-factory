@@ -86,16 +86,15 @@ def build_agent(
     attended: bool = True,
 ) -> Agent[RunWork, Any]:
     names = agent.capabilities if attended else tuple(c for c in agent.capabilities if c != CHAT)
-    unattended = [] if attended else [UNATTENDED]
-    # A run nobody watches must end on its own before its budget does.
-    pacing: list[AbstractCapability[Any]] = (
-        []
-        if attended
-        else [
+    instructions = [agent.system_prompt]
+    pacing: list[AbstractCapability[Any]] = []
+    if not attended:
+        instructions.append(UNATTENDED)
+        # A run nobody watches must end on its own before its budget does.
+        pacing = [
             SystemReminders(reminders=[Reminder(UNATTENDED, interval=REMIND_EVERY, tag=None)]),
             ReportRemainingBudget(),
         ]
-    )
     # Instructions, not a system prompt: each run sends the agent's current ones, not those its
     # history recorded, so a changed definition reaches conversations it already has.
     return Agent(
@@ -103,7 +102,7 @@ def build_agent(
         deps_type=RunWork,
         # Asking the user ends the run with the call open; the user's response resumes it.
         output_type=[str, DeferredToolRequests],
-        instructions=[agent.system_prompt, *unattended],
+        instructions=instructions,
         capabilities=[
             *capabilities.resolve(names),
             agent_skills(agent.skills),

@@ -30,8 +30,8 @@ class CodeReadCapability(CombinedCapability[Any]):
                 # It never writes, so hashes would only add tokens to every read.
                 FileSystem(tools=FILE_TOOL_NAMES, read_only=True, content_hashes=False),
                 *repo_context,
-                # The safeguards for long runs that writing gets with its coding capability.
-                DetectLoops[Any](repeated_call_threshold=None),
+                # Long read-only runs loop, run out of steps and send malformed calls too.
+                DetectLoops[Any](),
                 WrapUpAtLimits[Any](),
                 RepairToolArguments[Any](),
             ]

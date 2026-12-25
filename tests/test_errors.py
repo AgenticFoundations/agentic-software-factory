@@ -89,9 +89,9 @@ def errors_of(module: str) -> set[type[ServiceError]]:
             set[type[ServiceError]](),
             id="control-plane",
         ),
-        # The runtime uses the model, its sandboxes and its code only inside a chat stream: their
-        # errors reach the client as events, or the model as failed tool calls. A run's errors stay
-        # in the work loop, which runs it again.
+        # The runtime uses the model, its sandboxes and the project's code only inside a chat
+        # stream: their errors reach the client as events, or the model as failed tool calls. A
+        # run's errors stay in the work loop, which runs it again.
         pytest.param(
             ProjectRuntimeError,
             runtime_responses.STATUS_CODES,

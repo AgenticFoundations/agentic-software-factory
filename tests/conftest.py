@@ -192,10 +192,6 @@ class FakeSandboxRunner:
 
 
 def capabilities_in(root: Path, runner: SandboxRunner | None = None) -> CapabilityRegistry:
-    """The project's capabilities, with the code stored in root/repository.
-
-    The sandbox is a local one in root/sandbox unless a runner is given.
-    """
     return project_capabilities(
         runner or FakeSandboxRunner(root / "sandbox"),
         FileRepositoryStore(root / "repository"),

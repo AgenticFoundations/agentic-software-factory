@@ -34,7 +34,7 @@ async def submit_design(
         str | None, Field(description="After a review, what you did about each of its points.")
     ] = None,
 ) -> str:
-    """Hand a new or changed design, once committed, to the design review, and end your run."""
+    """Commit the design first. Hands it, new or changed, to the design review; ends your run."""
     payload: dict[str, JsonValue] = {"document": document, "response": response}
     return ctx.deps.hand_on(Emitted(DESIGN_DRAFTED, payload=payload))
 
@@ -43,7 +43,7 @@ async def finalize_design(
     ctx: RunContext[RunWork],
     document: Annotated[str, Field(description="The design's path in the workspace.")],
 ) -> str:
-    """Hand the approved design, once committed, to the manager to plan from, and end your run."""
+    """Commit the design first. Hands it, approved, to the manager to plan from; ends your run."""
     payload: dict[str, JsonValue] = {"document": document}
     return ctx.deps.hand_on(Emitted(DESIGN_FINALIZED, payload=payload))
 

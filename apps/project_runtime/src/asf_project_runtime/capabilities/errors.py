@@ -11,5 +11,6 @@ class WorkOffBranchError(ProjectRuntimeError):
 
 class WorkTooLargeError(ProjectRuntimeError):
     detail = (
-        "The run's commits are too large to keep; leave dependencies and build output out of git."
+        "The run's commits are too large to keep, likely installed packages or build output; "
+        "nothing was saved."
     )

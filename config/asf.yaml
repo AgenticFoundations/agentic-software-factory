@@ -3,5 +3,6 @@
 limits:
   request_timeout_seconds: 120
   max_retries: 1
+  context_window: 262144  # local-coder (Qwen 3.8): 256K
 role_models:
   default: local-coder

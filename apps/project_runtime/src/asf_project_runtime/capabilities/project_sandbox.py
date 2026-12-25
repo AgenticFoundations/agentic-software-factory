@@ -1,15 +1,30 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic_ai.capabilities import AbstractCapability, WrapRunHandler
+import anyio
+from pydantic_ai import CallToolsNode, DeferredToolRequests
+from pydantic_ai.capabilities import AbstractCapability, AgentNode, NodeResult, WrapRunHandler
+from pydantic_ai.messages import InstructionCapabilityPart, ModelRequest, OperatorSource
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.tools import RunContext
 from pydantic_ai.workspaces import WorkspaceBackend, WorkspaceRef
+from pydantic_ai_harness.wrap_up_at_limits import WrapUpPart
+from pydantic_graph import End
 
 from asf_project_runtime.capabilities.repository_workspace import Branch, RepositoryWorkspace
 from asf_project_runtime.repository.base import RepositoryStore
 from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.sandboxes.base import SandboxRunner
+
+COMMIT_FIRST = (
+    "Your working copy has changes you haven't committed, and only commits are kept: commit what "
+    "belongs to your work (`git add -A && git commit -m ...`), remove what doesn't, then finish."
+)
+
+
+@dataclass(kw_only=True)
+class CommitFirstPart(InstructionCapabilityPart, namespace="asf", name="commit_first"):
+    pass
 
 
 @dataclass
@@ -25,6 +40,7 @@ class ProjectSandbox(AbstractCapability[RunWork]):
     _built: dict[str | None, list[RepositoryWorkspace]] = field(
         default_factory=dict[str | None, list[RepositoryWorkspace]]
     )
+    _sent_back: set[str | None] = field(default_factory=set[str | None])
 
     def get_workspace(
         self, ctx: RunContext[RunWork], *, ref: WorkspaceRef | None
@@ -38,22 +54,52 @@ class ProjectSandbox(AbstractCapability[RunWork]):
         self._built.setdefault(ctx.run_id, []).append(workspace)
         return workspace
 
+    async def after_node_run(
+        self, ctx: RunContext[RunWork], *, node: AgentNode[RunWork], result: NodeResult[RunWork]
+    ) -> NodeResult[RunWork]:
+        # Sent back once: a model that ends again has its reason, and what it left goes with the
+        # working copy. A run paused for its caller, or one past its limits, can't take a turn.
+        if (
+            isinstance(node, CallToolsNode)
+            and isinstance(result, End)
+            and not isinstance(result.data.output, DeferredToolRequests)
+            and ctx.run_id not in self._sent_back
+            and not _wrapped_up(ctx)
+            and (used := self._used(ctx)) is not None
+            and await used.has_uncommitted_work()
+        ):
+            self._sent_back.add(ctx.run_id)
+            ctx.enqueue(
+                CommitFirstPart(content=COMMIT_FIRST, source=OperatorSource()),
+                priority="when_idle",
+            )
+        return result
+
     async def wrap_run(
         self, ctx: RunContext[RunWork], *, handler: WrapRunHandler
     ) -> AgentRunResult[Any]:
         try:
             result = await handler()
-            built = self._built.get(ctx.run_id, [])
-            used = next((w for w in built if w.checked_out is not None), None)
+            used = self._used(ctx)
             if used is not None:
                 commit = await used.save()
-            elif ctx.deps.emitted:
-                commit = (await Branch.for_run(ctx.deps.event, self.repository)).start
             else:
-                commit = None
+                commit = (await Branch.for_run(ctx.deps.event, self.repository)).start
             if commit is not None:
                 ctx.deps.stamp_commit(commit)
             return result
         finally:
-            for workspace in self._built.pop(ctx.run_id, []):
-                await workspace.aclose()
+            self._sent_back.discard(ctx.run_id)
+            # A run cancelled, as a chat whose client left, still leaves its sandbox tidy.
+            with anyio.CancelScope(shield=True):
+                for workspace in self._built.pop(ctx.run_id, []):
+                    await workspace.aclose()
+
+    def _used(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace | None:
+        built = self._built.get(ctx.run_id, [])
+        return next((w for w in built if w.checked_out is not None), None)
+
+
+def _wrapped_up(ctx: RunContext[RunWork]) -> bool:
+    request = next((m for m in reversed(ctx.messages) if isinstance(m, ModelRequest)), None)
+    return request is not None and any(isinstance(p, WrapUpPart) for p in request.parts)
