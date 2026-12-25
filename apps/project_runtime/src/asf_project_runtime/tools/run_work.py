@@ -26,7 +26,7 @@ class RunWork:
     # None in a chat run, which no event started.
     event: Event | None = None
     # The name of the agent a role or name stands for, or None for one the project doesn't
-    # have; unset in a chat run, where the targets the model names go unchecked.
+    # have; unset in a chat run, as no chat agent escalates.
     resolve: Callable[[str], str | None] | None = None
     emitted: list[Emitted] = field(default_factory=list[Emitted])
     saved: bool = False

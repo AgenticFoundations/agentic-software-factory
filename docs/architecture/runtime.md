@@ -265,7 +265,7 @@ classDiagram
     dependencies --> Supervisor : creates
 ```
 
-An agent's run on an event is a new conversation, kept so it can be read back. Its prompt is the event (type, sender, task and payload) and the agent's own last result in the same work, such as the review it gave the earlier draft (work without a task counts from the requirements last finalized). Nobody reads its replies, so it runs without `chat` and ends by calling the tool that records its result; the events in its `RunWork` are the run's outcome. An escalation carries the event it was asked on, and its answer brings that back, so the asker carries on with the same work; a run on an escalation ends only by answering it, since its asker waits for that answer.
+An agent's run on an event is a new conversation, kept so it can be read back. Its prompt is the event (type, sender, task and payload) and the agent's own last result in the same work, such as the review it gave the earlier draft (work without a task counts from the requirements last finalized). Nobody reads its replies, so it runs without `chat` and ends by calling the tool that records its result; the events in its `RunWork` are the run's outcome. An escalation carries the event it was asked on, and its answer brings that back, so the asker carries on with the same work; a run on an escalation must reply to it, since its asker waits for that reply.
 
 Chats and the work loop share one limit on model requests at a time (`ASF_MAX_MODEL_REQUESTS_AT_ONCE`); `ASF_MAX_RUNS_AT_ONCE` sets the loop's slots.
 
