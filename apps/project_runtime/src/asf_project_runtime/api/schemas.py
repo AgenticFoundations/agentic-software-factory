@@ -5,6 +5,7 @@ from uuid import UUID
 from asf_contracts.capabilities import CapabilityNames
 from asf_contracts.tools import ToolNames
 from pydantic import BaseModel, Field, WithJsonSchema
+from pydantic.json_schema import SkipJsonSchema
 
 from asf_project_runtime.workgraph.board import TaskStatus
 
@@ -109,6 +110,73 @@ class TaskList(BaseModel):
     """The project's board."""
 
     items: list[Task] = Field(description="Tasks in the order they were planned.")
+
+
+EXAMPLE_CURSOR = "Pmk6NDI="
+
+
+class PageQuery(BaseModel):
+    limit: int = Field(
+        default=50, ge=1, le=100, description="Maximum items per page.", examples=[50]
+    )
+    # Omitted rather than null when absent, so generated clients never send `cursor=null`.
+    cursor: str | SkipJsonSchema[None] = Field(
+        default=None,
+        max_length=512,
+        description="`next_cursor` from the previous page; omit for the first page.",
+        examples=[EXAMPLE_CURSOR],
+    )
+
+
+class ProjectEvent(BaseModel):
+    """Something that happened in the project's work, as the agents and the work loop record it."""
+
+    id: int = Field(
+        description="The event's id, unique in the project and ascending in the order events "
+        "happened.",
+        examples=[42],
+    )
+    type: str = Field(
+        description="What happened, as `<who>.<subject>.<what happened>` in lowercase with "
+        "underscores; `<who>` is a role, `any` when any agent may emit it, or `user` or "
+        "`schedule`. New types may appear.",
+        examples=["any.escalation.raised"],
+    )
+    emitted_by: str = Field(
+        description="Name of the agent whose run recorded it, or `user` or `supervisor` (the work "
+        "loop itself).",
+        examples=["developer-1"],
+    )
+    handler: str | None = Field(
+        description="Name of the agent, or `supervisor`, that acts on it; `null` for a record "
+        "nobody acts on, such as a task created.",
+        examples=["architect-1"],
+    )
+    task: str | None = Field(
+        description="Id of the task it concerns, as the board gives it; `null` when it concerns "
+        "none.",
+        examples=["3f9a1c2e"],
+    )
+    payload: dict[str, Any] = Field(
+        description="What it carries, as its type defines: for example `question` and `to` on an "
+        "escalation raised, `answer` on one answered, `reason` on a deferral, a block or "
+        "finalized requirements (`confirmed` or `timeout`).",
+        examples=[{"to": "architect", "question": "Which database should bookings use?"}],
+    )
+    created_at: datetime = Field(
+        description="When it was recorded, in ISO 8601 with its UTC offset.",
+        examples=["2026-12-24T09:30:00Z"],
+    )
+
+
+class ProjectEventPage(BaseModel):
+    """A page of the project's timeline."""
+
+    items: list[ProjectEvent] = Field(description="Events, newest first.")
+    next_cursor: str | None = Field(
+        description="Opaque cursor for the next, older page; `null` on the last page.",
+        examples=[EXAMPLE_CURSOR],
+    )
 
 
 AG_UI_MESSAGE = {

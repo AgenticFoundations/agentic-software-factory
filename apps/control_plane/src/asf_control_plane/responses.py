@@ -8,6 +8,7 @@ from asf_model_client import (
     ModelTemporarilyUnavailableError,
     PromptTooLongError,
 )
+from asf_pagination.errors import InvalidCursorError
 
 from asf_control_plane.agents.errors import (
     AgentDefinitionNotFoundError,
@@ -17,7 +18,6 @@ from asf_control_plane.agents.errors import (
     ProjectAgentNotFoundError,
 )
 from asf_control_plane.errors import (
-    InvalidCursorError,
     SandboxServiceRejectedError,
     SandboxServiceUnavailableError,
 )

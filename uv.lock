@@ -17,6 +17,7 @@ members = [
     "asf-http",
     "asf-logging",
     "asf-model-client",
+    "asf-pagination",
     "asf-project-runtime",
     "asf-sandbox-runtime",
 ]
@@ -273,6 +274,7 @@ dependencies = [
     { name = "asf-http" },
     { name = "asf-logging" },
     { name = "asf-model-client" },
+    { name = "asf-pagination" },
     { name = "asf-project-runtime" },
     { name = "asf-sandbox-runtime" },
 ]
@@ -305,6 +307,7 @@ requires-dist = [
     { name = "asf-http", editable = "packages/http" },
     { name = "asf-logging", editable = "packages/logging" },
     { name = "asf-model-client", editable = "packages/model_client" },
+    { name = "asf-pagination", editable = "packages/pagination" },
     { name = "asf-project-runtime", editable = "apps/project_runtime" },
     { name = "asf-sandbox-runtime", editable = "apps/sandbox_runtime" },
 ]
@@ -356,6 +359,7 @@ dependencies = [
     { name = "asf-http" },
     { name = "asf-logging" },
     { name = "asf-model-client" },
+    { name = "asf-pagination" },
     { name = "asgi-correlation-id" },
     { name = "fastapi" },
     { name = "fastapi-problem-details" },
@@ -367,7 +371,6 @@ dependencies = [
     { name = "pydantic-ai-slim" },
     { name = "pydantic-settings" },
     { name = "pyyaml" },
-    { name = "sqlakeyset" },
     { name = "sqlalchemy" },
     { name = "starlette" },
     { name = "structlog" },
@@ -383,6 +386,7 @@ requires-dist = [
     { name = "asf-http", editable = "packages/http" },
     { name = "asf-logging", editable = "packages/logging" },
     { name = "asf-model-client", editable = "packages/model_client" },
+    { name = "asf-pagination", editable = "packages/pagination" },
     { name = "asgi-correlation-id" },
     { name = "fastapi", specifier = ">=0.166" },
     { name = "fastapi-problem-details" },
@@ -394,7 +398,6 @@ requires-dist = [
     { name = "pydantic-ai-slim" },
     { name = "pydantic-settings" },
     { name = "pyyaml" },
-    { name = "sqlakeyset" },
     { name = "sqlalchemy" },
     { name = "starlette" },
     { name = "structlog" },
@@ -466,6 +469,23 @@ requires-dist = [
 ]
 
 [[package]]
+name = "asf-pagination"
+version = "0.0.0"
+source = { editable = "packages/pagination" }
+dependencies = [
+    { name = "asf-http" },
+    { name = "sqlakeyset" },
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "asf-http", editable = "packages/http" },
+    { name = "sqlakeyset" },
+    { name = "sqlalchemy" },
+]
+
+[[package]]
 name = "asf-project-runtime"
 version = "0.0.0"
 source = { editable = "apps/project_runtime" }
@@ -477,6 +497,7 @@ dependencies = [
     { name = "asf-http" },
     { name = "asf-logging" },
     { name = "asf-model-client" },
+    { name = "asf-pagination" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "logfire" },
@@ -501,6 +522,7 @@ requires-dist = [
     { name = "asf-http", editable = "packages/http" },
     { name = "asf-logging", editable = "packages/logging" },
     { name = "asf-model-client", editable = "packages/model_client" },
+    { name = "asf-pagination", editable = "packages/pagination" },
     { name = "fastapi", specifier = ">=0.166" },
     { name = "httpx" },
     { name = "logfire", specifier = "==6.2.0" },

@@ -71,3 +71,10 @@ class WorkGraph(Protocol):
     ) -> list[Event]:
         """Events matching every filter given, oldest first."""
         ...
+
+    async def page(self, limit: int, cursor: str | None) -> tuple[list[Event], str | None]:
+        """Up to `limit` events, newest first, after `cursor`, with the cursor of the next page.
+
+        The cursor is opaque, `None` on the last page.
+        """
+        ...

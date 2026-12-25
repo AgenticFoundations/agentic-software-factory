@@ -2,7 +2,6 @@ import Add from "@mui/icons-material/Add";
 import FolderOpenOutlined from "@mui/icons-material/FolderOpenOutlined";
 import Avatar from "@mui/material/Avatar";
 import Button from "@mui/material/Button";
-import LinearProgress from "@mui/material/LinearProgress";
 import Paper from "@mui/material/Paper";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -14,11 +13,11 @@ import { useState, type JSX } from "react";
 import { useListProjectsInfinite } from "@/api/generated/controlPlane";
 import { CreateProjectDialog } from "@/components/CreateProjectDialog";
 import { EmptyState } from "@/components/EmptyState";
+import { PagedList } from "@/components/PagedList";
 import { PageHeading } from "@/components/PageHeading";
 import { PageSurface } from "@/components/PageSurface";
 import { projectRefetchInterval } from "@/components/projectRefetchInterval";
 import { ProjectRow } from "@/components/ProjectRow";
-import { RetryAlert } from "@/components/RetryAlert";
 
 function ProjectList(): JSX.Element {
   const query = useListProjectsInfinite(undefined, {
@@ -31,18 +30,11 @@ function ProjectList(): JSX.Element {
   });
   const projects = query.data?.pages.flatMap((page) => page.items);
   return (
-    <>
-      {query.isPending && <LinearProgress aria-label="Loading projects" />}
-      {query.isError && (
-        <RetryAlert
-          message={query.error.message}
-          onRetry={() =>
-            void (query.isFetchNextPageError
-              ? query.fetchNextPage()
-              : query.refetch())
-          }
-        />
-      )}
+    <PagedList
+      query={query}
+      loadingLabel="Loading projects"
+      moreLabel="Load more projects"
+    >
       {projects && (
         <Paper variant="outlined" className="overflow-hidden">
           {projects.length === 0 ? (
@@ -76,17 +68,7 @@ function ProjectList(): JSX.Element {
           )}
         </Paper>
       )}
-      {query.hasNextPage && !query.isFetchNextPageError && (
-        <Button
-          variant="outlined"
-          className="self-center"
-          loading={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
-        >
-          Load more projects
-        </Button>
-      )}
-    </>
+    </PagedList>
   );
 }
 

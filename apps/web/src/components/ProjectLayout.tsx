@@ -22,6 +22,8 @@ import { theme } from "@/theme";
 const TabLink = createLink(Tab);
 const sections = [
   { label: "Overview", to: "/projects/$projectId" },
+  { label: "Board", to: "/projects/$projectId/board" },
+  { label: "Timeline", to: "/projects/$projectId/timeline" },
   { label: "Settings", to: "/projects/$projectId/settings" },
 ] as const;
 
@@ -38,7 +40,13 @@ function SectionTabs({
   );
   return (
     <div className="flex items-center justify-between gap-2 border-b border-divider">
-      <Tabs value={current?.to ?? false} aria-label="Project sections">
+      <Tabs
+        value={current?.to ?? false}
+        aria-label="Project sections"
+        variant="scrollable"
+        scrollButtons={false}
+        className="min-w-0"
+      >
         {sections.map(({ label, to }) => (
           <TabLink
             key={to}

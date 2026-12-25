@@ -9,6 +9,7 @@ dependencies = [
     "asf-contracts",
     "asf-model-client",
     "asf-http",
+    "asf-pagination",
     "asf-logging",
     "pydantic-ai-slim",
     "fastapi-problem-details",
@@ -19,7 +20,6 @@ dependencies = [
     "structlog",
     "asgi-correlation-id",
     "starlette",
-    "sqlakeyset",
     "kubernetes",
     "urllib3",
     "pyyaml",
@@ -39,6 +39,7 @@ packages = ["src/asf_control_plane"]
 asf-contracts = { workspace = true }
 asf-model-client = { workspace = true }
 asf-http = { workspace = true }
+asf-pagination = { workspace = true }
 asf-logging = { workspace = true }
 
 [tool.deptry.per_rule_ignores]

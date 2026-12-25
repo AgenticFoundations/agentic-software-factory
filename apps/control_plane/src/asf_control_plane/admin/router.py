@@ -1,12 +1,12 @@
 from typing import Annotated
 
+from asf_pagination.errors import InvalidCursorError
 from fastapi import APIRouter, Path, status
 from fastapi.exceptions import RequestValidationError
 
 from asf_control_plane.common import EXAMPLE_SANDBOX_ID
 from asf_control_plane.dependencies import SandboxStatusReaderDep
 from asf_control_plane.errors import (
-    InvalidCursorError,
     SandboxServiceRejectedError,
     SandboxServiceUnavailableError,
 )

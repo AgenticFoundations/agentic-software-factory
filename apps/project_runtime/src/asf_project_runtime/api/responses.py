@@ -1,6 +1,7 @@
 from typing import Any
 
 from asf_http import problems
+from asf_pagination.errors import InvalidCursorError
 
 from asf_project_runtime.agents.errors import AgentNotFoundError
 from asf_project_runtime.chats.errors import AgentCannotChatError, EmptyMessageError, NotJsonError
@@ -16,6 +17,7 @@ STATUS_CODES: problems.StatusCodes = {
     AgentNotFoundError: 404,
     ConversationNotFoundError: 404,
     TaskNotFoundError: 404,
+    InvalidCursorError: 400,
     AgentCannotChatError: 409,
     NotJsonError: 415,
     InvalidUserResponseError: 422,

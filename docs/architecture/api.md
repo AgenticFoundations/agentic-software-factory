@@ -3,7 +3,7 @@
 Two APIs, both designed and versioned by ASF:
 
 - **Control plane API** (`/api/v1`): what users and the UI call. Projects, agents, admin.
-- **Runtime API**: each project runtime's own endpoints: chat, the open questions and the board for users, and halting and resuming the agents' work for the control plane. Users reach its public routes through the control plane at `/api/v1/projects/{project_id}/runtime/...`; the control plane forwards requests without interpreting them.
+- **Runtime API**: each project runtime's own endpoints: chat, the open questions, the board and the timeline for users, and halting and resuming the agents' work for the control plane. Users reach its public routes through the control plane at `/api/v1/projects/{project_id}/runtime/...`; the control plane forwards requests without interpreting them.
 
 The live, detailed reference is the control plane's OpenAPI docs at `/docs` (Swagger) and `/redoc`.
 
@@ -65,6 +65,7 @@ Public routes, which users reach through the proxy. Paths as the runtime serves 
 | `GET` | `/public/agents/{agent_id}/chat/{thread_id}` | The thread's saved history as JSON: `messages` in AG-UI's message format, each with an id that stays the same on every load, and `last_run_id`, the next turn's `parentRunId`; never runs the agent; `404` for a thread never saved |
 | `GET` | `/public/tasks` | The board: every task the manager planned and hasn't deleted, in the order planned, each with its title, description, acceptance criteria, requirement ids, status (`to_do`, `in_progress`, `blocked`, `done`), its developer while it holds it, and why it is blocked; all `items` at once |
 | `GET` | `/public/tasks/{task_id}` | One task, as the board lists it; `404` for a task not on the board |
+| `GET` | `/public/events` | The timeline: every event the agents, the user and the work loop recorded, newest first and paged, each with its type, who recorded it, who acts on it, its task and its payload; `400` for a cursor it didn't issue |
 | `GET` | `/public/questions` | The open questions the product manager keeps for the user, oldest first, each with what it decided for now (`provisional_answer`, `null` if nothing yet); all `items` at once |
 
 ### Control plane only

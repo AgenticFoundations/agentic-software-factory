@@ -6,7 +6,7 @@ from sqlalchemy import Select
 from sqlalchemy.exc import DataError, ProgrammingError
 from sqlalchemy.orm import Session
 
-from asf_control_plane.errors import InvalidCursorError
+from asf_pagination.errors import InvalidCursorError
 
 
 def decode_cursor(cursor: str) -> str:

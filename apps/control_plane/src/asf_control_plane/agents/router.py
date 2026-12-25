@@ -1,6 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
+from asf_pagination.errors import InvalidCursorError
 from fastapi import APIRouter, Path, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 
@@ -23,7 +24,6 @@ from asf_control_plane.agents.schemas import (
 )
 from asf_control_plane.common import EXAMPLE_AGENT_ID, SLUG_FORMAT, SLUG_PATTERN
 from asf_control_plane.dependencies import SessionDep
-from asf_control_plane.errors import InvalidCursorError
 from asf_control_plane.params import PageParams, ProjectIdPath
 from asf_control_plane.projects.errors import ProjectNotFoundError
 from asf_control_plane.responses import created_response, error_responses

@@ -11,6 +11,7 @@ dependencies = [
   "asf-project-runtime",
   "asf-http",
   "asf-logging",
+  "asf-pagination",
 ]
 
 [dependency-groups]
@@ -46,6 +47,7 @@ members = [
   "apps/project_runtime",
   "packages/http",
   "packages/logging",
+  "packages/pagination",
 ]
 
 [tool.uv.sources]
@@ -56,6 +58,7 @@ asf-sandbox-runtime = { workspace = true }
 asf-project-runtime = { workspace = true }
 asf-http = { workspace = true }
 asf-logging = { workspace = true }
+asf-pagination = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -148,13 +151,14 @@ root_packages = [
   "asf_project_runtime",
   "asf_http",
   "asf_logging",
+  "asf_pagination",
 ]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Shared packages never import apps"
 type = "forbidden"
-source_modules = ["asf_contracts", "asf_model_client", "asf_http", "asf_logging"]
+source_modules = ["asf_contracts", "asf_model_client", "asf_http", "asf_logging", "asf_pagination"]
 forbidden_modules = ["asf_control_plane", "asf_sandbox_runtime", "asf_project_runtime"]
 
 [[tool.importlinter.contracts]]
@@ -165,7 +169,6 @@ source_modules = [
   "asf_control_plane.db",
   "asf_control_plane.dependencies",
   "asf_control_plane.errors",
-  "asf_control_plane.pagination",
   "asf_control_plane.params",
   "asf_control_plane.resources",
   "asf_control_plane.runtime_access",
@@ -300,10 +303,11 @@ ignore_imports = [
 name = "Only the work graph's SQLite store and its migrations use SQLAlchemy and Alembic, so the store can be replaced there alone"
 type = "forbidden"
 source_modules = ["asf_project_runtime"]
-forbidden_modules = ["sqlalchemy", "alembic"]
+forbidden_modules = ["sqlalchemy", "alembic", "sqlakeyset"]
 ignore_imports = [
   "asf_project_runtime.workgraph.sqlite -> sqlalchemy",
   "asf_project_runtime.workgraph.sqlite -> alembic",
+  "asf_project_runtime.workgraph.sqlite -> asf_pagination.keyset",
 ]
 
 [[tool.importlinter.contracts]]

@@ -210,7 +210,7 @@ One process, one event loop. Layers, highest first — a layer never imports one
 
 ## Work loop
 
-Behind the product manager, a team of roles (architect, challenger, manager, developers, QA) hands the work along by events: each run handles one event and ends by emitting the next ones. The events table is the work graph; the board is read from it, and the timeline will be (planned). The catalog (`loop/catalog.yaml`) lists every event: its priority (0 runs first) and its handler, an agent, the agent a payload field names, the agent that raised the escalation a reply answers, the task's developer, or a supervisor rule. An event without a handler is a record: it shows, and nobody acts on it. A handler is an agent's name: a role in the catalog or a payload resolves to the agent with that name, or else to the project's first agent in that role; a project without one fails the run that emitted it. Adding an event or changing who handles it is a catalog entry; the supervisor refuses, at startup, a catalog that leaves out an event the supervisor names or changes which events its own rules handle.
+Behind the product manager, a team of roles (architect, challenger, manager, developers, QA) hands the work along by events: each run handles one event and ends by emitting the next ones. The events table is the work graph; the board and the timeline are read from it. The catalog (`loop/catalog.yaml`) lists every event: its priority (0 runs first) and its handler, an agent, the agent a payload field names, the agent that raised the escalation a reply answers, the task's developer, or a supervisor rule. An event without a handler is a record: it shows, and nobody acts on it. A handler is an agent's name: a role in the catalog or a payload resolves to the agent with that name, or else to the project's first agent in that role; a project without one fails the run that emitted it. Adding an event or changing who handles it is a catalog entry; the supervisor refuses, at startup, a catalog that leaves out an event the supervisor names or changes which events its own rules handle.
 
 ```mermaid
 erDiagram
@@ -346,6 +346,8 @@ stateDiagram-v2
 ```
 
 An escalation about a task that is then deleted gets no answer, so its asker no longer waits for one.
+
+The web UI shows the board as four columns, one per status, and the timeline as the events newest first, each in plain words: who handed what to whom ("developer-1 → architect-1: Escalation raised"), its question, answer or reason, its task and its time. Both are read again every 15 seconds while open.
 
 ## The sandbox image (planned; the control plane defaults to python:3.12, which has git)
 

@@ -8,6 +8,7 @@ from asf_contracts.capabilities import CapabilityName
 from asf_contracts.policies import PolicyName
 from asf_contracts.skills import SkillName
 from asf_contracts.tools import ToolName
+from asf_pagination.keyset import paginate
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, func, select
 from sqlalchemy.orm import Session
@@ -24,7 +25,6 @@ from asf_control_plane.agents.errors import (
 from asf_control_plane.agents.schemas import ProjectAgentCreate
 from asf_control_plane.common import SLUG_PATTERN
 from asf_control_plane.db import commit_unique
-from asf_control_plane.pagination import paginate
 from asf_control_plane.projects.service import GONE, get_project, get_project_for_update
 
 log = structlog.stdlib.get_logger(__name__)

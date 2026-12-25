@@ -85,7 +85,7 @@ def errors_of(module: str) -> set[type[ServiceError]]:
         pytest.param(
             ControlPlaneError,
             control_plane_responses.STATUS_CODES,
-            errors_of("asf_model_client"),
+            errors_of("asf_model_client") | errors_of("asf_pagination"),
             set[type[ServiceError]](),
             id="control-plane",
         ),
@@ -95,7 +95,7 @@ def errors_of(module: str) -> set[type[ServiceError]]:
         pytest.param(
             ProjectRuntimeError,
             runtime_responses.STATUS_CODES,
-            set[type[ServiceError]](),
+            errors_of("asf_pagination"),
             errors_of("asf_project_runtime.sandboxes")
             | errors_of("asf_project_runtime.repository")
             | errors_of("asf_project_runtime.capabilities")
