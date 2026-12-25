@@ -3,7 +3,7 @@ from typing import Annotated
 from pydantic import Field, JsonValue
 from pydantic_ai import ModelRetry, RunContext
 
-from asf_project_runtime.run_work import PASSED_ON_ONCE, RELAY_DEFERRAL, RunWork, Work
+from asf_project_runtime.run_work import RELAY_DEFERRAL, RunWork, Work
 from asf_project_runtime.workgraph.base import Emitted
 from asf_project_runtime.workgraph.event_types import (
     ESCALATION_ANSWERED,
@@ -16,6 +16,12 @@ NOBODY = (
 )
 NOT_ON_ESCALATION = (
     "Your run isn't on an escalation; end it as your instructions say for its event."
+)
+# A question passed on again and again would keep its asker waiting with no end.
+PASSED_ON_ONCE = (
+    "This question was already passed on once: answer it from what you know and say what you "
+    "assumed, or, if your design or plan must change first, end it with `reopen_design` or "
+    "`reopen_plan`, whichever you have."
 )
 
 
@@ -36,10 +42,10 @@ async def raise_escalation(
     Your work goes on in a new run once they answer.
     """
     run_work, work = ctx.deps, ctx.deps.work
-    if run_work.resolve is not None and run_work.resolve(to) is None:
-        raise ModelRetry(NOBODY.format(to=to))
     if run_work.passed_on:
         raise ModelRetry(RELAY_DEFERRAL if run_work.on_deferral else PASSED_ON_ONCE)
+    if run_work.resolve is not None and run_work.resolve(to) is None:
+        raise ModelRetry(NOBODY.format(to=to))
     payload: dict[str, JsonValue] = {"to": to, "question": question}
     task = None
     if work is not None:

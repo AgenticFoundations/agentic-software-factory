@@ -22,9 +22,10 @@ from asf_project_runtime.loop.rules import give_up
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.loop.team import EARLIER_FAILURE, TOOLS_MISUSED, ProjectTeam
 from asf_project_runtime.repository.files import FileRepositoryStore
-from asf_project_runtime.run_work import PASSED_ON_ONCE, RELAY_DEFERRAL, RunWork
+from asf_project_runtime.run_work import ANSWER_FIRST, OR_ASK_FIRST, RELAY_DEFERRAL, RunWork
 from asf_project_runtime.sandboxes.errors import SandboxStoppedAnsweringError
 from asf_project_runtime.tools.design import NOT_ON_REVIEW, NOT_TO_REOPEN
+from asf_project_runtime.tools.escalations import PASSED_ON_ONCE
 from asf_project_runtime.tools.findings import Finding, checked_findings, checked_suggestions
 from asf_project_runtime.tools.planning import NOT_TO_REOPEN as NOT_TO_REOPEN_PLAN
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
@@ -1058,3 +1059,25 @@ async def test_a_first_asker_may_ask_again_on_its_answer(tmp_path: Path) -> None
     ask = [ToolCallPart("raise_escalation", {"to": "qa", "question": "Which browsers?"})]
     await run_alone(tmp_path, ["raise_escalation"], ask, work)
     assert [e.type for e in work.emitted] == ["any.escalation.raised"]
+
+
+@pytest.mark.parametrize(
+    ("asked_on", "offered"),
+    [
+        pytest.param(
+            {"type": "manager.task.assigned", "payload": {}, "id": 1}, True, id="asked-first"
+        ),
+        pytest.param(
+            {"type": "any.escalation.raised", "payload": {}, "id": 1}, False, id="passed-on"
+        ),
+    ],
+)
+async def test_a_run_on_an_escalation_is_offered_asking_on_only_once(
+    tmp_path: Path, asked_on: dict[str, JsonValue], *, offered: bool
+) -> None:
+    work = on("any.escalation.raised", {"to": "manager", "asked_on": asked_on})
+    plan = [ToolCallPart("complete_plan", {})]
+    results = await run_alone(tmp_path, ["complete_plan"], plan, work)
+    assert work.emitted == []
+    assert any(ANSWER_FIRST in result for result in results)
+    assert offered == any(OR_ASK_FIRST in result for result in results)

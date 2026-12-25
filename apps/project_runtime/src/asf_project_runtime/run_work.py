@@ -22,11 +22,6 @@ ANSWER_FIRST = (
     "end it with `reopen_design` or `reopen_plan`, whichever you have."
 )
 OR_ASK_FIRST = " To ask someone else first, end it with `raise_escalation`, if you have it."
-# A question passed on again and again would keep its asker waiting with no end.
-PASSED_ON_ONCE = (
-    "This question was already passed on once: answer it from what you know and say what you "
-    "assumed, or, if your design or plan must change first, reopen it."
-)
 RELAY_DEFERRAL = (
     "Your run is on a deferral of a question you passed on: pass it on to the one who asked you, "
     "with `reopen_plan` or `reopen_design`, whichever you have, and the deferral's reason."

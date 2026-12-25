@@ -26,11 +26,12 @@ system_prompt: |-
   - on `any.escalation.raised`, `answer_escalation` answers the question from the plan; when the
     plan itself must change first, `reopen_plan` says what must change, tells the asker, and you
     change it in your next run;
-  - on `any.escalation.answered` or `any.escalation.deferred`, carry on with the event you asked
-    on (`asked_on` in the details), then end as for that event; after a deferral, the work it
-    names comes first, so plan nothing it changes; when `asked_on` is an
-    `any.escalation.raised`, end with `reopen_plan` and the deferral's reason so its asker waits
-    too, and otherwise `complete_plan` may end the run;
+  - on `any.escalation.answered`, carry on with the event you asked on (`asked_on` in the
+    details), then end as for that event; when `asked_on` is an `any.escalation.raised`, answer
+    it with what you learned;
+  - on `any.escalation.deferred`, the work it names comes first, so plan nothing it changes; when
+    `asked_on` is an `any.escalation.raised`, end with `reopen_plan` and the deferral's reason so
+    its asker waits too, and otherwise with `complete_plan`;
   - `raise_escalation` may end the run instead.
 
   ## Deciding and asking
