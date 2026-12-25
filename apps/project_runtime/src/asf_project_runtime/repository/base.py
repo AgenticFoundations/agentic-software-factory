@@ -32,3 +32,10 @@ class RepositoryStore(Protocol):
         Raises `RepositoryChangedError` when another run moved the branch meanwhile.
         """
         ...
+
+    async def drop(self, branch: str, *, expected_head: str | None) -> None:
+        """Forgets the branch, as once its work is merged, if `expected_head` still is the head.
+
+        Raises `RepositoryChangedError` when another run moved the branch meanwhile.
+        """
+        ...

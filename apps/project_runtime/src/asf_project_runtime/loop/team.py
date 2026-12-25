@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable, Sequence
+from dataclasses import asdict
 from uuid import uuid4
 
 from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
@@ -7,6 +8,7 @@ from asf_project_runtime.engine.engine import RunRequest
 from asf_project_runtime.loop.handler import SUPERVISOR, Handler
 from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, Event, WorkGraph
+from asf_project_runtime.workgraph.board import find_task
 from asf_project_runtime.workgraph.event_types import REQUIREMENTS_FINALIZED
 
 
@@ -58,7 +60,9 @@ class AgentHandler:
     async def _prompt(self, event: Event) -> str:
         lines = [f"Event {event.id} arrived for you: {event.type}, from {event.emitted_by}."]
         if event.task is not None:
-            lines.append(f"Task: {event.task}.")
+            task = await find_task(self._graph, event.task)
+            details = "" if task is None else f" {json.dumps(asdict(task))}"
+            lines.append(f"Task {event.task}:{details}")
         lines.append(f"Details: {json.dumps(dict(event.payload))}")
         if (earlier := await self._earlier_result(event)) is not None:
             details = json.dumps(dict(earlier.payload))

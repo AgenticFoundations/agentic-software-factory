@@ -11,6 +11,7 @@ from asf_project_runtime.loop.errors import InvalidOutcomeError
 from asf_project_runtime.loop.handler import SUPERVISOR, Handler, Team
 from asf_project_runtime.loop.pick import is_due, pick, run_order
 from asf_project_runtime.loop.rules import concerns_deleted_task, finalize_draft, reuse_approval
+from asf_project_runtime.run_work import work_of
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent, WorkGraph
 from asf_project_runtime.workgraph.event_types import (
     ESCALATION_ANSWERED,
@@ -199,7 +200,9 @@ class Supervisor:
         handled = [(type_, spec) for type_, spec in specs if spec and spec.handler is not None]
         if len(handled) == 1:
             return
-        if len(specs) == 1 and specs[0][1] and answered.type in specs[0][1].ends_flow_of:
+        work_type = work_of(answered).type
+        ends = sum(bool(spec and work_type in spec.ends_flow_of) for _, spec in specs)
+        if not handled and ends == 1:
             return
         others = [spec for type_, spec in handled if type_ != ESCALATION_DEFERRED]
         if (
@@ -213,11 +216,19 @@ class Supervisor:
         raise InvalidOutcomeError
 
     async def _awaiting_reply(self) -> set[str]:
-        """The agents waiting for the answer to an escalation they raised."""
+        """The agents waiting for the answer to an escalation they raised.
+
+        An escalation about a deleted task gets no answer, so nobody waits for it.
+        """
         replies = await self._graph.find(types=[ESCALATION_ANSWERED, ESCALATION_DEFERRED])
         replied = [reply.payload.get("reply_to") for reply in replies]
         raised = await self._graph.find(types=[ESCALATION_RAISED])
-        return {e.emitted_by for e in raised if e.id not in replied}
+        deletions = await self._graph.find(types=[TASK_DELETED])
+        return {
+            e.emitted_by
+            for e in raised
+            if e.id not in replied and not concerns_deleted_task(e, deletions)
+        }
 
     async def _scheduled(self, emitted: Sequence[Emitted]) -> list[Emitted]:
         """The scheduled events these complete."""

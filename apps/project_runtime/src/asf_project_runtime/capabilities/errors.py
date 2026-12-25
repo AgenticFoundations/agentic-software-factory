@@ -9,6 +9,10 @@ class WorkOffBranchError(ProjectRuntimeError):
     detail = "The run's last commit doesn't build on the commit it started from; nothing was saved."
 
 
+class ChangedAfterApprovalError(ProjectRuntimeError):
+    detail = "The task's work changed after it was approved; nothing was merged."
+
+
 class WorkTooLargeError(ProjectRuntimeError):
     detail = (
         "The run's commits are too large to keep, likely installed packages or build output; "

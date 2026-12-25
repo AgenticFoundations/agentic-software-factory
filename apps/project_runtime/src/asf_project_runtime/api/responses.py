@@ -10,10 +10,12 @@ from asf_project_runtime.engine.errors import (
     InvalidUserResponseError,
     RunIdTakenError,
 )
+from asf_project_runtime.workgraph.errors import TaskNotFoundError
 
 STATUS_CODES: problems.StatusCodes = {
     AgentNotFoundError: 404,
     ConversationNotFoundError: 404,
+    TaskNotFoundError: 404,
     AgentCannotChatError: 409,
     NotJsonError: 415,
     InvalidUserResponseError: 422,

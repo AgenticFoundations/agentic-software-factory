@@ -52,7 +52,7 @@ class QuestionTools:
             Field(description="What you decided for now, if anything, so the work can go on."),
         ] = None,
     ) -> str:
-        """Keep a question to go through with the user when they are back in the chat."""
+        """Keeps a question to go through with the user when they are back in the chat."""
         payload: dict[str, JsonValue] = {
             "question": question,
             "provisional_answer": provisional_answer,
@@ -61,7 +61,7 @@ class QuestionTools:
         return "Kept; it stays open until you resolve it."
 
     async def list_open_questions(self) -> list[Question]:
-        """The questions still to go through with the user, oldest first."""
+        """Lists the questions still to go through with the user, oldest first."""
         return await open_questions(self._graph)
 
     async def resolve_question(
@@ -70,7 +70,7 @@ class QuestionTools:
         question_id: Annotated[int, Field(description="The question's id, as listed.")],
         answer: Annotated[str, Field(description="The user's answer.")],
     ) -> str:
-        """Close an open question with the user's answer."""
+        """Closes an open question with the user's answer."""
         if question_id not in {q.id for q in await open_questions(self._graph)}:
             raise ModelRetry(NOT_OPEN)
         payload: dict[str, JsonValue] = {"question_id": question_id, "answer": answer}

@@ -13,8 +13,9 @@ from pydantic_graph import End
 
 from asf_project_runtime.capabilities.repository_workspace import Branch, RepositoryWorkspace
 from asf_project_runtime.repository.base import RepositoryStore
-from asf_project_runtime.run_work import RunWork
+from asf_project_runtime.run_work import MergeCheck, RunWork
 from asf_project_runtime.sandboxes.base import SandboxRunner
+from asf_project_runtime.sandboxes.errors import SandboxesNotSetUpError
 
 WORKING_COPY = (
     "Your working copy of the project's code is checked out on a detached HEAD on purpose: commit "
@@ -72,7 +73,7 @@ class ProjectSandbox(AbstractCapability[RunWork]):
     ) -> NodeResult[RunWork]:
         # Sent back once only: a model that ends again has its reason, and its uncommitted work
         # goes with the working copy. A run paused to ask its caller, or wrapping up at its
-        # limits, has no turn left.
+        # limits, has no turn left; one merging into main must not commit.
         if (
             self.writes
             and isinstance(node, CallToolsNode)
@@ -80,6 +81,7 @@ class ProjectSandbox(AbstractCapability[RunWork]):
             and not isinstance(result.data.output, DeferredToolRequests)
             and ctx.run_id not in self._sent_back
             and wrapped_up_by([m for m in ctx.messages if m.run_id == ctx.run_id]) is None
+            and ctx.deps.to_merge is None
             and (used := self._checked_out(ctx)) is not None
             and await used.has_uncommitted_work()
         ):
@@ -93,10 +95,13 @@ class ProjectSandbox(AbstractCapability[RunWork]):
     async def wrap_run(
         self, ctx: RunContext[RunWork], *, handler: WrapRunHandler
     ) -> AgentRunResult[Any]:
+        ctx.deps.check_merge = lambda approved: self._check_merge(ctx, approved)
         try:
             result = await handler()
             used = self._checked_out(ctx)
-            if used is not None:
+            if ctx.deps.to_merge is not None:
+                commit = await self._workspace(ctx).save_merge(ctx.deps.to_merge)
+            elif used is not None:
                 commit = await used.save()
             else:
                 commit = (await Branch.for_run(ctx.deps.event, self.repository)).start
@@ -110,6 +115,15 @@ class ProjectSandbox(AbstractCapability[RunWork]):
             with anyio.CancelScope(shield=True):
                 for workspace in self._built.pop(ctx.run_id, []):
                     await workspace.aclose()
+
+    async def _check_merge(self, ctx: RunContext[RunWork], approved: str) -> MergeCheck:
+        return await self._workspace(ctx).check_merge(approved)
+
+    def _workspace(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace:
+        workspace = self._checked_out(ctx) or next(iter(self._built.get(ctx.run_id, [])), None)
+        if workspace is None:
+            raise SandboxesNotSetUpError
+        return workspace
 
     def _checked_out(self, ctx: RunContext[RunWork]) -> RepositoryWorkspace | None:
         built = self._built.get(ctx.run_id, [])

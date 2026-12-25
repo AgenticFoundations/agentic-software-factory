@@ -6,6 +6,8 @@ from asf_contracts.capabilities import CapabilityNames
 from asf_contracts.tools import ToolNames
 from pydantic import BaseModel, Field, WithJsonSchema
 
+from asf_project_runtime.workgraph.board import TaskStatus
+
 AgentId = Annotated[UUID, Field(examples=["5f1d2c3b-8e7a-4b6c-9d0e-1a2b3c4d5e6f"])]
 
 
@@ -62,6 +64,51 @@ class OpenQuestionList(BaseModel):
     """The questions the product manager still has for the user."""
 
     items: list[OpenQuestion] = Field(description="Open questions, oldest first.")
+
+
+class Task(BaseModel):
+    """A task on the board: a piece of the design a developer builds and reviewers approve."""
+
+    id: str = Field(
+        description="The task's id, unique in the project: 8 lowercase hex characters.",
+        examples=["3f9a1c2e"],
+    )
+    title: str = Field(
+        description="What the task delivers, in a few words.", examples=["Book a court"]
+    )
+    description: str = Field(
+        description="The parts of the design it builds, the files it creates or changes, and the "
+        "names, inputs and outputs other tasks rely on.",
+        examples=["The booking form and its API route, in `app/bookings/`."],
+    )
+    acceptance_criteria: list[str] = Field(
+        description="Scenarios that prove it, each naming the requirement it meets.",
+        examples=[["A member books a free court and sees it in their bookings (BOOK-FR-003)."]],
+    )
+    requirement_ids: list[str] = Field(
+        description="The ids of the requirements it meets.", examples=[["BOOK-FR-003"]]
+    )
+    status: TaskStatus = Field(
+        description="`to_do`: planned, or assigned but not yet taken up; `in_progress`: its "
+        "developer works on it, or it is in review; `blocked`: its developer stopped, for "
+        "`blocked_reason`, until the plan changes it; `done`: merged into main.",
+        examples=["in_progress"],
+    )
+    assignee: str | None = Field(
+        description="Name of the developer agent holding it; `null` when nobody does, as once it "
+        "is blocked or done.",
+        examples=["developer-1"],
+    )
+    blocked_reason: str | None = Field(
+        description="Why its developer stopped; `null` unless it is blocked.",
+        examples=[None],
+    )
+
+
+class TaskList(BaseModel):
+    """The project's board."""
+
+    items: list[Task] = Field(description="Tasks in the order they were planned.")
 
 
 AG_UI_MESSAGE = {

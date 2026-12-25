@@ -28,7 +28,8 @@ def reuse_approval(ready: Event, approvals: Sequence[Event]) -> list[Emitted] | 
         approval.task == ready.task and approval.payload.get("commit") == commit
         for approval in approvals
     ):
-        return [Emitted(TASK_ARCHITECT_APPROVED, task=ready.task, payload={"commit": commit})]
+        payload = {"commit": commit, "handed_in": dict(ready.payload)}
+        return [Emitted(TASK_ARCHITECT_APPROVED, task=ready.task, payload=payload)]
     return None
 
 

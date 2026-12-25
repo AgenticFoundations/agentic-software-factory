@@ -23,8 +23,8 @@ sandboxes or the repository.
 - `capabilities/`: the capability registry: what an agent's definition lists under capabilities (`chat`, `code_read`, `code_write`), each bringing its own tools; the code ones work in the project's sandbox, on the run's branch of the project's code.
 - `skills/`: the skills the runtime ships, one folder with a `SKILL.md` each under `definitions/`, and the capability that offers an agent the ones its definition lists.
 - `interactions/`: the kinds of question an agent can ask the user: each one's tool, request and response formats, and how a response becomes the tool result.
-- `run_work.py`: a run's part in the work: the event it is on and the events its tools emitted.
-- `workgraph/`: the work graph, the events the agents talk through, and the event type names code uses; SQLite today, in workgraph/sqlite.py, with its migrations.
+- `run_work.py`: a run's part in the work: the event it is on, the work that event carries on, the events its tools emitted, and the commit main moves to with them.
+- `workgraph/`: the work graph, the events the agents talk through, the event type names code uses, and the board read from the events (board.py); SQLite today, in workgraph/sqlite.py, with its migrations.
 - `sandboxes/`: the SandboxRunner interface (base.py) and its OpenSandbox implementation (opensandbox.py).
 - `repository/`: the RepositoryStore interface (base.py), the project's code as git bundles, and its implementation on the data volume (files.py).
 - `settings.py`: the runtime's configuration.

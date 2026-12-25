@@ -17,7 +17,7 @@ An agent is a PydanticAI `Agent` built from its definition: its system prompt as
 - **Capabilities** each bring a fixed set of tools under the tools' own names:
   - `chat` (`ask_user_question`): the Harness `AskUser`, multiple-choice questions to the user, carried out by the user's client. A call ends the run with the call open, and the client sends the user's answer, an `AskUserResponse` as JSON, as the tool's result in its next turn; a tool message with `error` declines. The runtime checks the answer against the open question (only options offered, one pick for a single-select question) before the model sees it, and refuses one that doesn't fit. A client can't add tools of its own.
   - `code_write` (`read_file`, `write_file`, `edit_file`, `list_files`, `grep`, `shell`, `search_work_log`, `read_work_log`): the Harness `Coder`, with its coding guidance and its safeguards for long runs (old tool results cleared at 70% of the model's context window, taken from `limits.context_window` in `config/asf.yaml`, or as 200,000 tokens when that is unset; malformed tool calls repaired, loops noticed, a final answer at the last allowed step), plus a log of every tool result the model can search again after it was cleared, and a check that a run which edited code ran a passing check after its last edit. A run with `chat` is told to ask only when a choice is really the user's; any other is told nobody will answer and to work on its own. `code_read` (`read_file`, `list_files`, `grep`) is the read-only case, the Harness `FileSystem` in read-only mode with the same loop, malformed-call and last-step safeguards; a definition lists one of the two. Both work in one of the project's sandboxes, on the project's code (see [Code](#code)); a run without `chat` also reads the repository's own instruction files (`AGENTS.md`). The run's workspace comes through the `SandboxRunner` interface and is closed when the run ends. The sandbox is found and attached on first use: a run continues in the sandbox its conversation last used while that one is ready, and otherwise takes the project's oldest ready one. A run without `chat` is also reminded every few steps to end with the tool that records its result, and told the budget it has left. A chat turn that never touches the sandbox never asks the sandbox service, and a sandbox that is missing or fails fails only the tool call, which the agent reads like any other result. The agent loop and the routes never see sandboxes.
-- **Tools** are single tools, one per registry entry, so a definition can pick them one by one: `get_current_time`, the event tools, which either end the run with its one result (`submit_design`, `approve_design`, `raise_escalation`, ...) or add events without ending it (`record_requirements_draft`, `finalize_requirements`, `open_question`, `resolve_question`), and `list_open_questions`. An event tool doesn't write to the work graph: it adds the event to the run's `RunWork`, which also holds the event the run is on. Its events count only once the run is saved. Mistakes, such as a second result or an escalation to someone the project doesn't have, are refused inside the run, so the model corrects them there. A definition may give a tool another name or description; the model sees those, and its calls still reach the tool.
+- **Tools** are single tools, one per registry entry, so a definition can pick them one by one: `get_current_time`, the event tools, which either end the run with its one result (`submit_design`, `approve_design`, `raise_escalation`, ...) or add events without ending it (`record_requirements_draft`, `create_task`, `open_question`, ...), `list_open_questions` and `list_tasks`. An event tool doesn't write to the work graph: it adds the event to the run's `RunWork`, which also holds the event the run is on. Its events count only once the run is saved. Mistakes, such as a second result or an escalation to someone the project doesn't have, are refused inside the run, so the model corrects them there. A definition may give a tool another name or description; the model sees those, and its calls still reach the tool.
 - **Skills** (each for one kind of job, such as `write-requirements` or `verify-change`) are instructions an agent loads only when it needs them, so its system prompt stays short. Each is a folder with a `SKILL.md` (the Agent Skills format) that ships in the runtime image, so what an agent loads is always what its harness runs; the definition only names which ones the agent gets. The Harness `Skills` capability offers the agent only those: the model sees each one's name and description in its instructions and loads one with `load_capability`, after which its text stays in the conversation. Skills are read from the runtime's own files, never the sandbox, so a project's code can't add or change one. Skills adapted from public projects keep their licence in a `LICENSE.txt` beside the `SKILL.md`.
 
 ## Chat
@@ -137,12 +137,15 @@ classDiagram
         +checked_out
         +has_uncommitted_work() bool
         +save() commit
+        +check_merge(approved) MergeCheck
+        +save_merge(approved) commit
     }
     class RepositoryStore {
         <<interface>>
         +head(branch) commit
         +bundle(commit) bytes
         +save(branch, commit, bundle, expected_head)
+        +drop(branch, expected_head)
     }
     class FileRepositoryStore
     SandboxRunner <|.. OpenSandboxRunner : implements
@@ -179,6 +182,8 @@ Runs can share a sandbox, a chat and the work loop at once, so each run works in
 
 Once the run ends, its last commit is bundled in the sandbox, read back and saved as the branch's new head. It isn't saved, and the run fails, when another run moved the branch meanwhile, when it doesn't build on the commit the run started from, or when the bundle is over 50 MB (committed packages or build output); the work loop then runs it again, and a chat user sends again. Once the branch has a commit, every event the run emitted names the commit its work ended at (`commit` in its payload), so the model never types a commit id. Only heads' bundles are kept.
 
+A task merges into main only as the commit both its reviewers approved, and only when that commit builds on main, so main always gets exactly what QA tested. The check runs inside the developer's run, which is sent back to merge main and hand the work in again when main moved on. Once the run ends with the completion, main moves to the approved commit and the task's branch is dropped, each only if no other run moved it meanwhile.
+
 ```mermaid
 sequenceDiagram
     participant P as ProjectSandbox
@@ -203,7 +208,7 @@ One process, one event loop. Layers, highest first — a layer never imports one
 
 ## Work loop
 
-Behind the product manager, a team of roles (architect, challenger, manager, developers, QA) hands the work along by events: each run handles one event and ends by emitting the next ones. The events table is the work graph; the board and the timeline will be read from it (planned). The catalog (`loop/catalog.yaml`) lists every event: its priority (0 runs first) and its handler, an agent, the agent a payload field names, the agent that raised the escalation a reply answers, the task's developer, or a supervisor rule. An event without a handler is a record: it shows, and nobody acts on it. A handler is an agent's name: a role in the catalog or a payload resolves to the agent with that name, or else to the project's first agent in that role; a project without one fails the run that emitted it. Adding an event or changing who handles it is a catalog entry; the supervisor refuses, at startup, a catalog that leaves out an event the supervisor names or changes which events its own rules handle.
+Behind the product manager, a team of roles (architect, challenger, manager, developers, QA) hands the work along by events: each run handles one event and ends by emitting the next ones. The events table is the work graph; the board is read from it, and the timeline will be (planned). The catalog (`loop/catalog.yaml`) lists every event: its priority (0 runs first) and its handler, an agent, the agent a payload field names, the agent that raised the escalation a reply answers, the task's developer, or a supervisor rule. An event without a handler is a record: it shows, and nobody acts on it. A handler is an agent's name: a role in the catalog or a payload resolves to the agent with that name, or else to the project's first agent in that role; a project without one fails the run that emitted it. Adding an event or changing who handles it is a catalog entry; the supervisor refuses, at startup, a catalog that leaves out an event the supervisor names or changes which events its own rules handle.
 
 ```mermaid
 erDiagram
@@ -221,7 +226,7 @@ erDiagram
     }
 ```
 
-The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler (records besides it are free), with a deferral plus the deferring agent's own reopened work, or with only a record that ends the flow of the event it answers, when nothing is left to do (a review that changes nothing). Anything else, an event its payload routes to nobody, to the supervisor or to the user, or a failed run leaves the event to run again a minute later. Runs are all or nothing: one cut off by a halt or a restart runs again from its start. The loop never polls: it wakes on every append and when the next `not_before` comes.
+The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler, with a deferral plus the deferring agent's own reopened work, or with no such event but one record that ends the flow of the event it answers, when nothing is left to do now (a review that changes nothing, a plan with nothing to assign); records nobody acts on are free besides any of these. A run on an escalation's answer ends as for the event it was asked on. Anything else, an event its payload routes to nobody, to the supervisor or to the user, or a failed run leaves the event to run again a minute later. Runs are all or nothing: one cut off by a halt or a restart runs again from its start. The loop never polls: it wakes on every append and when the next `not_before` comes.
 
 ```mermaid
 flowchart LR
@@ -241,7 +246,7 @@ The supervisor's own rules decide a few events in place of a run:
 - a commit the Architect already approved goes straight to QA;
 - an event about a deleted task is done with no effect.
 
-The first two handle their own events directly; the last two take the place of the handler's run when the event comes up. A schedule appends an event every so many of another kind, in the same append: every fifth completed task schedules an architecture review.
+The first two handle their own events directly; the last two take the place of the handler's run when the event comes up. A schedule appends an event every so many of another kind, in the same append; none is shipped yet.
 
 ```mermaid
 stateDiagram-v2
@@ -310,9 +315,31 @@ classDiagram
     dependencies --> Supervisor : creates
 ```
 
-An agent's run on an event is a new conversation, kept so it can be read back. Its prompt is the event (type, sender, task and payload) and the agent's own last result in the same work, such as the review it gave the earlier draft (work without a task counts from the requirements last finalized). Nobody reads its replies, so it runs without `chat` and ends by calling the tool that records its result; the events in its `RunWork` are the run's outcome. An escalation carries the event it was asked on, and its answer brings that back, so the asker carries on with the same work; a run on an escalation must reply to it, since its asker waits for that reply.
+An agent's run on an event is a new conversation, kept so it can be read back. Its prompt is the event (type, sender, payload, and its task as the board shows it) and the agent's own last result in the same work, such as the review it gave the earlier draft (work without a task counts from the requirements last finalized). Nobody reads its replies, so it runs without `chat` and ends by calling the tool that records its result; the events in its `RunWork` are the run's outcome. An escalation carries the event it was asked on, and its answer brings that back, so the asker carries on with the same work; a run on an escalation must reply to it, since its asker waits for that reply.
 
 Chats and the work loop share one limit on model requests at a time (`ASF_MAX_MODEL_REQUESTS_AT_ONCE`); `ASF_MAX_RUNS_AT_ONCE` sets the loop's slots.
+
+### Tasks
+
+The manager plans from the finalized design: it creates, updates and deletes tasks (records), then assigns one task to a developer, which ends its run. It assigns the next one when a task is completed or blocked, or ends with `complete_plan` when nothing can be assigned now: no task is left to do, a developer is still on one, or the rest wait for a blocked one. Its tools see the board with the run's own changes on it. A developer holds one task at a time, and only a task to do is assigned; a blocked task goes back to to do once the manager updates it, and deleting a task frees its developer. Task ids are 8 hex characters. The developer hands its committed work in for review with the checks it ran and what it did about the last review's findings (`submit_for_review`); the architect reviews it, then QA tests what the architect approved, with the hand-in, against the task's acceptance criteria, each approving with low findings as suggestions or sending it back with what must change, and any fix goes to the architect again. QA's blocker goes back to the developer, who fixes what it can or blocks the task. Every review names the commit it saw, as every event does.
+
+On QA's approval the developer completes the task (`complete_task`), which is refused unless the architect approved the same commit; it then merges as Code describes.
+
+The board is read from the events, each task's status set by its own events:
+
+```mermaid
+stateDiagram-v2
+    [*] --> to_do: manager.task.created
+    to_do --> in_progress: its assignment taken up by the developer's run
+    in_progress --> blocked: developer.task.blocked
+    blocked --> to_do: manager.task.updated
+    in_progress --> done: developer.task.completed
+    to_do --> [*]: manager.task.deleted
+    in_progress --> [*]: manager.task.deleted
+    blocked --> [*]: manager.task.deleted
+```
+
+An escalation about a task that is then deleted gets no answer, so its asker no longer waits for one.
 
 ## The sandbox image (planned; the control plane defaults to python:3.12, which has git)
 

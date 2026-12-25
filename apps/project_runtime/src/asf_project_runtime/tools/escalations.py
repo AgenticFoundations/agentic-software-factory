@@ -25,23 +25,19 @@ async def raise_escalation(
         str, Field(description="The question, with what you need to know and why.")
     ],
 ) -> str:
-    """Ask another member of the team a question only they can answer, and end your run.
+    """Asks another member of the team a question only they can answer, and ends your run.
 
     Your work goes on in a new run once they answer.
     """
-    run_work, event = ctx.deps, ctx.deps.event
+    run_work, work = ctx.deps, ctx.deps.work
     if run_work.resolve is not None and run_work.resolve(to) is None:
         raise ModelRetry(NOBODY.format(to=to))
     payload: dict[str, JsonValue] = {"to": to, "question": question}
     task = None
-    if event is not None:
-        # The answer carries the work it was asked on, so its run can carry on with it; asked
-        # again on an answer, it is still that same work.
-        asked_on = {"type": event.type, "payload": dict(event.payload)}
-        if event.type == ESCALATION_ANSWERED:
-            asked_on = event.payload.get("asked_on")
-        payload["asked_on"] = asked_on
-        task = event.task
+    if work is not None:
+        # The answer carries the work it was asked on, so its run can carry on with it.
+        payload["asked_on"] = {"type": work.type, "payload": dict(work.payload)}
+        task = work.task
     return run_work.hand_on(Emitted(ESCALATION_RAISED, task=task, payload=payload))
 
 
@@ -49,7 +45,7 @@ async def answer_escalation(
     ctx: RunContext[RunWork],
     answer: Annotated[str, Field(description="Your answer, with its reason.")],
 ) -> str:
-    """Answer the escalation your run is on, and end your run."""
+    """Answers the escalation your run is on, and ends your run."""
     escalation = ctx.deps.event
     if escalation is None or escalation.type != ESCALATION_RAISED:
         raise ModelRetry(NOT_ON_ESCALATION)

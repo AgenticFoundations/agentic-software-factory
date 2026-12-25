@@ -1,0 +1,423 @@
+"""A task goes from the plan through its build and reviews to main, as the board shows it."""
+
+import asyncio
+import json
+import re
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from asf_contracts.agents import PublishedAgent
+from asf_project_runtime.agents.agent_registry import AgentRegistry
+from asf_project_runtime.engine.engine import Engine, build_agent
+from asf_project_runtime.loop.catalog import event_catalog
+from asf_project_runtime.loop.supervisor import Supervisor
+from asf_project_runtime.loop.team import ProjectTeam
+from asf_project_runtime.repository.files import FileRepositoryStore
+from asf_project_runtime.run_work import RunWork
+from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
+from asf_project_runtime.workgraph.board import board
+from asf_project_runtime.workgraph.sqlite import SqliteWorkGraph
+from conftest import capabilities_in, project_runtime_app, replying, scripted, tool_registry
+from fastapi.testclient import TestClient
+from pydantic import JsonValue
+from pydantic_ai.messages import (
+    ModelMessage,
+    RetryPromptPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
+from pydantic_ai.models.function import AgentInfo
+from pydantic_ai_harness.conversation_store import SqliteConversationStore
+
+TASK = {
+    "title": "Book a court",
+    "description": "The booking form.",
+    "acceptance_criteria": ["A member books a free court (B-FR-001)."],
+    "requirement_ids": ["B-FR-001"],
+}
+HIGH = {"severity": "high", "where": "form.py", "problem": "No check.", "fix": "Check it."}
+REVIEW = {"summary": "The form.", "requirement_ids": ["B-FR-001"], "checks": []}
+
+
+def member(number: int, role: str, tools: list[str], capabilities: list[str]) -> dict[str, Any]:
+    # The role is the system prompt, the instructions' first line, so the script knows whose run
+    # it is in.
+    return {
+        "id": f"00000000-0000-4000-8000-00000000000{number}",
+        "agent_key": role,
+        "name": f"{role}-1",
+        "system_prompt": role,
+        "tools": tools,
+        "capabilities": capabilities,
+        "skills": [],
+        "permission_policy": "read_only",
+    }
+
+
+TEAM = [
+    member(1, "manager", ["list_tasks", "create_task", "assign_task", "complete_plan"], []),
+    member(2, "developer", ["submit_for_review", "complete_task", "block_task"], ["code_write"]),
+    member(3, "architect", ["approve_task", "request_task_changes"], ["code_read"]),
+    member(4, "qa", ["approve_task", "request_task_changes"], ["code_read"]),
+]
+
+
+def shell(command: str) -> ToolCallPart:
+    return ToolCallPart("shell", {"command": command})
+
+
+def lifecycle(role: str, prompt: str, results: list[str]) -> ToolCallPart:
+    """The team's calls: the architect sends the first change back, everything else passes."""
+    if role == "manager":
+        return manager(prompt, results)
+    if role == "developer":
+        return developer(prompt, results)
+    if role == "architect" and "Your earlier result" not in prompt:
+        return ToolCallPart("request_task_changes", {"findings": [HIGH]})
+    return ToolCallPart("approve_task", {"suggestions": []})
+
+
+def manager(prompt: str, results: list[str]) -> ToolCallPart:
+    if "architect.design.finalized" not in prompt:
+        return ToolCallPart("complete_plan", {})
+    if not results:
+        return ToolCallPart("create_task", {"task": TASK})
+    task_id = re.findall(r"`(\w+)`", results[0])[0]
+    return ToolCallPart("assign_task", {"task_id": task_id, "assignee": "developer"})
+
+
+def developer(prompt: str, results: list[str]) -> ToolCallPart:
+    if "qa.task.approved" in prompt:
+        return ToolCallPart("complete_task", {})
+    if results:
+        return ToolCallPart("submit_for_review", REVIEW)
+    name = "fix" if "changes_requested" in prompt else "form"
+    return shell(f"printf {name} > {name}.py && git add -A && git commit -qm {name}")
+
+
+Script = Callable[[str, str, list[str]], ToolCallPart | None]
+
+
+def engine(tmp_path: Path, script: Script) -> Engine:
+    def reply(messages: list[ModelMessage], info: AgentInfo) -> str | ToolCallPart:
+        parts = [part for m in messages for part in m.parts]
+        prompt = next(str(p.content) for p in parts if isinstance(p, UserPromptPart))
+        results = [str(p.content) for p in parts if isinstance(p, ToolReturnPart) and not p.retry]
+        if any("Make no more tool calls" in r for r in results):
+            return "Done."
+        call = script((info.instructions or "").splitlines()[0], prompt, results)
+        return "Nothing to do." if call is None else call
+
+    return Engine(
+        replying(reply),
+        tool_registry(tmp_path / "events.sqlite"),
+        capabilities_in(tmp_path),
+        SqliteConversationStore(database=tmp_path / "conversations.sqlite"),
+    )
+
+
+async def wait_for(graph: SqliteWorkGraph, event_type: str) -> Event:
+    async with asyncio.timeout(15):
+        while not (found := await graph.find(types=[event_type])):
+            await asyncio.sleep(0.01)
+    return found[0]
+
+
+async def test_a_task_is_built_reviewed_merged_and_done(tmp_path: Path) -> None:
+    definitions = tmp_path / "agents.yaml"
+    definitions.write_text(yaml.safe_dump(TEAM))
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    prompts: list[str] = []
+
+    def recorded(role: str, prompt: str, results: list[str]) -> ToolCallPart:
+        prompts.append(prompt)
+        return lifecycle(role, prompt, results)
+
+    registry = AgentRegistry(definitions, engine(tmp_path, recorded))
+    supervisor = Supervisor(graph, event_catalog(), ProjectTeam(registry, graph), max_runs=1)
+    async with supervisor.running():
+        await supervisor.emit([Emitted("architect.design.finalized")], "architect-1")
+        await wait_for(graph, "manager.plan.completed")
+    assigned = next(p for p in prompts if "manager.task.assigned" in p)
+    assert all(f'"{name}": {json.dumps(value)}' in assigned for name, value in TASK.items())
+    assert [e.type for e in await graph.find()] == [
+        "architect.design.finalized",
+        "manager.task.created",
+        "manager.task.assigned",
+        "developer.task.ready_for_review",
+        "architect.task.changes_requested",
+        "developer.task.ready_for_review",
+        "architect.task.approved",
+        "qa.task.approved",
+        "developer.task.completed",
+        "manager.plan.completed",
+    ]
+    (task,) = await board(graph)
+    assert (task.title, task.status, task.assignee) == ("Book a court", "done", None)
+    store = FileRepositoryStore(tmp_path / "repository")
+    completed = await wait_for(graph, "developer.task.completed")
+    assert await store.head("main") == completed.payload["commit"]
+    assert await store.head(f"task/{task.id}") is None
+
+
+async def run_alone(
+    tmp_path: Path, tools: list[str], steps: list[ToolCallPart], work: RunWork
+) -> list[str]:
+    """The run's tool results, retries included; with code_write, as the developer."""
+    agent = PublishedAgent.model_validate(member(2, "developer", tools, ["code_write"]))
+    built = build_agent(
+        scripted(steps, "Done."),
+        tool_registry(tmp_path / "events.sqlite"),
+        capabilities_in(tmp_path),
+        agent,
+        attended=False,
+    )
+    result = await built.run("Go.", deps=work)
+    parts = [part for message in result.all_messages() for part in message.parts]
+    return [str(p.content) for p in parts if isinstance(p, ToolReturnPart | RetryPromptPart)]
+
+
+def on(event_type: str, payload: dict[str, Any], task: str | None = "t1") -> RunWork:
+    event = Event(
+        id=99,
+        type=event_type,
+        status="running",
+        emitted_by="qa-1",
+        handler="developer-1",
+        priority=3,
+        task=task,
+        payload=payload,
+        not_before=None,
+        created_at=datetime.now(UTC),
+    )
+    return RunWork(event=event, resolve=lambda name: f"{name}-1")
+
+
+def new(event_type: str, task: str, handler: str | None = None, **payload: JsonValue) -> NewEvent:
+    return NewEvent(event_type, "manager-1", handler, task=task, payload=payload)
+
+
+def commit(name: str) -> ToolCallPart:
+    return shell(f"printf {name} > {name}.py && git add -A && git commit -qm {name}")
+
+
+async def test_a_task_merges_only_its_approved_commit_built_on_main(tmp_path: Path) -> None:
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    store = FileRepositoryStore(tmp_path / "repository")
+    tools = ["submit_for_review", "complete_task"]
+    await run_alone(tmp_path, tools, [commit("base")], on("pm.requirements.finalized", {}, None))
+    built = on("manager.task.assigned", {})
+    await run_alone(
+        tmp_path, tools, [commit("form"), ToolCallPart("submit_for_review", REVIEW)], built
+    )
+    await run_alone(tmp_path, tools, [commit("docs")], on("pm.requirements.finalized", {}, None))
+
+    approved = built.emitted[0].payload["commit"]
+    await graph.append([new("architect.task.approved", "t1", commit=approved)])
+    complete = ToolCallPart("complete_task", {})
+    behind = on("qa.task.approved", {"commit": approved})
+    resubmit = [
+        shell("git merge -q --no-edit origin/main"),
+        ToolCallPart("submit_for_review", REVIEW),
+    ]
+    results = await run_alone(tmp_path, tools, [complete, *resubmit], behind)
+    assert "Main moved on" in results[0]
+    merged = behind.emitted[0].payload["commit"]
+    assert isinstance(merged, str)
+
+    await graph.append([new("architect.task.approved", "t1", commit=merged)])
+    done = on("qa.task.approved", {"commit": merged})
+    reset = shell(f"git reset -q --hard {merged}")
+    results = await run_alone(tmp_path, tools, [commit("late"), complete, reset, complete], done)
+    assert "isn't the approved commit" in results[1]
+    assert [e.type for e in done.emitted] == ["developer.task.completed"]
+    assert await store.head("main") == merged
+    assert await store.head("task/t1") is None
+
+
+async def test_main_stays_put_when_the_run_ended_with_another_result(tmp_path: Path) -> None:
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    store = FileRepositoryStore(tmp_path / "repository")
+    tools = ["submit_for_review", "complete_task", "block_task"]
+    built = on("manager.task.assigned", {})
+    await run_alone(
+        tmp_path, tools, [commit("form"), ToolCallPart("submit_for_review", REVIEW)], built
+    )
+    approved = built.emitted[0].payload["commit"]
+    await graph.append([new("architect.task.approved", "t1", commit=approved)])
+    work = on("qa.task.approved", {"commit": approved})
+    block = ToolCallPart("block_task", {"reason": "No API key."})
+    await run_alone(tmp_path, tools, [block, ToolCallPart("complete_task", {})], work)
+    assert [e.type for e in work.emitted] == ["developer.task.blocked"]
+    assert await store.head("main") is None
+    assert await store.head("task/t1") == approved
+
+
+async def test_a_task_completes_only_on_the_commit_both_reviewers_approved(tmp_path: Path) -> None:
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    await graph.append([new("architect.task.approved", "t1", commit="a" * 40)])
+    differing = on("qa.task.approved", {"commit": "b" * 40})
+    complete = [ToolCallPart("complete_task", {})]
+    results = await run_alone(tmp_path, ["complete_task"], complete, differing)
+    assert differing.emitted == []
+    assert "didn't approve the commit QA approved" in results[0]
+
+
+def plan(*steps: tuple[str, dict[str, Any]]) -> list[ToolCallPart]:
+    return [ToolCallPart(name, args) for name, args in steps]
+
+
+@pytest.mark.parametrize(
+    ("developer_on_t1", "steps", "emitted", "refusal"),
+    [
+        pytest.param(
+            False,
+            plan(
+                ("update_task", {"task_id": "t3", "task": TASK}),
+                ("assign_task", {"task_id": "t3", "assignee": "developer"}),
+            ),
+            ["manager.task.updated", "manager.task.assigned"],
+            None,
+            id="a-blocked-task-updated-then-assigned",
+        ),
+        pytest.param(
+            True,
+            plan(
+                ("delete_task", {"task_id": "t1"}),
+                ("assign_task", {"task_id": "t2", "assignee": "developer"}),
+            ),
+            ["manager.task.deleted", "manager.task.assigned"],
+            None,
+            id="the-developers-task-deleted-then-another-assigned",
+        ),
+        pytest.param(
+            True,
+            plan(
+                ("assign_task", {"task_id": "t2", "assignee": "developer"}), ("complete_plan", {})
+            ),
+            ["manager.plan.completed"],
+            "is still on task `t1`",
+            id="the-developer-busy-so-the-plan-waits",
+        ),
+        pytest.param(
+            True,
+            plan(
+                ("delete_task", {"task_id": "t1"}),
+                ("delete_task", {"task_id": "t3"}),
+                ("complete_plan", {}),
+            ),
+            ["manager.task.deleted", "manager.task.deleted"],
+            "assign it with `assign_task`",
+            id="nobody-on-a-task-none-blocked-and-one-to-do",
+        ),
+        pytest.param(
+            False,
+            plan(("complete_plan", {}), ("complete_plan", {})),
+            ["manager.plan.completed"],
+            "If it waits for blocked task `t3`, call `complete_plan` again.",
+            id="the-rest-wait-for-a-blocked-task-asked-once",
+        ),
+    ],
+)
+async def test_the_manager_plans_on_the_board_with_its_own_changes(
+    tmp_path: Path,
+    developer_on_t1: bool,
+    steps: list[ToolCallPart],
+    emitted: list[str],
+    refusal: str | None,
+) -> None:
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    await graph.append(
+        [
+            new("manager.task.created", "t1", **TASK),
+            new("manager.task.created", "t2", **TASK),
+            new("manager.task.created", "t3", **TASK),
+            new("manager.task.assigned", "t3", "developer-1", assignee="developer-1"),
+            new("developer.task.blocked", "t3", reason="Needs a design change."),
+        ]
+    )
+    if developer_on_t1:
+        await graph.append(
+            [new("manager.task.assigned", "t1", "developer-1", assignee="developer-1")]
+        )
+    tools = ["update_task", "delete_task", "assign_task", "complete_plan"]
+    work = on("developer.task.blocked", {}, task="t3")
+    results = await run_alone(tmp_path, tools, steps, work)
+    assert [e.type for e in work.emitted] == emitted
+    assert refusal is None or any(refusal in result for result in results)
+
+
+async def test_a_review_goes_on_after_an_answer_to_its_question(tmp_path: Path) -> None:
+    handed_in: dict[str, JsonValue] = {**REVIEW, "commit": "a" * 40}
+    asked_on: dict[str, JsonValue] = {
+        "type": "developer.task.ready_for_review",
+        "payload": handed_in,
+    }
+    work = on("any.escalation.answered", {"reply_to": 1, "answer": "Yes.", "asked_on": asked_on})
+    approve = [ToolCallPart("approve_task", {"suggestions": []})]
+    await run_alone(tmp_path, ["approve_task"], approve, work)
+    (approval,) = work.emitted
+    assert (approval.type, approval.task) == ("architect.task.approved", "t1")
+    assert approval.payload["handed_in"] == handed_in
+
+
+async def test_the_board_shows_each_task_as_its_events_left_it(tmp_path: Path) -> None:
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    events = await graph.append(
+        [
+            new("manager.task.created", "t1", **TASK),
+            new("manager.task.created", "t2", **TASK),
+            new("manager.task.created", "t3", **TASK),
+            new("manager.task.created", "t4", **TASK),
+            new("manager.task.assigned", "t1", "developer-1", assignee="developer-1"),
+            new("manager.task.assigned", "t2", "developer-2", assignee="developer-2"),
+            new("developer.task.blocked", "t3", reason="No API key."),
+            new("manager.task.deleted", "t4"),
+        ]
+    )
+    await graph.start(events[5].id)
+    tasks = {t.id: (t.status, t.assignee, t.blocked_reason) for t in await board(graph)}
+    assert tasks == {
+        "t1": ("to_do", "developer-1", None),
+        "t2": ("in_progress", "developer-2", None),
+        "t3": ("blocked", None, "No API key."),
+    }
+    await graph.append([new("manager.task.updated", "t3", **{**TASK, "title": "Pay"})])
+    (_, _, again) = await board(graph)
+    assert (again.status, again.title, again.blocked_reason) == ("to_do", "Pay", None)
+
+    with TestClient(project_runtime_app()) as client:
+        listed = client.get("/public/tasks").json()["items"]
+        one = client.get("/public/tasks/t3")
+        missing = client.get("/public/tasks/t4")
+    assert [t["id"] for t in listed] == ["t1", "t2", "t3"]
+    assert one.json()["title"] == "Pay"
+    assert missing.status_code == 404
+
+
+async def test_an_escalation_about_a_deleted_task_keeps_nobody_waiting(tmp_path: Path) -> None:
+    def script(role: str, _prompt: str, _results: list[str]) -> ToolCallPart | None:
+        if role == "developer":
+            return ToolCallPart("block_task", {"reason": "Nothing to build."})
+        return None
+
+    definitions = tmp_path / "agents.yaml"
+    definitions.write_text(yaml.safe_dump(TEAM))
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    registry = AgentRegistry(definitions, engine(tmp_path, script))
+    supervisor = Supervisor(graph, event_catalog(), ProjectTeam(registry, graph), max_runs=1)
+    asked = {"to": "architect", "question": "Which API?"}
+    await supervisor.emit([Emitted("manager.task.created", task="t1", payload=TASK)], "manager-1")
+    await supervisor.emit(
+        [Emitted("any.escalation.raised", task="t1", payload=asked)], "developer-1"
+    )
+    await supervisor.emit([Emitted("manager.task.deleted", task="t1")], "manager-1")
+    assigned = Emitted("manager.task.assigned", task="t2", payload={"assignee": "developer-1"})
+    await supervisor.emit([assigned], "manager-1")
+    async with supervisor.running():
+        await wait_for(graph, "developer.task.blocked")

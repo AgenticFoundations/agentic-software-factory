@@ -1,6 +1,8 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
+from typing import Literal
 
+from pydantic import JsonValue
 from pydantic_ai import ModelRetry
 
 from asf_project_runtime.workgraph.base import Emitted, Event
@@ -15,12 +17,34 @@ ANSWER_FIRST = (
     "in your answer who can settle what you can't."
 )
 
+# How a task's approved commit stands against its working copy and main.
+MergeCheck = Literal["mergeable", "changed_after_approval", "behind_main"]
+
+
+@dataclass(frozen=True)
+class Work:
+    """The event a run's work is on."""
+
+    type: str
+    task: str | None
+    payload: Mapping[str, JsonValue]
+
+
+def work_of(event: Event) -> Work:
+    """The event itself, or for an answer to an escalation, the event it was asked on."""
+    asked_on = event.payload.get("asked_on")
+    if event.type == ESCALATION_ANSWERED and isinstance(asked_on, dict):
+        type_, payload = asked_on.get("type"), asked_on.get("payload")
+        if isinstance(type_, str) and isinstance(payload, dict):
+            return Work(type_, event.task, payload)
+    return Work(event.type, event.task, event.payload)
+
 
 @dataclass
 class RunWork:
-    """A run's part in the work: the event it is on, if any, and the events its tools emitted.
+    """A run's part in the work: its event, the events its tools emitted, and main's next commit.
 
-    The emitted events count only once the run is saved.
+    The emitted events, and the commit main moves to with them, count only once the run is saved.
     """
 
     # None in a chat run, which no event started.
@@ -29,21 +53,32 @@ class RunWork:
     # have; unset in a chat run, as no chat agent escalates.
     resolve: Callable[[str], str | None] | None = None
     emitted: list[Emitted] = field(default_factory=list[Emitted])
+    # Set when the run has the project's code.
+    check_merge: Callable[[str], Awaitable[MergeCheck]] | None = None
+    to_merge: str | None = None
     saved: bool = False
     _ended: bool = field(default=False, init=False)
+
+    @property
+    def work(self) -> Work | None:
+        return None if self.event is None else work_of(self.event)
 
     def add(self, emitted: Emitted) -> str:
         self.emitted.append(emitted)
         return RECORDED
 
-    def hand_on(self, emitted: Emitted) -> str:
-        """Adds the run's result: the one event that hands the work on and ends the run."""
+    def hand_on(self, emitted: Emitted, *, to_merge: str | None = None) -> str:
+        """Adds the run's result: the one event that hands the work on and ends the run.
+
+        `to_merge` is a task's approved commit, which main moves to once the run is saved.
+        """
         if self._ended:
             raise ModelRetry(ONE_RESULT)
         on_escalation = self.event is not None and self.event.type == ESCALATION_RAISED
         if on_escalation and emitted.type != ESCALATION_ANSWERED:
             raise ModelRetry(ANSWER_FIRST)
         self._ended = True
+        self.to_merge = to_merge
         self.emitted.append(emitted)
         return RUN_ENDED
 
