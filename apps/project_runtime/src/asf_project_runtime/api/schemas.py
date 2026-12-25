@@ -102,8 +102,8 @@ class Task(BaseModel):
         examples=["developer-1"],
     )
     blocked_reason: str | None = Field(
-        description="Why it is blocked, in plain words: what its developer reported, or that "
-        "the work on it kept failing; `null` unless it is blocked.",
+        description="Why it is blocked: what its developer reported, or that the work on it "
+        "kept failing; `null` unless it is blocked.",
         examples=[None],
     )
 

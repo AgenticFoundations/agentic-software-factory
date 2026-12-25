@@ -15,8 +15,8 @@ router = APIRouter()
     summary="List the events",
     description=(
         "The project's timeline: everything its agents, the user and the work loop recorded, "
-        "newest first and paged. Events are never changed or removed: a cursor always returns the "
-        "same events, and new ones appear only at the start of the first page."
+        "newest first and paged. Events are never changed or removed: a cursor always continues "
+        "from the same event, and new ones appear only at the start of the first page."
     ),
     responses={
         200: {"description": "A page of events."},

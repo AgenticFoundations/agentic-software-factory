@@ -109,7 +109,7 @@ export const Task = zod.object({
   "requirement_ids": zod.array(zod.string()).describe('The ids of the requirements it meets.'),
   "status": zod.enum(['to_do', 'in_progress', 'blocked', 'done']).describe('`to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, or the work on it kept failing, for `blocked_reason`, until the plan changes it; `done`: merged into main.'),
   "assignee": zod.union([zod.string(),zod.null()]).describe('Name of the developer agent holding it; `null` when nobody does, as once it is blocked or done.'),
-  "blocked_reason": zod.union([zod.string(),zod.null()]).describe('Why it is blocked, in plain words: what its developer reported, or that the work on it kept failing; `null` unless it is blocked.')
+  "blocked_reason": zod.union([zod.string(),zod.null()]).describe('Why it is blocked: what its developer reported, or that the work on it kept failing; `null` unless it is blocked.')
 }).describe('A task on the board: a piece of the design a developer builds and reviewers approve.')
 
 export type Task = zod.input<typeof Task>;
@@ -124,7 +124,7 @@ export const TaskList = zod.object({
   "requirement_ids": zod.array(zod.string()).describe('The ids of the requirements it meets.'),
   "status": zod.enum(['to_do', 'in_progress', 'blocked', 'done']).describe('`to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, or the work on it kept failing, for `blocked_reason`, until the plan changes it; `done`: merged into main.'),
   "assignee": zod.union([zod.string(),zod.null()]).describe('Name of the developer agent holding it; `null` when nobody does, as once it is blocked or done.'),
-  "blocked_reason": zod.union([zod.string(),zod.null()]).describe('Why it is blocked, in plain words: what its developer reported, or that the work on it kept failing; `null` unless it is blocked.')
+  "blocked_reason": zod.union([zod.string(),zod.null()]).describe('Why it is blocked: what its developer reported, or that the work on it kept failing; `null` unless it is blocked.')
 }).describe('A task on the board: a piece of the design a developer builds and reviewers approve.')).describe('Tasks in the order they were planned.')
 }).describe('The project\'s board.')
 

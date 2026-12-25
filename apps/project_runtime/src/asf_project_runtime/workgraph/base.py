@@ -77,6 +77,6 @@ class WorkGraph(Protocol):
     async def page(self, limit: int, cursor: str | None) -> tuple[list[Event], str | None]:
         """Events newest first after `cursor`, and the next page's opaque cursor (`None` if last).
 
-        A cursor it didn't issue raises `InvalidCursorError`.
+        A cursor it can't use raises `InvalidCursorError`.
         """
         ...

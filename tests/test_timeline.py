@@ -32,7 +32,7 @@ async def test_the_timeline_pages_through_every_event_newest_first_as_new_ones_a
         pytest.param("PGk6NDI=", id="backwards"),
     ],
 )
-def test_a_cursor_the_timeline_didnt_issue_is_refused(cursor: str) -> None:
+def test_a_cursor_the_timeline_cant_use_is_refused(cursor: str) -> None:
     with TestClient(project_runtime_app()) as client:
         response = client.get("/public/events", params={"cursor": cursor})
     assert response.status_code == 400

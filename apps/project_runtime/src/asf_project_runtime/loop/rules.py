@@ -18,7 +18,7 @@ from asf_project_runtime.workgraph.event_types import (
 # (the waiter's next step) and `failure` (the last failure's wording).
 STOPPED = "{agent} kept failing, so this work stopped after {attempts} tries."
 NO_ANSWER = "Nobody could answer this question: {agent} kept failing on it."
-UNCONFIRMED = "Nobody confirmed the draft in time, so it went ahead as written."
+UNCONFIRMED = "The draft wasn't confirmed in time, so the team started on it as written."
 # Read by the manager, which decides what happens to a blocked task.
 TASK_ADVICE = (
     "Don't assign the task again unchanged: split it into smaller tasks, or add to its "

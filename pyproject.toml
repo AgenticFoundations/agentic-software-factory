@@ -301,7 +301,7 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Only the work graph's SQLite store and its migrations use SQLAlchemy and Alembic, so the store can be replaced there alone"
+name = "Only the work graph's SQLite store and its migrations use SQLAlchemy, Alembic and sqlakeyset, so the store can be replaced there alone"
 type = "forbidden"
 source_modules = ["asf_project_runtime"]
 forbidden_modules = ["sqlalchemy", "alembic", "sqlakeyset"]
