@@ -38,7 +38,11 @@ async def finalize_design(
 async def approve_design(
     ctx: RunContext[RunWork],
     suggestions: Annotated[
-        list[Finding], Field(description="The low findings, for the architect to take or leave.")
+        list[Finding],
+        Field(
+            default_factory=list[Finding],
+            description="The low findings, if any, for the architect to take or leave.",
+        ),
     ],
 ) -> str:
     """Approves the design under review and ends your run."""

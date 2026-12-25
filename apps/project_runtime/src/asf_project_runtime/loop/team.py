@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
 from asf_project_runtime.engine.engine import RunRequest
-from asf_project_runtime.loop.handler import Handler
+from asf_project_runtime.loop.handler import SUPERVISOR, Handler
 from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, Event, WorkGraph
 from asf_project_runtime.workgraph.board import find_task
@@ -83,5 +83,7 @@ class AgentHandler:
             if start < e.id < event.id
             and e.emitted_by == self._agent.definition.name
             and e.task == event.task
+            # A result hands the work on to another agent; records and drafts don't.
+            and e.handler not in {None, SUPERVISOR}
         ]
         return mine[-1] if mine else None

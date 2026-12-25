@@ -8,7 +8,7 @@ import structlog
 
 from asf_project_runtime.loop.catalog import AgentFromPayload, EventCatalog, NamedAgent, Route
 from asf_project_runtime.loop.errors import InvalidOutcomeError
-from asf_project_runtime.loop.handler import Handler, Team
+from asf_project_runtime.loop.handler import SUPERVISOR, Handler, Team
 from asf_project_runtime.loop.pick import is_due, pick, run_order
 from asf_project_runtime.loop.rules import concerns_deleted_task, finalize_draft, reuse_approval
 from asf_project_runtime.run_work import work_of
@@ -30,13 +30,11 @@ from asf_project_runtime.workgraph.event_types import (
 
 log = structlog.stdlib.get_logger(__name__)
 
-SUPERVISOR = "supervisor"
 USER = "user"
 CATALOG_MISSING = "the catalog must define {events}"
 CATALOG_MISMATCH = "the catalog's supervisor events must be {events}"
 # A failed run's event, or a failed pass of the loop, is tried again after this long.
 RETRY_DELAY = timedelta(minutes=1)
-# The events the supervisor's own rules handle.
 SUPERVISOR_HANDLED = frozenset({HALT_REQUESTED, RESUME_REQUESTED, REQUIREMENTS_DRAFTED})
 
 

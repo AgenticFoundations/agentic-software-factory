@@ -7,8 +7,9 @@ from uuid import uuid4
 
 import pytest
 from asf_contracts.agents import PublishedAgent
+from asf_project_runtime.capabilities import repository_workspace
 from asf_project_runtime.capabilities.catalog import project_capabilities
-from asf_project_runtime.capabilities.errors import WorkOffBranchError
+from asf_project_runtime.capabilities.errors import WorkOffBranchError, WorkTooLargeError
 from asf_project_runtime.capabilities.project_sandbox import COMMIT_FIRST
 from asf_project_runtime.engine.engine import build_agent
 from asf_project_runtime.repository.errors import NotACommitError, RepositoryChangedError
@@ -162,6 +163,16 @@ async def test_a_task_starts_from_main_and_can_be_compared_with_it(tmp_path: Pat
     assert results[1].splitlines()[0] == "two.md"
     assert await store.head("main") == main
     assert await store.head("task/t1") not in {None, main}
+
+
+async def test_work_too_large_to_keep_is_not_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(repository_workspace, "MAX_BUNDLE_BYTES", 10)
+    store = FileRepositoryStore(tmp_path / "repository")
+    with pytest.raises(WorkTooLargeError):
+        await tool_results(tmp_path / "sandbox", store, [commit("one"), SUBMIT], on())
+    assert await store.head("main") is None
 
 
 async def test_work_that_doesnt_build_on_its_start_is_not_saved(tmp_path: Path) -> None:

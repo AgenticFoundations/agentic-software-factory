@@ -19,8 +19,9 @@ from asf_project_runtime.sandboxes.errors import SandboxesNotSetUpError
 
 WORKING_COPY = (
     "Your working copy of the project's code is checked out on a detached HEAD on purpose: commit "
-    "there, and don't switch or create branches. Only committed work is kept. Main is "
-    "`origin/main`: `git diff origin/main...HEAD` shows the work since."
+    "there, and don't switch or create branches. It is removed when your run ends, also when you "
+    "stop to ask the user a question, and only committed work is kept: commit before either. "
+    "Main is `origin/main`: `git diff origin/main...HEAD` shows the work since."
 )
 COMMIT_FIRST = (
     "Your working copy has changes you haven't committed, and only commits are kept. Before you "
@@ -28,8 +29,6 @@ COMMIT_FIRST = (
     "(`git add <paths>`, then `git commit -m ...`), list dependencies and build output in "
     "`.gitignore`, and remove anything else. If your job is to change no files, only remove them."
 )
-# Under the pod's 30 s shutdown grace.
-CLOSE_SECONDS = 20
 
 
 @dataclass(kw_only=True)
@@ -47,13 +46,15 @@ class ProjectSandbox(AbstractCapability[RunWork]):
 
     sandboxes: SandboxRunner
     repository: RepositoryStore
+    # Read-only agents have no shell: they get no git instructions and nothing to commit.
+    writes: bool = True
     _built: dict[str | None, list[RepositoryWorkspace]] = field(
         default_factory=dict[str | None, list[RepositoryWorkspace]]
     )
     _sent_back: set[str | None] = field(default_factory=set[str | None])
 
-    def get_instructions(self) -> str:
-        return WORKING_COPY
+    def get_instructions(self) -> str | None:
+        return WORKING_COPY if self.writes else None
 
     def get_workspace(
         self, ctx: RunContext[RunWork], *, ref: WorkspaceRef | None
@@ -74,7 +75,8 @@ class ProjectSandbox(AbstractCapability[RunWork]):
         # goes with the working copy. A run paused to ask its caller, or wrapping up at its
         # limits, has no turn left; one merging into main must not commit.
         if (
-            isinstance(node, CallToolsNode)
+            self.writes
+            and isinstance(node, CallToolsNode)
             and isinstance(result, End)
             and not isinstance(result.data.output, DeferredToolRequests)
             and ctx.run_id not in self._sent_back
@@ -110,7 +112,7 @@ class ProjectSandbox(AbstractCapability[RunWork]):
             self._sent_back.discard(ctx.run_id)
             # Shielded: a cancelled run, such as a chat whose client left, still removes its
             # working copy.
-            with anyio.move_on_after(CLOSE_SECONDS, shield=True):
+            with anyio.CancelScope(shield=True):
                 for workspace in self._built.pop(ctx.run_id, []):
                     await workspace.aclose()
 

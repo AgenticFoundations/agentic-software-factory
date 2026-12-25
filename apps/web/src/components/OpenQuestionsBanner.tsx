@@ -3,7 +3,7 @@ import type { JSX } from "react";
 
 import { useListQuestions } from "@/api/generated/runtime";
 
-// The agent may resolve a question in any run, chat or not, so the count is checked again now and then.
+// The product manager also opens questions in runs outside this chat, so the count is checked again now and then.
 const REFRESH_MS = 30_000;
 
 export function OpenQuestionsBanner({
