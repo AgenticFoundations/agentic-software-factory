@@ -1,5 +1,4 @@
 import asyncio
-import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
@@ -14,6 +13,7 @@ from asf_project_runtime.loop import supervisor as supervisor_module
 from asf_project_runtime.loop.catalog import EventCatalog, EventSpec, Schedule, event_catalog
 from asf_project_runtime.loop.handler import AgentFaultError, Handler
 from asf_project_runtime.loop.pick import pick
+from asf_project_runtime.loop.rules import GAVE_UP, NO_ANSWER, TASK_GIVEN_UP
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
 from asf_project_runtime.workgraph.sqlite import Base, SqliteWorkGraph
@@ -406,12 +406,20 @@ async def test_an_agent_waiting_on_its_escalation_takes_only_the_reply(
     assert [e.type for e in developer.seen] == ["any.escalation.deferred", "manager.task.assigned"]
 
 
-BROKE = "It broke."
-GAVE_UP = f"in 3 tries; its last try was told: {BROKE}"
+def failing() -> Reply:
+    """Fails each attempt for its agent, with the attempt's number in the reason."""
+    attempts: list[Event] = []
+
+    def reply(event: Event) -> Sequence[Emitted]:
+        attempts.append(event)
+        reason = f"broke {len(attempts)}"
+        raise AgentFaultError(reason)
+
+    return reply
 
 
-def failing(_event: Event) -> Sequence[Emitted]:
-    raise AgentFaultError(BROKE)
+def gave_up(agent: str, event_type: str) -> str:
+    return GAVE_UP.format(agent=agent, attempts=3, event_type=event_type, reason="broke 3")
 
 
 @pytest.fixture
@@ -427,14 +435,14 @@ def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
             Emitted("any.escalation.raised", payload={"to": "qa"}),
             "product-manager",
             "qa",
-            ("any.escalation.answered", "product-manager", "Nobody could answer your question"),
+            ("any.escalation.answered", "product-manager", "answer", NO_ANSWER.format(agent="qa")),
             id="an-escalation-is-answered-for-its-asker",
         ),
         pytest.param(
             Emitted("any.escalation.raised", payload={"to": "qa"}),
             "an-agent-since-removed",
             "qa",
-            ("supervisor.run.given_up", None, GAVE_UP),
+            ("supervisor.run.given_up", None, "reason", gave_up("qa", "any.escalation.raised")),
             id="an-escalation-whose-asker-left-is-recorded",
         ),
         pytest.param(
@@ -444,7 +452,8 @@ def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
             (
                 "developer.task.blocked",
                 "manager",
-                f"developer-1 couldn't get past manager.task.assigned {GAVE_UP}",
+                "reason",
+                gave_up("developer-1", "manager.task.assigned") + TASK_GIVEN_UP,
             ),
             id="a-task-blocks-for-the-manager",
         ),
@@ -452,7 +461,12 @@ def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
             Emitted("pm.requirements.finalized"),
             "product-manager",
             "architect",
-            ("supervisor.run.given_up", None, GAVE_UP),
+            (
+                "supervisor.run.given_up",
+                None,
+                "reason",
+                gave_up("architect", "pm.requirements.finalized"),
+            ),
             id="anything-else-is-recorded",
         ),
     ],
@@ -462,17 +476,16 @@ async def test_a_run_that_keeps_failing_is_given_up_on_and_its_waiter_told(
     emitted: Emitted,
     emitted_by: str,
     agent: str,
-    ending: tuple[str, str | None, str],
+    ending: tuple[str, str | None, str, str],
 ) -> None:
-    ending_type, handler, text = ending
-    fails = FakeAgent(failing)
+    ending_type, handler, field_name, text = ending
+    fails = FakeAgent(failing())
     async with work_loop(graph, {agent: fails}) as loop:
         (event,) = await loop.emit(emitted, emitted_by=emitted_by)
         (ended,) = await loop.wait_for(ending_type)
         await loop.wait_done(event.id)
-    assert fails.last_failures == [None, BROKE, BROKE]
-    assert text in json.dumps(dict(ended.payload))
-    assert (ended.task, ended.handler) == (event.task, handler)
+    assert fails.last_failures == [None, "broke 1", "broke 2"]
+    assert (ended.task, ended.handler, ended.payload[field_name]) == (event.task, handler, text)
 
 
 @pytest.mark.usefixtures("quick_retries")

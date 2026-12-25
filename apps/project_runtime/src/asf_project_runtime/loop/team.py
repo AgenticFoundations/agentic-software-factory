@@ -13,37 +13,39 @@ from asf_project_runtime.capabilities.errors import (
     WorkTooLargeError,
 )
 from asf_project_runtime.engine.engine import RunRequest
-from asf_project_runtime.loop.errors import InvalidOutcomeError
 from asf_project_runtime.loop.handler import SUPERVISOR, AgentFaultError, Handler
 from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, Event, WorkGraph
 from asf_project_runtime.workgraph.board import find_task
 from asf_project_runtime.workgraph.event_types import REQUIREMENTS_FINALIZED
 
+EARLIER_FAILURE = "An earlier attempt at this failed, and nothing it did was kept."
 # What an agent's next attempt is told of a failure it caused, in words it can act on.
 TOOLS_MISUSED = (
     "It kept calling tools that don't exist, with arguments they refused, or again after they "
     "refused; call only your tools, as they describe, and do what a tool says when it refuses."
 )
 ADVICE: Mapping[type[Exception], str] = {
-    InvalidOutcomeError: InvalidOutcomeError.detail,
     ModelAnswerUnusableError: TOOLS_MISUSED,
     MaxTokensReachedError: (
-        "A reply was cut off at its length limit; keep each reply and tool call short, and split "
-        "long text across several tool calls."
+        "A reply was cut off at its length limit; keep each reply and tool call short: write a "
+        "long file in several parts, and keep each finding, summary and answer to a few sentences."
     ),
     PromptTooLongError: (
-        "It outgrew the model's context; read only the parts of files you need and keep command "
-        "output short."
+        "It outgrew the model's context window; read only the files, and the parts of them, you "
+        "need, and keep the output of any command short, for example with `| tail -n 50`."
     ),
-    UsageLimitExceeded: "It made too many model requests; finish in fewer steps.",
+    UsageLimitExceeded: (
+        "It ran out of steps before it recorded its result; do only what this event needs, and end "
+        "with your ending tool as soon as the work is done."
+    ),
     WorkOffBranchError: (
-        "Its commits didn't build on the commit its run started from; add commits on top of it, "
-        "without amending, rebasing or resetting to an older one."
+        "Its commits didn't build on the commit it started from; add commits on top of it, without "
+        "amending, rebasing, or resetting to or checking out another commit."
     ),
     WorkTooLargeError: (
-        "Its commits held installed packages or build output; list them in .gitignore before "
-        "committing."
+        "Its commits were too large to keep, likely from installed packages or build output; list "
+        "those in .gitignore before committing, and commit only source files."
     ),
     ChangedAfterApprovalError: (
         "It changed the approved work; complete the task on the approved commit as it is."
@@ -89,7 +91,7 @@ class AgentHandler:
         run_work = RunWork(event=event, resolve=self._resolve, check_outcome=check_outcome)
         prompt = await self._prompt(event)
         if last_failure is not None:
-            prompt += f"\n\nYour last attempt at this failed. {last_failure}"
+            prompt += f"\n\n{EARLIER_FAILURE} {last_failure}"
         try:
             run = await self._agent.start_run(
                 RunRequest(
@@ -104,7 +106,8 @@ class AgentHandler:
             )
             async for _ in run:
                 pass
-            # Again for an agent without the project's code, whose run nothing checked.
+            # Again for an agent without the project's code, whose run nothing checked; a refusal
+            # reaches the supervisor as it is.
             await check_outcome(run_work.emitted)
         except tuple(ADVICE) as exc:
             advice = next(text for kind, text in ADVICE.items() if isinstance(exc, kind))

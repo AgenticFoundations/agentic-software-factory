@@ -15,14 +15,18 @@ from asf_project_runtime.workgraph.event_types import (
 )
 
 GAVE_UP = (
-    "{agent} couldn't get past {event_type} in {attempts} tries; its last try was told: {reason}"
+    "{agent} failed {attempts} times on {event_type}; what its next try would have been told: "
+    "{reason}"
 )
 # Read by the manager, which decides what happens to a blocked task.
-TASK_GIVEN_UP = " Split the task or make it clearer before assigning it again."
+TASK_GIVEN_UP = (
+    " Don't assign it again unchanged: split it into smaller tasks, or add to its description what "
+    "would avoid this failure."
+)
 NO_ANSWER = (
     "Nobody could answer your question: {agent}'s runs on it kept failing. Don't ask it again: "
-    "decide from what you know, write down what you assumed, and end the run as your instructions "
-    "say for the event you asked on."
+    "decide from what you know, say in your result what you assumed, and end the run as your "
+    "instructions say for the event you asked on (`asked_on` in the details)."
 )
 
 

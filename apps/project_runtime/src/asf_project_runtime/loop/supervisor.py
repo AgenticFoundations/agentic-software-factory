@@ -213,19 +213,19 @@ class Supervisor:
         return None
 
     async def _attempt(self, event: Event, name: str, handler: Handler) -> None:
+        # The supervisor's own rule runs no agent: a failure of it isn't counted against one.
+        if (rule_outcome := await self._rule_outcome(event)) is not None:
+            await self.emit(rule_outcome, SUPERVISOR, handled=event)
+            return
         try:
-            rule_outcome = await self._rule_outcome(event)
-            if rule_outcome is not None:
-                await self.emit(rule_outcome, SUPERVISOR, handled=event)
-            else:
-                failures = self._failures.get(event.id, [])
-                outcome = await handler.handle(
-                    event,
-                    check_outcome=lambda emitted: self._check_routed_outcome(emitted, event, name),
-                    last_failure=failures[-1] if failures else None,
-                )
-                self._check_outcome(outcome, event, name)
-                await self.emit(outcome, name, handled=event)
+            failures = self._failures.get(event.id, [])
+            outcome = await handler.handle(
+                event,
+                check_outcome=lambda emitted: self._check_outcome_and_routes(emitted, event, name),
+                last_failure=failures[-1] if failures else None,
+            )
+            self._check_outcome(outcome, event, name)
+            await self.emit(outcome, name, handled=event)
         except InvalidOutcomeError as exc:
             reason = exc.detail
         except AgentFaultError as exc:
@@ -255,7 +255,7 @@ class Supervisor:
             # The one waiting left the team, or nobody takes blocked tasks.
             await self.emit(record_given_up(event, name, reasons), SUPERVISOR, handled=event)
 
-    async def _check_routed_outcome(
+    async def _check_outcome_and_routes(
         self, outcome: Sequence[Emitted], answered: Event, name: str
     ) -> None:
         """Routes each event too: a route refused at the append comes after the work is kept."""

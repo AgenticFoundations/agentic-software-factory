@@ -100,9 +100,10 @@ class RepositoryWorkspace(WrapperWorkspace):
         await self._check_out()
         return await super().resolve(path, base=base)
 
-    async def answers(self) -> bool:
+    async def reachable(self) -> bool:
         try:
-            # The sandbox itself: this working copy's own paths would check it out first.
+            # Asks the sandbox directly: this working copy's own methods would check the code out
+            # first.
             await self.wrapped.exists(".")
         except WorkspaceError:
             return False

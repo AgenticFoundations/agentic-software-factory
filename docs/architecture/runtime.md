@@ -138,6 +138,7 @@ classDiagram
         +has_uncommitted_work() bool
         +save() commit
         +check_merge(approved) MergeCheck
+        +reachable() bool
         +save_merge(approved) commit
     }
     class RepositoryStore {
@@ -226,7 +227,7 @@ erDiagram
     }
 ```
 
-The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler, with a deferral plus the deferring agent's own reopened work, or with no such event but one record that ends the flow of the event it answers, when nothing is left to do now (a review that changes nothing, a plan with nothing to assign); records nobody acts on are free besides any of these. A run on an escalation's answer ends as for the event it was asked on. The outcome, routes included, is checked inside the run before its code is saved, so a refused run keeps nothing. Runs are all or nothing: a failed run, or one cut off by a halt or a restart, runs again from its start, a failed one a minute later. A run that fails for its agent (an outcome the loop refuses, such as no result or an event routed to nobody, to the supervisor or to the user; work that can't be kept; tool calls the model kept getting wrong; a reply past its length limit; a prompt past the model's context window; too many model requests) is told why on its next attempt, in words the agent can act on. After three such attempts the supervisor gives up: an escalation's asker is answered that nobody could answer, a task's work blocks the task for the manager, and anything else, or an answer or block nobody can take, is recorded as `supervisor.run.given_up`. The counts are kept in memory, so a restart starts them again. Other failures, such as the model gateway being down or answering empty, the sandbox service being down, a sandbox lost mid-run or a run past its time limit, run again until they pass. The loop never polls: it wakes on every append and when the next `not_before` comes.
+The supervisor only schedules. It starts the next event's handler, checks the run's outcome and appends it; deciding what to do is the handler's work. A run ends with exactly one event that has a handler, with a deferral plus the deferring agent's own reopened work, or with no such event but one record that ends the flow of the event it answers, when nothing is left to do now (a review that changes nothing, a plan with nothing to assign); records nobody acts on are free besides any of these. A run on an escalation's answer ends as for the event it was asked on. The outcome, routes included, is checked inside the run before its code is saved, so a refused run keeps nothing. Runs are all or nothing: a failed run, or one cut off by a halt or a restart, runs again from its start, a failed one a minute later. A run that fails for its agent (an outcome the loop refuses, such as no result or an event routed to nobody, to the supervisor or to the user; work that can't be kept; tool calls the model kept getting wrong; a reply past its length limit; a prompt past the model's context window; too many model requests, which includes a run its request limit wrapped up before its result) is told why on its next attempt, in words the agent can act on. After three such attempts the supervisor gives up: an escalation's asker is answered that nobody could answer, a task's work blocks the task for the manager, and anything else, or an answer or block nobody can take, is recorded as `supervisor.run.given_up`. The counts are kept in memory, so a restart starts them again. Other failures, such as the model gateway being down or answering empty, the sandbox service being down, a sandbox lost mid-run, a run past its time limit, or a supervisor rule's own outcome refused, run again until they pass. The loop never polls: it wakes on every append and when the next `not_before` comes.
 
 ```mermaid
 flowchart LR
@@ -295,7 +296,7 @@ classDiagram
     }
     class Handler {
         <<interface>>
-        +handle(event) list~Emitted~
+        +handle(event, check_outcome, last_failure) list~Emitted~
     }
     class Team {
         <<interface>>

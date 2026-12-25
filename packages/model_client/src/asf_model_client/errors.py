@@ -23,7 +23,6 @@ log = structlog.stdlib.get_logger(__name__)
 # pydantic-ai's: an exhausted quota is a 429 but not temporary.
 TEMPORARY_ERRORS = (
     ModelConnectionError,
-    ModelEmptyResponseError,
     ModelUnavailableError,
     ModelRateLimitError,
     ModelServerError,
@@ -60,6 +59,13 @@ def translate_model_errors() -> Iterator[None]:
         yield
     except OutputTokenLimitExceeded as exc:
         raise MaxTokensReachedError from exc
+    # Before the model's own failures: an empty response is the provider's.
+    except ModelEmptyResponseError as exc:
+        log.warning("model_answer_empty", log_id="2e7a94", model_name=exc.model_name)
+        raise ModelTemporarilyUnavailableError from exc
+    except UnexpectedModelBehavior as exc:
+        log.warning("model_answer_unusable", log_id="8b52d0", error_type=type(exc).__name__)
+        raise ModelAnswerUnusableError from exc
     except ModelAPIError as exc:
         # Fields only, not the exception: gateway error bodies can echo the prompt.
         log.warning(
@@ -75,7 +81,3 @@ def translate_model_errors() -> Iterator[None]:
         if isinstance(exc, TEMPORARY_ERRORS):
             raise ModelTemporarilyUnavailableError from exc
         raise GatewayRejectedError from exc
-    # After the API errors: an empty or malformed response is the provider's, not the model's.
-    except UnexpectedModelBehavior as exc:
-        log.warning("model_answer_unusable", log_id="8b52d0", error_type=type(exc).__name__)
-        raise ModelAnswerUnusableError from exc

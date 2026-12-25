@@ -3,7 +3,7 @@
 import asyncio
 import json
 import re
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,9 +17,9 @@ from asf_project_runtime.capabilities.errors import SandboxLostError
 from asf_project_runtime.engine.engine import Engine, build_agent
 from asf_project_runtime.loop.catalog import event_catalog
 from asf_project_runtime.loop.errors import InvalidOutcomeError
-from asf_project_runtime.loop.handler import AgentFaultError
+from asf_project_runtime.loop.handler import AgentFaultError, Handler
 from asf_project_runtime.loop.supervisor import Supervisor
-from asf_project_runtime.loop.team import TOOLS_MISUSED, ProjectTeam
+from asf_project_runtime.loop.team import EARLIER_FAILURE, TOOLS_MISUSED, ProjectTeam
 from asf_project_runtime.repository.files import FileRepositoryStore
 from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.sandboxes.errors import SandboxStoppedAnsweringError
@@ -37,6 +37,7 @@ from conftest import (
 )
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
+from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
     ModelMessage,
     RetryPromptPart,
@@ -45,11 +46,13 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.usage import UsageLimits
 from pydantic_ai.workspaces import (
     WorkspaceError,
     WorkspaceRef,
 )
 from pydantic_ai_harness.conversation_store import SqliteConversationStore
+from pydantic_ai_harness.wrap_up_at_limits import wrapped_up_by
 
 TASK = {
     "title": "Book a court",
@@ -553,46 +556,63 @@ async def accept(_outcome: Sequence[Emitted]) -> None:
     pass
 
 
-@pytest.mark.parametrize(
-    ("script", "check_outcome", "told"),
-    [
-        pytest.param(
-            lambda _role, _prompt, _results: ToolCallPart("no_such_tool", {}),
-            accept,
-            TOOLS_MISUSED,
-            id="tools-misused",
-        ),
-        pytest.param(
-            lambda _role, _prompt, results: (
-                ToolCallPart("submit_for_review", REVIEW) if results else commit("form")
-            ),
-            refuse,
-            InvalidOutcomeError.detail,
-            id="outcome-refused-before-its-work-is-kept",
-        ),
-    ],
-)
-async def test_an_agent_fault_fails_the_run_and_its_next_attempt_is_told_why(
-    tmp_path: Path,
-    script: Script,
-    check_outcome: Callable[[Sequence[Emitted]], Awaitable[None]],
-    told: str,
-) -> None:
+def developer_on_t1(tmp_path: Path, script: Script, prompts: list[str]) -> Handler:
     definitions = tmp_path / "agents.yaml"
     definitions.write_text(yaml.safe_dump(TEAM))
-    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
-    prompts: list[str] = []
 
     def recorded(role: str, prompt: str, results: list[str]) -> ToolCallPart | None:
         prompts.append(prompt)
         return script(role, prompt, results)
 
-    team = ProjectTeam(AgentRegistry(definitions, engine(tmp_path, recorded)), graph)
-    handler = team.handler("developer-1")
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    handler = ProjectTeam(AgentRegistry(definitions, engine(tmp_path, recorded)), graph).handler(
+        "developer-1"
+    )
     assert handler is not None
+    return handler
+
+
+async def assignment(tmp_path: Path) -> Event:
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
     (event,) = await graph.append([new("manager.task.assigned", "t1", "developer-1")])
+    return event
+
+
+async def test_an_agent_fault_fails_the_run_and_its_next_attempt_is_told_why(
+    tmp_path: Path,
+) -> None:
+    prompts: list[str] = []
+    handler = developer_on_t1(tmp_path, lambda *_: ToolCallPart("no_such_tool", {}), prompts)
     with pytest.raises(AgentFaultError) as failed:
-        await handler.handle(event, check_outcome=check_outcome, last_failure="It broke.")
-    assert failed.value.reason == told
-    assert prompts[0].endswith("Your last attempt at this failed. It broke.")
+        await handler.handle(await assignment(tmp_path), check_outcome=accept, last_failure="Oops.")
+    assert failed.value.reason == TOOLS_MISUSED
+    assert prompts[0].endswith(f"{EARLIER_FAILURE} Oops.")
+
+
+async def test_an_outcome_the_loop_refuses_keeps_none_of_the_runs_work(tmp_path: Path) -> None:
+    def build(_role: str, _prompt: str, results: list[str]) -> ToolCallPart:
+        return ToolCallPart("submit_for_review", REVIEW) if results else commit("form")
+
+    handler = developer_on_t1(tmp_path, build, [])
+    with pytest.raises(InvalidOutcomeError):
+        await handler.handle(await assignment(tmp_path), check_outcome=refuse, last_failure=None)
     assert await FileRepositoryStore(tmp_path / "repository").head("task/t1") is None
+
+
+async def test_a_run_its_limits_wrapped_up_before_its_result_fails_for_its_limits(
+    tmp_path: Path,
+) -> None:
+    def busy(messages: list[ModelMessage], _info: AgentInfo) -> str | ToolCallPart:
+        return "Out of steps." if wrapped_up_by(messages) else shell("true")
+
+    agent = member(2, "developer", ["submit_for_review"], ["code_write"])
+    built = build_agent(
+        replying(busy),
+        tool_registry(tmp_path / "events.sqlite"),
+        capabilities_in(tmp_path),
+        PublishedAgent.model_validate(agent),
+        attended=False,
+    )
+    work = replace(on("manager.task.assigned", {}), check_outcome=refuse)
+    with pytest.raises(UsageLimitExceeded):
+        await built.run("Go.", deps=work, usage_limits=UsageLimits(request_limit=3))

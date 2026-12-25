@@ -25,8 +25,8 @@ class Handler(Protocol):
         """What it emits ends the run, all or nothing.
 
         `check_outcome` refuses an outcome the loop won't accept, before the run keeps any work.
-        `last_failure` is why the run's last attempt failed, if it did. A failure its agent caused
-        is raised with the reason its next attempt is told.
+        `last_failure` is why an earlier run on this event failed for its agent, if one did. A
+        failure its agent caused is raised with the reason its next attempt is told.
         """
         ...
 
