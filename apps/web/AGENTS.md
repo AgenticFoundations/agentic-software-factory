@@ -11,7 +11,7 @@ Use the official MUI MCP for component documentation when available.
 - `pnpm check` must pass; `pnpm fix` autofixes lint and formatting.
 - A suppression is allowed only temporarily, with a description and a TODO linking its ticket.
 - Pages and their parts live in `src/components`; route files only wire a path to a component.
-- Every API call handles loading and error states, not only success. A route's required data loads in its `loader`, with `pendingComponent` and `errorComponent`; paged lists may query in the component.
+- Every API call handles loading and error states, not only success. A route's required data loads in its `loader`, with `pendingComponent` and `errorComponent`; paged lists and runtime data polled while the project runs may query in the component.
 - Forms use react-hook-form with the zod schemas Orval generates from the API; add only user-facing messages and input clean-up on top.
 
 ## Styling

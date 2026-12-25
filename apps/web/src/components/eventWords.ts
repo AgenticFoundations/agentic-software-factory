@@ -18,15 +18,10 @@ export function describeEvent(event: ProjectEvent): {
   detail?: string;
 } {
   const [, subject = "", happened = ""] = event.type.split(".", 3);
-  let title = sentenceCase(`${subject} ${happened}`.replaceAll("_", " "));
-  let detail = TEXT_FIELDS.map((field) => event.payload[field]).find(
+  const title = sentenceCase(`${subject} ${happened}`.replaceAll("_", " "));
+  const detail = TEXT_FIELDS.map((field) => event.payload[field]).find(
     (text): text is string => typeof text === "string",
   );
-  // A one-word text is a kind, such as how requirements were finalized; anything longer is a detail.
-  if (detail !== undefined && !/\s/u.test(detail)) {
-    title += ` (${detail})`;
-    detail = undefined;
-  }
   const from = who(event.emitted_by);
   const to =
     event.handler === null || event.handler === event.emitted_by

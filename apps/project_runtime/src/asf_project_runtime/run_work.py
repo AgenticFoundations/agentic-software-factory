@@ -5,14 +5,14 @@ from typing import Literal
 from pydantic import JsonValue
 from pydantic_ai import ModelRetry
 
-from asf_project_runtime.workgraph.base import Emitted, Event
+from asf_project_runtime.workgraph.base import SUPERVISOR, Emitted, Event
 from asf_project_runtime.workgraph.event_types import (
     ESCALATION_ANSWERED,
     ESCALATION_DEFERRED,
     ESCALATION_RAISED,
 )
 
-# Asking again after nobody could answer would send the question back to whoever kept failing on it.
+# Asking again could fail the same way without end.
 ESCALATION_ADVICE = (
     "Don't ask it again: decide from what you know, say in your result what you assumed, and "
     "end the run as your instructions say for the event you asked on (`asked_on` in the details)."
@@ -105,6 +105,16 @@ class RunWork:
         asked_on = work.payload.get("asked_on")
         to_it = isinstance(asked_on, dict) and asked_on.get("type") == ESCALATION_RAISED
         return to_it or event.type != ESCALATION_RAISED
+
+    @property
+    def nobody_answered(self) -> bool:
+        # The supervisor answers an escalation only when nobody could.
+        event = self.event
+        return (
+            event is not None
+            and event.type == ESCALATION_ANSWERED
+            and event.emitted_by == SUPERVISOR
+        )
 
     @property
     def on_deferral(self) -> bool:

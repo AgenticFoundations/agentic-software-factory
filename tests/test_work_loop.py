@@ -14,7 +14,7 @@ from asf_project_runtime.loop.catalog import EventCatalog, EventSpec, Schedule, 
 from asf_project_runtime.loop.errors import InvalidOutcomeError
 from asf_project_runtime.loop.handler import AgentFaultError, Handler
 from asf_project_runtime.loop.pick import pick
-from asf_project_runtime.loop.rules import NO_ANSWER, STOPPED, TASK_ADVICE
+from asf_project_runtime.loop.rules import NO_ANSWER, STOPPED, TASK_ADVICE, UNCONFIRMED
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.run_work import ESCALATION_ADVICE
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
@@ -578,7 +578,7 @@ async def test_a_draft_nobody_confirms_is_finalized_as_written_once_its_timeout_
         )
         (finalized,) = await loop.wait_for("pm.requirements.finalized")
         assert (await loop.get(draft.id)).status == "done"
-    assert finalized.payload == {"version": 3, "reason": "timeout"}
+    assert finalized.payload == {"version": 3, "reason": UNCONFIRMED}
     assert finalized.emitted_by == "supervisor"
     assert finalized.created_at >= due
 

@@ -18,6 +18,7 @@ from asf_project_runtime.workgraph.event_types import (
 # (the waiter's next step) and `failure` (the last failure's wording).
 STOPPED = "{agent} kept failing, so this work stopped after {attempts} tries."
 NO_ANSWER = "Nobody could answer this question: {agent} kept failing on it."
+UNCONFIRMED = "Nobody confirmed the draft in time, so it went ahead as written."
 # Read by the manager, which decides what happens to a blocked task.
 TASK_ADVICE = (
     "Don't assign the task again unchanged: split it into smaller tasks, or add to its "
@@ -32,7 +33,7 @@ def finalize_draft(draft: Event, drafts_and_finals: Sequence[Event]) -> list[Emi
     """
     if any(other.id > draft.id for other in drafts_and_finals):
         return []
-    return [Emitted(REQUIREMENTS_FINALIZED, payload={**draft.payload, "reason": "timeout"})]
+    return [Emitted(REQUIREMENTS_FINALIZED, payload={**draft.payload, "reason": UNCONFIRMED})]
 
 
 def reuse_approval(ready: Event, approvals: Sequence[Event]) -> list[Emitted] | None:

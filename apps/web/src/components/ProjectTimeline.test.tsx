@@ -28,7 +28,7 @@ const firstPage = {
       id: 2,
       type: "pm.requirements.finalized",
       emitted_by: "supervisor",
-      payload: { reason: "timeout" },
+      payload: { reason: "Nobody confirmed it in time." },
     }),
   ],
   next_cursor: "older",
@@ -68,9 +68,8 @@ describe("project timeline", () => {
     ).toBeInTheDocument();
     expect(table.getByText("Which database?")).toBeInTheDocument();
     expect(await table.findByText("Task: Book a court")).toBeInTheDocument();
-    expect(
-      table.getByText("Requirements finalized (timeout)"),
-    ).toBeInTheDocument();
+    expect(table.getByText("Requirements finalized")).toBeInTheDocument();
+    expect(table.getByText("Nobody confirmed it in time.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Load older events" }));
     expect(
       await table.findByText("manager-1: Task created"),

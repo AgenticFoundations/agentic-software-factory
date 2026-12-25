@@ -143,12 +143,12 @@ export interface ProjectAgentList {
 }
 
 /**
- * What it carries, as its type defines. `question`, `answer`, `reason` and `summary`, where present, are plain text meant for people: for example `reason: timeout` on requirements finalized because nobody confirmed the draft in time. Other fields, such as `to`, `commit`, `advice` and `failure`, are for the agents.
+ * What it carries; its fields depend on its type. `question`, `answer`, `reason` and `summary`, where present, are plain text for people. `advice` and `failure` are addressed to the agents. Other fields carry the work itself, such as a `document`, a task's `title` or a `commit`.
  */
 export type ProjectEventPayload = { [key: string]: unknown };
 
 /**
- * Something that happened in the project's work, as the agents and the work loop record it.
+ * What happened in the project's work, as its agents, the user or the work loop recorded it.
  */
 export interface ProjectEvent {
   /** The event's id, unique in the project and ascending in the order events happened. */
@@ -161,7 +161,7 @@ export interface ProjectEvent {
   handler: string | null;
   /** Id of the task it concerns: 8 lowercase hex characters; `null` when it concerns none. */
   task: string | null;
-  /** What it carries, as its type defines. `question`, `answer`, `reason` and `summary`, where present, are plain text meant for people: for example `reason: timeout` on requirements finalized because nobody confirmed the draft in time. Other fields, such as `to`, `commit`, `advice` and `failure`, are for the agents. */
+  /** What it carries; its fields depend on its type. `question`, `answer`, `reason` and `summary`, where present, are plain text for people. `advice` and `failure` are addressed to the agents. Other fields carry the work itself, such as a `document`, a task's `title` or a `commit`. */
   payload: ProjectEventPayload;
   /** When it was recorded, in ISO 8601 with its UTC offset. */
   created_at: string;
@@ -178,7 +178,7 @@ export interface ProjectEventList {
 }
 
 /**
- * `to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, for `blocked_reason`, until the plan changes it; `done`: merged into main.
+ * `to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, or the work on it kept failing, for `blocked_reason`, until the plan changes it; `done`: merged into main.
  */
 export type TaskStatus = typeof TaskStatus[keyof typeof TaskStatus];
 
@@ -204,11 +204,11 @@ export interface Task {
   acceptance_criteria: string[];
   /** The ids of the requirements it meets. */
   requirement_ids: string[];
-  /** `to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, for `blocked_reason`, until the plan changes it; `done`: merged into main. */
+  /** `to_do`: planned, or assigned but not yet taken up; `in_progress`: its developer works on it, or it is in review; `blocked`: its developer stopped, or the work on it kept failing, for `blocked_reason`, until the plan changes it; `done`: merged into main. */
   status: TaskStatus;
   /** Name of the developer agent holding it; `null` when nobody does, as once it is blocked or done. */
   assignee: string | null;
-  /** Why its developer stopped; `null` unless it is blocked. */
+  /** Why it is blocked, in plain words: what its developer reported, or that the work on it kept failing; `null` unless it is blocked. */
   blocked_reason: string | null;
 }
 

@@ -40,7 +40,7 @@ function EventRow({
           <Typography
             variant="body2"
             color="textSecondary"
-            className="wrap-anywhere"
+            className="wrap-anywhere whitespace-pre-wrap"
           >
             {detail}
           </Typography>

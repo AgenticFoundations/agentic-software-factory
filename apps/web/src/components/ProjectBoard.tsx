@@ -43,7 +43,7 @@ function TaskCard({ task }: { readonly task: Task }): JSX.Element {
         <Typography
           variant="body2"
           color="warning.main"
-          className="flex items-start gap-0.5 wrap-anywhere"
+          className="flex items-start gap-0.5 wrap-anywhere whitespace-pre-wrap"
         >
           <WarningAmberOutlined fontSize="small" />
           {task.blocked_reason}

@@ -249,7 +249,7 @@ class Supervisor:
             self._failures[event.id] = reasons
             await self._graph.requeue(event.id, datetime.now(UTC) + RETRY_DELAY)
             return
-        log.warning("work_stopped", log_id="3d9f20", handler=name, event_type=event.type)
+        log.warning("run_given_up", log_id="3d9f20", handler=name, event_type=event.type)
         try:
             await self.emit(give_up(event, name, reasons), SUPERVISOR, handled=event)
         except InvalidOutcomeError:

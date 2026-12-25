@@ -91,8 +91,9 @@ class Task(BaseModel):
     )
     status: TaskStatus = Field(
         description="`to_do`: planned, or assigned but not yet taken up; `in_progress`: its "
-        "developer works on it, or it is in review; `blocked`: its developer stopped, for "
-        "`blocked_reason`, until the plan changes it; `done`: merged into main.",
+        "developer works on it, or it is in review; `blocked`: its developer stopped, or the "
+        "work on it kept failing, for `blocked_reason`, until the plan changes it; `done`: "
+        "merged into main.",
         examples=["in_progress"],
     )
     assignee: str | None = Field(
@@ -101,7 +102,8 @@ class Task(BaseModel):
         examples=["developer-1"],
     )
     blocked_reason: str | None = Field(
-        description="Why its developer stopped; `null` unless it is blocked.",
+        description="Why it is blocked, in plain words: what its developer reported, or that "
+        "the work on it kept failing; `null` unless it is blocked.",
         examples=[None],
     )
 
@@ -113,7 +115,7 @@ class TaskList(BaseModel):
 
 
 class ProjectEvent(BaseModel):
-    """Something that happened in the project's work, as the agents and the work loop record it."""
+    """What happened in the project's work, as its agents, the user or the work loop recorded it."""
 
     id: int = Field(
         description="The event's id, unique in the project and ascending in the order events "
@@ -142,10 +144,10 @@ class ProjectEvent(BaseModel):
         examples=["3f9a1c2e"],
     )
     payload: dict[str, Any] = Field(
-        description="What it carries, as its type defines. `question`, `answer`, `reason` and "
-        "`summary`, where present, are plain text meant for people: for example `reason: "
-        "timeout` on requirements finalized because nobody confirmed the draft in time. Other "
-        "fields, such as `to`, `commit`, `advice` and `failure`, are for the agents.",
+        description="What it carries; its fields depend on its type. `question`, `answer`, "
+        "`reason` and `summary`, where present, are plain text for people. `advice` and "
+        "`failure` are addressed to the agents. Other fields carry the work itself, such as a "
+        "`document`, a task's `title` or a `commit`.",
         examples=[{"to": "architect", "question": "Which database should bookings use?"}],
     )
     created_at: datetime = Field(
