@@ -3,6 +3,8 @@ from typing import Protocol
 
 from asf_project_runtime.workgraph.base import Emitted, Event
 
+SUPERVISOR = "supervisor"
+
 
 class Handler(Protocol):
     async def handle(self, event: Event) -> Sequence[Emitted]:

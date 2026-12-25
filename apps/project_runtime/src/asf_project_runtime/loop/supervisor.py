@@ -8,7 +8,7 @@ import structlog
 
 from asf_project_runtime.loop.catalog import AgentFromPayload, EventCatalog, NamedAgent, Route
 from asf_project_runtime.loop.errors import InvalidOutcomeError
-from asf_project_runtime.loop.handler import Handler, Team
+from asf_project_runtime.loop.handler import SUPERVISOR, Handler, Team
 from asf_project_runtime.loop.pick import is_due, pick, run_order
 from asf_project_runtime.loop.rules import concerns_deleted_task, finalize_draft, reuse_approval
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent, WorkGraph
@@ -29,7 +29,6 @@ from asf_project_runtime.workgraph.event_types import (
 
 log = structlog.stdlib.get_logger(__name__)
 
-SUPERVISOR = "supervisor"
 USER = "user"
 CATALOG_MISSING = "the catalog must define {events}"
 CATALOG_MISMATCH = "the catalog's supervisor events must be {events}"
