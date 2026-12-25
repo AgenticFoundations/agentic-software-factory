@@ -38,8 +38,9 @@ import type { ErrorType } from '../request';
 /**
  * What the agent may do in the repository.
  *
- * - `read_only`: Reads files and fetches branches; edits nothing.
- * - `docs_only`: Reads files, edits docs (StrictDoc, markdown) and pushes its branch; edits no code.
+ * - `read_only`: Reads files; edits nothing.
+ * - `docs_only`: Reads files, runs commands, edits docs (StrictDoc, markdown) and pushes its branch; edits no code.
+ * - `read_and_run`: Reads files and runs commands; edits and pushes nothing.
  * - `code`: Reads and edits docs and code, runs commands and pushes its branch.
  */
 export type AgentDefinitionPermissionPolicy = typeof AgentDefinitionPermissionPolicy[keyof typeof AgentDefinitionPermissionPolicy];
@@ -48,6 +49,7 @@ export type AgentDefinitionPermissionPolicy = typeof AgentDefinitionPermissionPo
 export const AgentDefinitionPermissionPolicy = {
   read_only: 'read_only',
   docs_only: 'docs_only',
+  read_and_run: 'read_and_run',
   code: 'code',
 } as const;
 
@@ -78,8 +80,9 @@ export interface AgentDefinition {
   /**
      * What the agent may do in the repository.
      *
-     * - `read_only`: Reads files and fetches branches; edits nothing.
-     * - `docs_only`: Reads files, edits docs (StrictDoc, markdown) and pushes its branch; edits no code.
+     * - `read_only`: Reads files; edits nothing.
+     * - `docs_only`: Reads files, runs commands, edits docs (StrictDoc, markdown) and pushes its branch; edits no code.
+     * - `read_and_run`: Reads files and runs commands; edits and pushes nothing.
      * - `code`: Reads and edits docs and code, runs commands and pushes its branch.
      */
   permission_policy: AgentDefinitionPermissionPolicy;
