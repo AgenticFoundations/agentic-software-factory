@@ -11,6 +11,7 @@ dependencies = [
     "asf-http",
     "asf-logging",
     "pydantic-ai-slim[ag-ui]==2.81.0",
+    "pydantic-graph==2.81.0",
     "ag-ui-protocol",
     "pydantic-ai-harness[opensandbox,repair-tool-arguments,skills]==0.81.0",
     "logfire==6.2.0",

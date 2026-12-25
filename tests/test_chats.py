@@ -15,7 +15,6 @@ from ag_ui.core import BaseEvent, UserMessage
 from asf_contracts.agents import PublishedAgent
 from asf_project_runtime.agents.agent_registry import ServedAgent
 from asf_project_runtime.api import dependencies
-from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.chats import service
 from asf_project_runtime.chats.errors import EmptyMessageError
 from asf_project_runtime.chats.event_stream import ANSWER_TOO_LONG, TURN_TOO_LONG
@@ -37,6 +36,7 @@ from conftest import (
     FakeSandboxRunner,
     Reply,
     Start,
+    capabilities_in,
     project_runtime_app,
     replying,
     scripted,
@@ -149,12 +149,11 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def runtime(start: Start, model: Model, runner: SandboxRunner | None = None) -> TestClient:
-    runner = runner or FakeSandboxRunner(Path("unused"))
     return start(
         project_runtime_app(
             {
                 dependencies.model: lambda: model,
-                dependencies.capability_registry: lambda: project_capabilities(runner),
+                dependencies.capability_registry: lambda: capabilities_in(Path("unused"), runner),
             }
         )
     )
@@ -679,7 +678,6 @@ def test_coding_tools_work_in_the_sandbox_closed_with_the_turn(
         chat_path(CODER), json=turn(user("Go"))
     )
     results = [e["content"] for e in events(response) if e["type"] == "TOOL_CALL_RESULT"]
-    assert (tmp_path / "sandbox" / "hello.py").read_text() == 'print("hi")\n'
     assert results[1].splitlines()[0] == "hi"
     assert set(runner.asked) == {None}
     assert len(runner.closed) == len(runner.asked)
@@ -747,7 +745,7 @@ class RecordingSink:
 def pm(
     model: Model, store: SqliteConversationStore, definition: dict[str, Any] = PM
 ) -> ServedAgent:
-    capabilities = project_capabilities(FakeSandboxRunner(Path("unused")))
+    capabilities = capabilities_in(Path("unused"))
     engine = Engine(model, tool_registry(), capabilities, store)
     return ServedAgent(PublishedAgent.model_validate(definition), engine)
 
@@ -761,7 +759,7 @@ async def start_turn(
     return await service.start_chat(agent, run_input, message, sink or RecordingSink())
 
 
-DRAFT = {"document": "docs/requirements/booking.sdoc", "commit": "r1", "changed_ids": []}
+DRAFT = {"document": "docs/requirements/booking.sdoc", "changed_ids": []}
 DRAFTING_PM = PM | {"tools": ["record_requirements_draft"]}
 
 

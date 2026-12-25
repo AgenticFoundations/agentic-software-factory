@@ -10,16 +10,21 @@ import yaml
 from asf_contracts.agents import PublishedAgent
 from asf_contracts.project import DEFAULT_DRAFT_TIMEOUT_MINUTES
 from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
-from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.engine.engine import Engine, RunRequest
 from asf_project_runtime.loop.catalog import event_catalog
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.loop.team import ProjectTeam
+from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.settings import requirements_draft_timeout
-from asf_project_runtime.tools.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
 from asf_project_runtime.workgraph.sqlite import SqliteWorkGraph
-from conftest import DRAFT_TIMEOUT, FakeSandboxRunner, project_runtime_app, replying, tool_registry
+from conftest import (
+    DRAFT_TIMEOUT,
+    capabilities_in,
+    project_runtime_app,
+    replying,
+    tool_registry,
+)
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
 from pydantic_ai import ModelRetry
@@ -32,18 +37,16 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo
 from pydantic_ai_harness.conversation_store import SqliteConversationStore
 
-DOCUMENT = {"document": "docs/design/booking.md", "commit": "c1"}
-REQUIREMENTS = {
-    "document": "docs/requirements/booking.sdoc",
-    "commit": "r1",
-    "changed_ids": ["B-FR-001"],
-}
+DOCUMENT = {"document": "docs/design/booking.md"}
+REQUIREMENTS = {"document": "docs/requirements/booking.sdoc", "changed_ids": ["B-FR-001"]}
+FIXED = {**DOCUMENT, "response": "Fixed."}
 
 
 def member(
     number: int, name: str, role: str, tools: list[str], capabilities: Sequence[str] = ()
 ) -> dict[str, Any]:
-    # The role doubles as the system prompt, so the scripted model knows whose run it is in.
+    # The role doubles as the system prompt, the instructions' first line, so the scripted model
+    # knows whose run it is in.
     return {
         "id": f"00000000-0000-4000-8000-00000000000{number}",
         "agent_key": role,
@@ -88,10 +91,10 @@ def design_loop(role: str, prompt: str) -> ToolCallPart | None:
     if role == "architect" and "pm.requirements.finalized" in prompt:
         return ToolCallPart("submit_design", DOCUMENT)
     if role == "architect" and "changes_requested" in prompt:
-        return ToolCallPart("submit_design", {**DOCUMENT, "commit": "c2", "response": "Fixed."})
+        return ToolCallPart("submit_design", FIXED)
     if role == "architect" and "challenger.design.approved" in prompt:
-        return ToolCallPart("finalize_design", {**DOCUMENT, "commit": "c2"})
-    if role == "challenger" and '"commit": "c1"' in prompt:
+        return ToolCallPart("finalize_design", DOCUMENT)
+    if role == "challenger" and '"response": null' in prompt:
         finding = {"severity": "high", "where": "Data", "problem": "No ids.", "fix": "Add ids."}
         return ToolCallPart("request_design_changes", {"findings": [finding]})
     if role == "challenger":
@@ -105,13 +108,14 @@ def engine(tmp_path: Path, script: Script, offered: list[set[str]] | None = None
             offered.append({tool.name for tool in info.function_tools})
         if any(isinstance(p, ToolReturnPart) and not p.retry for m in messages for p in m.parts):
             return "Done."
-        call = script(info.instructions or "", told(messages))
+        role = (info.instructions or "").splitlines()[0]
+        call = script(role, told(messages))
         return "Nothing to do." if call is None else call
 
     return Engine(
         replying(reply),
         tool_registry(tmp_path / "events.sqlite"),
-        project_capabilities(FakeSandboxRunner(tmp_path)),
+        capabilities_in(tmp_path),
         SqliteConversationStore(database=tmp_path / "conversations.sqlite"),
     )
 
@@ -154,7 +158,7 @@ async def test_the_design_goes_through_review_until_it_is_finalized(tmp_path: Pa
         ("challenger.design.approved", "challenger"),
         ("architect.design.finalized", "architect-1"),
     ]
-    assert finalized.payload == {**DOCUMENT, "commit": "c2"}
+    assert finalized.payload == DOCUMENT
 
 
 async def test_a_run_is_told_its_event_and_its_own_earlier_result(tmp_path: Path) -> None:
@@ -168,7 +172,7 @@ async def test_a_run_is_told_its_event_and_its_own_earlier_result(tmp_path: Path
     async with project(tmp_path, record):
         await wait_for(graph_of(tmp_path), "architect.design.finalized")
     first, second = prompts
-    assert '"commit": "c1"' in first
+    assert '"response": null' in first
     assert "Your earlier result" not in first
     assert "Your earlier result in this work: challenger.design.changes_requested" in second
     assert '"response": "Fixed."' in second

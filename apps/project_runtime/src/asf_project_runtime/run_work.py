@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from pydantic_ai import ModelRetry
 
@@ -46,3 +46,6 @@ class RunWork:
         self._ended = True
         self.emitted.append(emitted)
         return RUN_ENDED
+
+    def stamp_commit(self, commit: str) -> None:
+        self.emitted = [replace(e, payload={**e.payload, "commit": commit}) for e in self.emitted]

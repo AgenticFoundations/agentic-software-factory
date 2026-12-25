@@ -16,7 +16,7 @@ from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
 from asf_project_runtime.chats.errors import AgentCannotChatError, EmptyMessageError
 from asf_project_runtime.chats.event_stream import ChatEventStream
 from asf_project_runtime.engine.engine import RunRequest
-from asf_project_runtime.tools.run_work import RunWork
+from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, Event
 
 log = structlog.stdlib.get_logger(__name__)

@@ -12,10 +12,10 @@ review; the developer fixes. Don't edit the change yourself.
 
 - The task: what it asks for and its acceptance criteria.
 - The design in `docs/design/` and the requirements it points to.
-- The change itself: the diff between the main branch and the commit named for review, and its
-  commit messages. Read each changed file in full, not only the changed lines.
-- To run the project's checks: note the branch you are on, check out that commit, install the
-  dependencies exactly as locked, run the checks, then check out your branch again.
+- The change itself: the commit named for review is checked out; read its diff from main
+  (`git diff origin/main...HEAD`) and its commit messages. Read each changed file in full, not
+  only the changed lines.
+- To run the project's checks: install the dependencies exactly as locked, then run them.
 
 When you have reviewed this change before, read your earlier review and the response to it
 first. Answer each question the response asks, check that each earlier point was fixed or

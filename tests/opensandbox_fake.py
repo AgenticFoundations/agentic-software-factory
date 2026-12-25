@@ -31,7 +31,7 @@ class FakeOpenSandbox:
             "id": sandbox_id,
             "status": {"state": state},
             "metadata": metadata,
-            "image": {"uri": "python:3.12-slim"},
+            "image": {"uri": "python:3.12"},
             "entrypoint": ["tail", "-f", "/dev/null"],
             "createdAt": f"2026-12-12T05:{self._clock // 60:02d}:{self._clock % 60:02d}Z",
         }

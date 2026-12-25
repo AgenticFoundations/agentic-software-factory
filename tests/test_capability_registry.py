@@ -8,18 +8,17 @@ from asf_contracts.capabilities import CapabilityName
 from asf_contracts.tools import ToolName
 from asf_control_plane.agents.service import CATALOG
 from asf_project_runtime.capabilities.capability_registry import CapabilityRegistry
-from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.capabilities.chat_capability import ChatCapability
 from asf_project_runtime.capabilities.code_read_capability import CodeReadCapability
 from asf_project_runtime.capabilities.code_write_capability import CodeWriteCapability
 from asf_project_runtime.engine.engine import build_agent
-from asf_project_runtime.tools.run_work import RunWork
-from conftest import FakeSandboxRunner, replying, tool_registry
+from asf_project_runtime.run_work import RunWork
+from conftest import capabilities_in, replying, tool_registry
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo
 
 READ = ["grep", "list_files", "read_file"]
-WRITE = sorted([*READ, "edit_file", "shell", "write_file"])
+WRITE = sorted([*READ, "edit_file", "shell", "write_file", "search_work_log", "read_work_log"])
 
 
 async def seen_by_model(
@@ -47,7 +46,7 @@ async def seen_by_model(
             "permission_policy": "code",
         }
     )
-    registry = project_capabilities(FakeSandboxRunner(tmp_path))
+    registry = capabilities_in(tmp_path)
     await build_agent(replying(reply), tool_registry(), registry, agent).run("Go.", deps=RunWork())
     return seen[-1]
 
@@ -130,7 +129,7 @@ async def test_every_agent_the_control_plane_ships_runs(tmp_path: Path, key: str
         skills=tuple(definition.skills),
         permission_policy=definition.permission_policy,
     )
-    registry = project_capabilities(FakeSandboxRunner(tmp_path))
+    registry = capabilities_in(tmp_path)
     result = await build_agent(replying(lambda *_: "Done."), tool_registry(), registry, agent).run(
         "Go.", deps=RunWork()
     )
@@ -139,7 +138,7 @@ async def test_every_agent_the_control_plane_ships_runs(tmp_path: Path, key: str
 
 def test_every_name_the_contract_allows_is_registered(tmp_path: Path) -> None:
     capability_names = get_args(CapabilityName)
-    registry = project_capabilities(FakeSandboxRunner(tmp_path))
+    registry = capabilities_in(tmp_path)
     assert len(registry.resolve(capability_names)) == len(capability_names)
     tool_registry().resolve(get_args(ToolName))
 
@@ -153,4 +152,4 @@ def test_a_name_registered_twice_is_refused() -> None:
 
 def test_an_unknown_name_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="'missing'"):
-        project_capabilities(FakeSandboxRunner(tmp_path)).resolve(["chat", "missing"])
+        capabilities_in(tmp_path).resolve(["chat", "missing"])

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from asf_model_client import build_model, load_config
-from asf_model_client.config import AppConfig, LLMGatewaySettings
+from asf_model_client.config import AppConfig, CallLimits, LLMGatewaySettings
 from pydantic import SecretStr, ValidationError
 
 GATEWAY_URL = "http://gateway.invalid/v1"
@@ -85,3 +85,11 @@ def test_build_model_uses_role_alias() -> None:
     assert build_model(config).model_name == "model-a"
     assert build_model(config, "coder").model_name == "model-b"
     assert build_model(config, "unknown").model_name == "model-a"
+
+
+def test_a_context_window_set_in_the_file_reaches_the_model() -> None:
+    llm = LLMGatewaySettings(base_url=GATEWAY_URL, api_key=SecretStr(API_KEY))
+    config = AppConfig(
+        llm=llm, role_models={"default": "model-a"}, limits=CallLimits(context_window=32_000)
+    )
+    assert build_model(config).profile.get("context_window") == 32_000

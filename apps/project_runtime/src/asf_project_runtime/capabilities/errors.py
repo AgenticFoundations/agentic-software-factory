@@ -1,0 +1,16 @@
+from asf_project_runtime.errors import ProjectRuntimeError
+
+
+class GitFailedError(ProjectRuntimeError):
+    detail = "Git failed in the project's sandbox."
+
+
+class WorkOffBranchError(ProjectRuntimeError):
+    detail = "The run's last commit doesn't build on the commit it started from; nothing was saved."
+
+
+class WorkTooLargeError(ProjectRuntimeError):
+    detail = (
+        "The run's commits are too large to keep, likely installed packages or build output; "
+        "nothing was saved."
+    )

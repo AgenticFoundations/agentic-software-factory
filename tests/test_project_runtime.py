@@ -3,9 +3,8 @@ from pathlib import Path
 import pytest
 import yaml
 from asf_project_runtime.api import dependencies
-from asf_project_runtime.capabilities.catalog import project_capabilities
 from asf_project_runtime.main import create_app
-from conftest import FakeSandboxRunner, Start, project_runtime_app
+from conftest import Start, capabilities_in, project_runtime_app
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic_ai.messages import (
@@ -37,9 +36,7 @@ def app_with_model(model: Model) -> FastAPI:
     return project_runtime_app(
         {
             dependencies.model: lambda: model,
-            dependencies.capability_registry: lambda: project_capabilities(
-                FakeSandboxRunner(Path("unused"))
-            ),
+            dependencies.capability_registry: lambda: capabilities_in(Path("unused")),
         }
     )
 

@@ -12,6 +12,7 @@ from pydantic_ai import (
     DeferredToolRequests,
     DeferredToolResults,
 )
+from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.conversation import Conversation
 from pydantic_ai.conversation_store import (
     ConversationConflict,
@@ -23,7 +24,9 @@ from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.ui import NativeEvent
 from pydantic_ai.usage import UsageLimits
+from pydantic_ai_harness.report_remaining_budget import ReportRemainingBudget
 from pydantic_ai_harness.shell import MAX_FOREGROUND_WAIT
+from pydantic_ai_harness.system_reminders import Reminder, SystemReminders
 
 from asf_project_runtime.capabilities.capability_registry import CapabilityRegistry
 from asf_project_runtime.engine.errors import (
@@ -33,8 +36,8 @@ from asf_project_runtime.engine.errors import (
     RunIdTakenError,
 )
 from asf_project_runtime.interactions.kinds import INTERACTIONS
+from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.skills.skill_library import agent_skills
-from asf_project_runtime.tools.run_work import RunWork
 from asf_project_runtime.tools.tool_registry import ToolRegistry
 
 # Bounds what each response can generate on the shared gateway.
@@ -48,6 +51,13 @@ RUN_SECONDS = 600
 # PydanticAI's own default, per run: a run counts on from its conversation's usage, so the default
 # alone would cap the whole conversation.
 RUN_REQUESTS = 50
+UNATTENDED = (
+    "Nobody reads your replies in this run: do the work, then end it with the tool that records "
+    "your result. Other tools may come before it."
+)
+# Long runs drift from their instructions; this often, an unattended run is told again how to end.
+# Not a divisor of the run's requests: the last one may call no tool.
+REMIND_EVERY = 15
 
 
 @dataclass(frozen=True)
@@ -76,6 +86,15 @@ def build_agent(
     attended: bool = True,
 ) -> Agent[RunWork, Any]:
     names = agent.capabilities if attended else tuple(c for c in agent.capabilities if c != CHAT)
+    instructions = [agent.system_prompt]
+    pacing: list[AbstractCapability[Any]] = []
+    if not attended:
+        instructions.append(UNATTENDED)
+        # A run nobody watches must end on its own before its budget does.
+        pacing = [
+            SystemReminders(reminders=[Reminder(UNATTENDED, interval=REMIND_EVERY, tag=None)]),
+            ReportRemainingBudget(),
+        ]
     # Instructions, not a system prompt: each run sends the agent's current ones, not those its
     # history recorded, so a changed definition reaches conversations it already has.
     return Agent(
@@ -83,8 +102,12 @@ def build_agent(
         deps_type=RunWork,
         # Asking the user ends the run with the call open; the user's response resumes it.
         output_type=[str, DeferredToolRequests],
-        instructions=agent.system_prompt,
-        capabilities=[*capabilities.resolve(names), agent_skills(agent.skills)],
+        instructions=instructions,
+        capabilities=[
+            *capabilities.resolve(names),
+            agent_skills(agent.skills),
+            *pacing,
+        ],
         toolsets=[tools.resolve(agent.tools, agent.tool_overrides)],
         retries={"tools": TOOL_RETRIES},
         tool_timeout=TOOL_SECONDS,

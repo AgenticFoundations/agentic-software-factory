@@ -5,14 +5,9 @@ from uuid import uuid4
 from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
 from asf_project_runtime.engine.engine import RunRequest
 from asf_project_runtime.loop.handler import SUPERVISOR, Handler
-from asf_project_runtime.tools.run_work import RunWork
+from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, Event, WorkGraph
 from asf_project_runtime.workgraph.event_types import REQUIREMENTS_FINALIZED
-
-UNATTENDED = (
-    "Nobody reads your replies in this run: do the work, then end it with the tool that records "
-    "your result. Other tools may come before it."
-)
 
 
 class ProjectTeam:
@@ -68,7 +63,6 @@ class AgentHandler:
         if (earlier := await self._earlier_result(event)) is not None:
             details = json.dumps(dict(earlier.payload))
             lines.append(f"Your earlier result in this work: {earlier.type}: {details}")
-        lines.append(UNATTENDED)
         return "\n\n".join(lines)
 
     async def _earlier_result(self, event: Event) -> Event | None:

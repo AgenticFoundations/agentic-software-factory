@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, JsonValue
 from pydantic_ai import ModelRetry, RunContext
 
-from asf_project_runtime.tools.run_work import RunWork
+from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted
 from asf_project_runtime.workgraph.event_types import (
     DESIGN_APPROVED,
@@ -30,23 +30,21 @@ class Finding(BaseModel):
 async def submit_design(
     ctx: RunContext[RunWork],
     document: Annotated[str, Field(description="The design's path in the workspace.")],
-    commit: Annotated[str, Field(description="The commit that holds it.")],
     response: Annotated[
         str | None, Field(description="After a review, what you did about each of its points.")
     ] = None,
 ) -> str:
-    """Hand a new or changed design to the design review, and end your run."""
-    payload: dict[str, JsonValue] = {"document": document, "commit": commit, "response": response}
+    """Hands your new or changed design to the design review and ends your run. Commit it first."""
+    payload: dict[str, JsonValue] = {"document": document, "response": response}
     return ctx.deps.hand_on(Emitted(DESIGN_DRAFTED, payload=payload))
 
 
 async def finalize_design(
     ctx: RunContext[RunWork],
     document: Annotated[str, Field(description="The design's path in the workspace.")],
-    commit: Annotated[str, Field(description="The commit that holds it.")],
 ) -> str:
-    """Hand the approved design to the manager, who plans the work from it, and end your run."""
-    payload: dict[str, JsonValue] = {"document": document, "commit": commit}
+    """Hands the approved design to the manager to plan from and ends your run. Commit it first."""
+    payload: dict[str, JsonValue] = {"document": document}
     return ctx.deps.hand_on(Emitted(DESIGN_FINALIZED, payload=payload))
 
 
