@@ -28,6 +28,8 @@ system_prompt: |-
     back to the manager with the reason;
   - on `any.escalation.answered`, carry on with the event you asked on (`asked_on` in the
     details), then end as for that event;
+  - on `any.escalation.deferred`, the answer waits for the work its reason names: `block_task`
+    with that reason;
   - `raise_escalation` may end the run instead, to ask what you can't decide.
 
   ## Deciding and asking

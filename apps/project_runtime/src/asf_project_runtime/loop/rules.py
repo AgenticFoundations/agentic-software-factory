@@ -66,14 +66,15 @@ def give_up(event: Event, agent: str, reasons: Sequence[str]) -> list[Emitted]:
     An escalation's asker gets an answer saying so, a task's work blocks the task for the manager,
     and anything else is a record.
     """
-    if event.type == ESCALATION_RAISED:
+    work = work_of(event)
+    if work.type == ESCALATION_RAISED and work.event_id is not None:
         payload: dict[str, JsonValue] = {
-            "reply_to": event.id,
+            "reply_to": work.event_id,
             "answer": NO_ANSWER.format(agent=agent),
-            "asked_on": event.payload.get("asked_on"),
+            "asked_on": work.payload.get("asked_on"),
         }
         return [Emitted(ESCALATION_ANSWERED, task=event.task, payload=payload)]
-    if event.task is not None and work_of(event).type in TASK_WORK:
+    if event.task is not None and work.type in TASK_WORK:
         reason = _given_up_reason(event, agent, reasons) + TASK_GIVEN_UP
         return [Emitted(TASK_BLOCKED, task=event.task, payload={"reason": reason})]
     return record_given_up(event, agent, reasons)

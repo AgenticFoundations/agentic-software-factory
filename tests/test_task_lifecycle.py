@@ -18,6 +18,7 @@ from asf_project_runtime.engine.engine import Engine, build_agent
 from asf_project_runtime.loop.catalog import event_catalog
 from asf_project_runtime.loop.errors import InvalidOutcomeError
 from asf_project_runtime.loop.handler import AgentFaultError, Handler
+from asf_project_runtime.loop.rules import give_up
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.loop.team import EARLIER_FAILURE, TOOLS_MISUSED, ProjectTeam
 from asf_project_runtime.repository.files import FileRepositoryStore
@@ -79,11 +80,33 @@ def member(number: int, role: str, tools: list[str], capabilities: list[str]) ->
     }
 
 
+ASKING = ["raise_escalation"]
+ANSWERING = ["answer_escalation", "raise_escalation"]
 TEAM = [
-    member(1, "manager", ["list_tasks", "create_task", "assign_task", "complete_plan"], []),
-    member(2, "developer", ["submit_for_review", "complete_task", "block_task"], ["code_write"]),
-    member(3, "architect", ["approve_task", "request_task_changes"], ["code_read"]),
-    member(4, "qa", ["approve_task", "request_task_changes"], ["code_read"]),
+    member(
+        1,
+        "manager",
+        ["list_tasks", "create_task", "assign_task", "complete_plan", "reopen_plan", *ANSWERING],
+        [],
+    ),
+    member(
+        2,
+        "developer",
+        ["submit_for_review", "complete_task", "block_task", *ASKING],
+        ["code_write"],
+    ),
+    member(
+        3,
+        "architect",
+        ["approve_task", "request_task_changes", "reopen_design", "record_no_change", *ANSWERING],
+        ["code_read"],
+    ),
+    member(
+        4,
+        "qa",
+        ["approve_task", "request_task_changes", "report_task_blocker", *ASKING],
+        ["code_read"],
+    ),
 ]
 
 
@@ -633,3 +656,243 @@ async def test_a_run_its_limits_wrapped_up_before_its_result_fails_for_its_limit
     work = replace(on("manager.task.assigned", {}), check_outcome=refuse)
     with pytest.raises(UsageLimitExceeded):
         await built.run("Go.", deps=work, usage_limits=UsageLimits(request_limit=3))
+
+
+def arrived(prompt: str) -> str:
+    """The type of the event a run is on, from its prompt's first line."""
+    found = re.search(r"arrived for you: ([\w.]+),", prompt)
+    assert found is not None
+    return found.group(1)
+
+
+# How each asker stops once its escalation is deferred.
+BLOCKERS = {
+    ("developer", "any.escalation.deferred"): "block_task",
+    ("developer", "qa.task.blocked"): "block_task",
+    ("qa", "any.escalation.deferred"): "report_task_blocker",
+}
+
+
+def escalating(asker: str, asked_on: str, *, defers: bool) -> Script:
+    """The task's lifecycle, with the asker asking the architect once on `asked_on`."""
+
+    def script(role: str, prompt: str, results: list[str]) -> ToolCallPart | None:
+        event = arrived(prompt)
+        if role == asker and event == asked_on:
+            return ToolCallPart("raise_escalation", {"to": "architect", "question": "Which API?"})
+        if role == "architect" and event == "any.escalation.raised":
+            if defers:
+                return ToolCallPart("reopen_design", {"reason": "The design must name the API."})
+            return ToolCallPart("answer_escalation", {"answer": "REST."})
+        if (blocker := BLOCKERS.get((role, event))) is not None:
+            return ToolCallPart(blocker, {"reason": "The API waits for the design."})
+        if event == "architect.design.reopened":
+            return None
+        return lifecycle(role, prompt, results)
+
+    return script
+
+
+ASSIGNED = ["manager.task.created", "manager.task.assigned"]
+REVIEWED = [
+    *ASSIGNED,
+    "developer.task.ready_for_review",
+    "architect.task.changes_requested",
+    "developer.task.ready_for_review",
+    "architect.task.approved",
+]
+DEFERRED = ["any.escalation.raised", "any.escalation.deferred", "architect.design.reopened"]
+
+
+@pytest.mark.parametrize(
+    ("asker", "asked_on", "defers", "events"),
+    [
+        pytest.param(
+            "developer",
+            "manager.task.assigned",
+            False,
+            [
+                *ASSIGNED,
+                "any.escalation.raised",
+                "any.escalation.answered",
+                "developer.task.ready_for_review",
+            ],
+            id="developer-answered-goes-on",
+        ),
+        pytest.param(
+            "developer",
+            "manager.task.assigned",
+            True,
+            [*ASSIGNED, *DEFERRED, "developer.task.blocked"],
+            id="developer-deferred-blocks-the-task",
+        ),
+        pytest.param(
+            "qa",
+            "architect.task.approved",
+            False,
+            [*REVIEWED, "any.escalation.raised", "any.escalation.answered", "qa.task.approved"],
+            id="qa-answered-goes-on",
+        ),
+        pytest.param(
+            "qa",
+            "architect.task.approved",
+            True,
+            [*REVIEWED, *DEFERRED, "qa.task.blocked", "developer.task.blocked"],
+            id="qa-deferred-blocks-its-review-then-the-task",
+        ),
+    ],
+)
+async def test_an_escalation_to_the_architect_is_answered_or_deferred(
+    tmp_path: Path, asker: str, asked_on: str, *, defers: bool, events: list[str]
+) -> None:
+    definitions = tmp_path / "agents.yaml"
+    definitions.write_text(yaml.safe_dump(TEAM))
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    registry = AgentRegistry(
+        definitions, engine(tmp_path, escalating(asker, asked_on, defers=defers))
+    )
+    supervisor = Supervisor(graph, event_catalog(), ProjectTeam(registry, graph), max_runs=1)
+    await supervisor.emit([Emitted("manager.task.created", task="t1", payload=TASK)], "manager-1")
+    assigned = Emitted("manager.task.assigned", task="t1", payload={"assignee": "developer"})
+    await supervisor.emit([assigned], "manager-1")
+    async with supervisor.running():
+        await wait_for(graph, events[-1])
+    types = [e.type for e in await graph.find()]
+    assert types[: len(events)] == events
+    if defers:
+        (reopened,) = await graph.find(types=["architect.design.reopened"])
+        assert reopened.handler == "architect-1"
+        (blocked,) = await graph.find(types=["developer.task.blocked"])
+        assert blocked.payload["reason"] == "The API waits for the design."
+
+
+async def test_an_agent_asks_on_before_it_answers_and_the_answer_reaches_the_first_asker(
+    tmp_path: Path,
+) -> None:
+    def script(role: str, prompt: str, _results: list[str]) -> ToolCallPart | None:
+        match role, arrived(prompt):
+            case "developer", "manager.task.assigned":
+                return ToolCallPart("raise_escalation", {"to": "manager", "question": "Search?"})
+            case "manager", "any.escalation.raised":
+                question = {"to": "architect", "question": "Does the design cover search?"}
+                return ToolCallPart("raise_escalation", question)
+            case "architect", "any.escalation.raised":
+                return ToolCallPart("answer_escalation", {"answer": "No."})
+            case "manager", "any.escalation.answered":
+                return ToolCallPart("answer_escalation", {"answer": "Not in this task."})
+            case _:
+                return None
+
+    definitions = tmp_path / "agents.yaml"
+    definitions.write_text(yaml.safe_dump(TEAM))
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    registry = AgentRegistry(definitions, engine(tmp_path, script))
+    supervisor = Supervisor(graph, event_catalog(), ProjectTeam(registry, graph), max_runs=1)
+    await supervisor.emit([Emitted("manager.task.created", task="t1", payload=TASK)], "manager-1")
+    assigned = Emitted("manager.task.assigned", task="t1", payload={"assignee": "developer"})
+    await supervisor.emit([assigned], "manager-1")
+    async with supervisor.running(), asyncio.timeout(15):
+        while len(answers := await graph.find(types=["any.escalation.answered"])) < 2:
+            await asyncio.sleep(0.01)
+    to_manager, to_architect = await graph.find(types=["any.escalation.raised"])
+    to_architect_answer, to_developer_answer = answers
+    assert (to_manager.handler, to_architect.handler) == ("manager-1", "architect-1")
+    assert (to_architect_answer.handler, to_architect_answer.payload["reply_to"]) == (
+        "manager-1",
+        to_architect.id,
+    )
+    assert (to_developer_answer.handler, to_developer_answer.payload["reply_to"]) == (
+        "developer-1",
+        to_manager.id,
+    )
+    assert to_developer_answer.payload["answer"] == "Not in this task."
+
+
+def test_giving_up_on_a_reply_answers_the_escalation_it_was_asked_on() -> None:
+    asked_on: dict[str, JsonValue] = {
+        "type": "any.escalation.raised",
+        "payload": {"to": "manager", "question": "Search?", "asked_on": None},
+        "id": 5,
+    }
+    reply = on("any.escalation.answered", {"reply_to": 6, "answer": "No.", "asked_on": asked_on})
+    assert reply.event is not None
+    (answer,) = give_up(reply.event, "manager-1", ["broke"])
+    assert (answer.type, answer.payload["reply_to"]) == ("any.escalation.answered", 5)
+
+
+@pytest.mark.parametrize(
+    ("earlier", "refused"),
+    [
+        pytest.param(["challenger.design.changes_requested"] * 2, False, id="under-the-cap"),
+        pytest.param(["challenger.design.changes_requested"] * 3, True, id="at-the-cap"),
+        pytest.param(
+            [*["challenger.design.changes_requested"] * 3, "architect.design.finalized"],
+            False,
+            id="counted-again-after-finalizing",
+        ),
+    ],
+)
+async def test_a_design_goes_to_review_a_few_times_at_most(
+    tmp_path: Path, earlier: list[str], *, refused: bool
+) -> None:
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    await graph.append([NewEvent(type_, "architect-1", None) for type_ in earlier])
+    work = on("challenger.design.changes_requested", {}, None)
+    submit = [ToolCallPart("submit_design", {"document": "docs/design/booking.md"})]
+    results = await run_alone(tmp_path, ["submit_design"], submit, work)
+    assert [e.type for e in work.emitted] == ([] if refused else ["architect.design.drafted"])
+    assert refused == any("goes to review no more" in result for result in results)
+
+
+@pytest.mark.parametrize(
+    ("earlier", "refused"),
+    [
+        pytest.param(["developer.task.ready_for_review"] * 4, False, id="under-the-cap"),
+        pytest.param(["developer.task.ready_for_review"] * 5, True, id="at-the-cap"),
+        pytest.param(
+            [*["developer.task.ready_for_review"] * 5, "manager.task.assigned"],
+            False,
+            id="counted-again-after-assigning",
+        ),
+    ],
+)
+async def test_a_task_goes_to_review_a_few_times_at_most(
+    tmp_path: Path, earlier: list[str], *, refused: bool
+) -> None:
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    await graph.append(
+        [
+            new("manager.task.assigned", "t1", "developer-1", assignee="developer-1"),
+            *[new(type_, "t1") for type_ in earlier],
+        ]
+    )
+    work = on("architect.task.changes_requested", {})
+    steps = [commit("fix"), ToolCallPart("submit_for_review", REVIEW)]
+    results = await run_alone(tmp_path, ["submit_for_review", "block_task"], steps, work)
+    assert [e.type for e in work.emitted] == (
+        [] if refused else ["developer.task.ready_for_review"]
+    )
+    assert refused == any("goes to review no more" in result for result in results)
+
+
+@pytest.mark.parametrize(
+    ("step", "emitted"),
+    [
+        pytest.param(
+            ToolCallPart("record_no_change", {"summary": "Still simple."}),
+            ["architect.review.no_change"],
+            id="no-change",
+        ),
+        pytest.param(
+            ToolCallPart("reopen_design", {"reason": "Two modules parse dates."}),
+            ["architect.design.reopened"],
+            id="design-reopened",
+        ),
+    ],
+)
+async def test_an_architecture_review_ends_with_no_change_or_the_design_reopened(
+    tmp_path: Path, step: ToolCallPart, emitted: list[str]
+) -> None:
+    work = on("schedule.architecture.review_due", {}, None)
+    await run_alone(tmp_path, ["record_no_change", "reopen_design"], [step], work)
+    assert [e.type for e in work.emitted] == emitted

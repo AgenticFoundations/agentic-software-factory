@@ -213,7 +213,8 @@ async def test_an_escalation_to_a_role_is_answered_by_the_agent_in_that_role(
         (answer,) = await wait_for(graph, "any.escalation.answered")
     (raised,) = await graph.find(types=["any.escalation.raised"])
     assert (raised.handler, answer.handler) == ("product-manager-1", "architect-1")
-    asked_on = {"type": "pm.requirements.finalized", "payload": {}}
+    (finalized,) = await graph.find(types=["pm.requirements.finalized"])
+    asked_on = {"type": "pm.requirements.finalized", "payload": {}, "id": finalized.id}
     assert raised.payload["asked_on"] == asked_on
     assert answer.payload == {"reply_to": raised.id, "answer": "All.", "asked_on": asked_on}
     # Nobody reads the run, so it can't ask the user.
@@ -348,23 +349,11 @@ async def test_requirements_change_only_in_the_chat(tmp_path: Path, tool: str) -
     assert run_work.emitted == []
 
 
-@pytest.mark.parametrize(
-    "other",
-    [
-        pytest.param(
-            ToolCallPart("raise_escalation", {"to": "qa", "question": "Which browsers?"}),
-            id="passed-on",
-        ),
-        pytest.param(ToolCallPart("submit_design", DOCUMENT), id="design-changed-instead"),
-    ],
-)
-async def test_a_run_on_an_escalation_ends_by_answering_it(
-    tmp_path: Path, other: ToolCallPart
-) -> None:
+async def test_a_run_on_an_escalation_ends_by_answering_it(tmp_path: Path) -> None:
     def answer(_role: str, told: str) -> ToolCallPart:
         if "answer_escalation" in told:
             return ToolCallPart("answer_escalation", {"answer": "Ask QA about the rest."})
-        return other
+        return ToolCallPart("submit_design", DOCUMENT)
 
     architect = ServedAgent(PublishedAgent.model_validate(TEAM[0]), engine(tmp_path, answer))
     asked_on = {"type": "architect.design.drafted", "payload": DOCUMENT}
@@ -380,7 +369,7 @@ async def test_asking_again_on_an_answer_keeps_the_work_it_was_asked_on(tmp_path
         PublishedAgent.model_validate(TEAM[0]),
         engine(tmp_path, lambda _role, _told: ToolCallPart("raise_escalation", question)),
     )
-    asked_on = {"type": "pm.requirements.finalized", "payload": REQUIREMENTS}
+    asked_on = {"type": "pm.requirements.finalized", "payload": REQUIREMENTS, "id": 2}
     run_work = on(
         "any.escalation.answered", {"reply_to": 3, "answer": "Members.", "asked_on": asked_on}
     )

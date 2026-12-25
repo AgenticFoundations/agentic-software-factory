@@ -8,6 +8,10 @@ DESIGN_DRAFTED = "architect.design.drafted"
 DESIGN_CHANGES_REQUESTED = "challenger.design.changes_requested"
 DESIGN_APPROVED = "challenger.design.approved"
 DESIGN_FINALIZED = "architect.design.finalized"
+DESIGN_REOPENED = "architect.design.reopened"
+PLAN_REOPENED = "manager.plan.reopened"
+REVIEW_DUE = "schedule.architecture.review_due"
+REVIEW_NO_CHANGE = "architect.review.no_change"
 TASK_CREATED = "manager.task.created"
 TASK_UPDATED = "manager.task.updated"
 TASK_DELETED = "manager.task.deleted"
@@ -58,6 +62,10 @@ NAMED_EVENTS = frozenset(
         DESIGN_CHANGES_REQUESTED,
         DESIGN_APPROVED,
         DESIGN_FINALIZED,
+        DESIGN_REOPENED,
+        PLAN_REOPENED,
+        REVIEW_DUE,
+        REVIEW_NO_CHANGE,
         *TASK_EVENTS,
         PLAN_COMPLETED,
         RUN_GIVEN_UP,

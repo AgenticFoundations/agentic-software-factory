@@ -5,10 +5,12 @@ from pydantic import BaseModel, Field, JsonValue
 from pydantic_ai import ModelRetry, RunContext
 
 from asf_project_runtime.run_work import RunWork
+from asf_project_runtime.tools.escalations import defer
 from asf_project_runtime.workgraph.base import Emitted, WorkGraph
 from asf_project_runtime.workgraph.board import Task, board, find_task
 from asf_project_runtime.workgraph.event_types import (
     PLAN_COMPLETED,
+    PLAN_REOPENED,
     TASK_ASSIGNED,
     TASK_CREATED,
     TASK_DELETED,
@@ -123,3 +125,16 @@ class PlanningTools:
         if task.status == "done":
             raise ModelRetry(DONE.format(task_id=task_id))
         return task
+
+
+async def reopen_plan(
+    ctx: RunContext[RunWork],
+    reason: Annotated[
+        str, Field(description="What in the plan must change, and why, for your next run.")
+    ],
+) -> str:
+    """Reopens the plan to change it in your next run, and ends your run.
+
+    It also tells the asker of the escalation your run is on that the plan changes first.
+    """
+    return defer(ctx, Emitted(PLAN_REOPENED, payload={"reason": reason}))

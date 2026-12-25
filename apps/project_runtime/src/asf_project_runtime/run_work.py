@@ -6,16 +6,23 @@ from pydantic import JsonValue
 from pydantic_ai import ModelRetry
 
 from asf_project_runtime.workgraph.base import Emitted, Event
-from asf_project_runtime.workgraph.event_types import ESCALATION_ANSWERED, ESCALATION_RAISED
+from asf_project_runtime.workgraph.event_types import (
+    ESCALATION_ANSWERED,
+    ESCALATION_DEFERRED,
+    ESCALATION_RAISED,
+)
 
 RECORDED = "Recorded."
 RUN_ENDED = "Recorded. Make no more tool calls; reply with one short line to finish."
 ONE_RESULT = "Your run already recorded its result; reply with one short line to finish."
-# Its asker waits for this run's answer, which any other result would never bring.
+# Its asker waits for this run's reply, which any other result would never bring.
 ANSWER_FIRST = (
     "Your run is on an escalation: end it with `answer_escalation`, from what you know, and say "
-    "in your answer who can settle what you can't."
+    "in your answer who can settle what you can't. If one of your documents must change first, "
+    "end it with your tool that reopens it, when you have one; to ask someone else first, "
+    "`raise_escalation`."
 )
+ESCALATION_RESULTS = {ESCALATION_ANSWERED, ESCALATION_RAISED}
 
 # How a task's approved commit stands against its working copy and main.
 MergeCheck = Literal["mergeable", "changed_after_approval", "behind_main"]
@@ -28,16 +35,18 @@ class Work:
     type: str
     task: str | None
     payload: Mapping[str, JsonValue]
+    # None when an escalation's `asked_on` doesn't name its event.
+    event_id: int | None
 
 
 def work_of(event: Event) -> Work:
-    """The event itself, or for an answer to an escalation, the event it was asked on."""
+    """The event itself, or for a reply to an escalation, the event it was asked on."""
     asked_on = event.payload.get("asked_on")
-    if event.type == ESCALATION_ANSWERED and isinstance(asked_on, dict):
-        type_, payload = asked_on.get("type"), asked_on.get("payload")
+    if event.type in {ESCALATION_ANSWERED, ESCALATION_DEFERRED} and isinstance(asked_on, dict):
+        type_, payload, event_id = asked_on.get("type"), asked_on.get("payload"), asked_on.get("id")
         if isinstance(type_, str) and isinstance(payload, dict):
-            return Work(type_, event.task, payload)
-    return Work(event.type, event.task, event.payload)
+            return Work(type_, event.task, payload, event_id if isinstance(event_id, int) else None)
+    return Work(event.type, event.task, event.payload, event.id)
 
 
 @dataclass
@@ -74,19 +83,24 @@ class RunWork:
         self.emitted.append(emitted)
         return RECORDED
 
-    def hand_on(self, emitted: Emitted, *, to_merge: str | None = None) -> str:
+    def hand_on(
+        self, emitted: Emitted, *, to_merge: str | None = None, deferral: Emitted | None = None
+    ) -> str:
         """Adds the run's result: the one event that hands the work on and ends the run.
 
-        `to_merge` is a task's approved commit, which main moves to once the run is saved.
+        `to_merge` is a task's approved commit, which main moves to once the run is saved. A
+        `deferral` replies to the escalation the run is on, and goes with the deferrer's own
+        reopened work as the result.
         """
         if self._ended:
             raise ModelRetry(ONE_RESULT)
-        on_escalation = self.event is not None and self.event.type == ESCALATION_RAISED
-        if on_escalation and emitted.type != ESCALATION_ANSWERED:
+        work = self.work
+        on_escalation = work is not None and work.type == ESCALATION_RAISED
+        if on_escalation and deferral is None and emitted.type not in ESCALATION_RESULTS:
             raise ModelRetry(ANSWER_FIRST)
         self._ended = True
         self.to_merge = to_merge
-        self.emitted.append(emitted)
+        self.emitted += [emitted] if deferral is None else [deferral, emitted]
         return RUN_ENDED
 
     def stamp_commit(self, commit: str) -> None:

@@ -7,6 +7,7 @@ from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, Event, WorkGraph
 from asf_project_runtime.workgraph.event_types import (
     TASK_ARCHITECT_APPROVED,
+    TASK_ASSIGNED,
     TASK_BLOCKED,
     TASK_COMPLETED,
     TASK_QA_APPROVED,
@@ -14,6 +15,12 @@ from asf_project_runtime.workgraph.event_types import (
 )
 
 NOT_ON_TASK = "Your run isn't on a task; end it as your instructions say for its event."
+# Reviews that keep finding something never end on their own.
+MAX_TASK_ROUNDS = 5
+TASK_ROUNDS_USED_UP = (
+    "This task went to review {rounds} times since it was assigned, so it goes to review no more: "
+    "end the run with `block_task`, giving the findings still open, so the manager can re-plan it."
+)
 NOT_APPROVED = (
     "Only a run on `qa.task.approved` completes a task; hand the work in for review with "
     "`submit_for_review`."
@@ -39,30 +46,6 @@ class Check(BaseModel):
     passed: bool = Field(description="Whether it passed on the commit you hand in.")
 
 
-async def submit_for_review(
-    ctx: RunContext[RunWork],
-    summary: Annotated[str, Field(description="What the change does, and how, for a reviewer.")],
-    requirement_ids: Annotated[
-        list[str], Field(description="The ids of the requirements the change meets.")
-    ],
-    checks: Annotated[
-        list[Check], Field(description="Every check you ran after your last edit, with its result.")
-    ],
-    response: Annotated[
-        str | None,
-        Field(description="On work sent back: what you did about each finding, or why not."),
-    ] = None,
-) -> str:
-    """Hands the task's committed work to the architect's review and ends your run."""
-    payload: dict[str, JsonValue] = {
-        "summary": summary,
-        "requirement_ids": list(requirement_ids),
-        "checks": [check.model_dump() for check in checks],
-        "response": response,
-    }
-    return ctx.deps.hand_on(Emitted(TASK_READY_FOR_REVIEW, task=_task(ctx), payload=payload))
-
-
 async def block_task(
     ctx: RunContext[RunWork],
     reason: Annotated[
@@ -74,9 +57,40 @@ async def block_task(
     return ctx.deps.hand_on(Emitted(TASK_BLOCKED, task=_task(ctx), payload=payload))
 
 
-class CompletionTools:
+class DevelopmentTools:
     def __init__(self, graph: WorkGraph) -> None:
         self._graph = graph
+
+    async def submit_for_review(
+        self,
+        ctx: RunContext[RunWork],
+        summary: Annotated[
+            str, Field(description="What the change does, and how, for a reviewer.")
+        ],
+        requirement_ids: Annotated[
+            list[str], Field(description="The ids of the requirements the change meets.")
+        ],
+        checks: Annotated[
+            list[Check],
+            Field(description="Every check you ran after your last edit, with its result."),
+        ],
+        response: Annotated[
+            str | None,
+            Field(description="On work sent back: what you did about each finding, or why not."),
+        ] = None,
+    ) -> str:
+        """Hands the task's committed work to the architect's review and ends your run."""
+        task = _task(ctx)
+        rounds = await self._rounds(task)
+        if rounds >= MAX_TASK_ROUNDS:
+            raise ModelRetry(TASK_ROUNDS_USED_UP.format(rounds=rounds))
+        payload: dict[str, JsonValue] = {
+            "summary": summary,
+            "requirement_ids": list(requirement_ids),
+            "checks": [check.model_dump() for check in checks],
+            "response": response,
+        }
+        return ctx.deps.hand_on(Emitted(TASK_READY_FOR_REVIEW, task=task, payload=payload))
 
     async def complete_task(self, ctx: RunContext[RunWork]) -> str:
         """Merges the commit both reviewers approved into main, and ends your run.
@@ -100,6 +114,13 @@ class CompletionTools:
             case "mergeable":
                 completed = Emitted(TASK_COMPLETED, task=work.task)
                 return ctx.deps.hand_on(completed, to_merge=commit)
+
+    async def _rounds(self, task: str) -> int:
+        """The times the task went to review since it was last assigned."""
+        events = await self._graph.find(types=[TASK_READY_FOR_REVIEW, TASK_ASSIGNED])
+        ours = [e for e in events if e.task == task]
+        last = max((e.id for e in ours if e.type == TASK_ASSIGNED), default=0)
+        return sum(e.type == TASK_READY_FOR_REVIEW and e.id > last for e in ours)
 
 
 def _approved_by_architect(task: str | None, commit: str, architect_approvals: list[Event]) -> bool:

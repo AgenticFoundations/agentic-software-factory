@@ -8,7 +8,7 @@ from pydantic_ai.toolsets import FunctionToolset
 from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.tools import design, development, escalations, reviews
 from asf_project_runtime.tools.clock import get_current_time
-from asf_project_runtime.tools.planning import PlanningTools
+from asf_project_runtime.tools.planning import PlanningTools, reopen_plan
 from asf_project_runtime.tools.questions import QuestionTools
 from asf_project_runtime.tools.requirements import RequirementsTools
 from asf_project_runtime.tools.tool_registry import ToolRegistry
@@ -19,7 +19,8 @@ def project_tools(graph: WorkGraph, draft_timeout: Callable[[], timedelta]) -> T
     requirements = RequirementsTools(draft_timeout)
     questions = QuestionTools(graph)
     planning = PlanningTools(graph)
-    completion = development.CompletionTools(graph)
+    development_tools = development.DevelopmentTools(graph)
+    design_tools = design.DesignTools(graph)
     functions: dict[ToolName, Callable[..., Any]] = {
         GET_CURRENT_TIME: get_current_time,
         "record_requirements_draft": requirements.record_requirements_draft,
@@ -29,7 +30,9 @@ def project_tools(graph: WorkGraph, draft_timeout: Callable[[], timedelta]) -> T
         "resolve_question": questions.resolve_question,
         "raise_escalation": escalations.raise_escalation,
         "answer_escalation": escalations.answer_escalation,
-        "submit_design": design.submit_design,
+        "submit_design": design_tools.submit_design,
+        "reopen_design": design.reopen_design,
+        "record_no_change": design.record_no_change,
         "finalize_design": design.finalize_design,
         "approve_design": design.approve_design,
         "request_design_changes": design.request_design_changes,
@@ -39,9 +42,10 @@ def project_tools(graph: WorkGraph, draft_timeout: Callable[[], timedelta]) -> T
         "delete_task": planning.delete_task,
         "assign_task": planning.assign_task,
         "complete_plan": planning.complete_plan,
-        "submit_for_review": development.submit_for_review,
+        "reopen_plan": reopen_plan,
+        "submit_for_review": development_tools.submit_for_review,
         "block_task": development.block_task,
-        "complete_task": completion.complete_task,
+        "complete_task": development_tools.complete_task,
         "approve_task": reviews.approve_task,
         "request_task_changes": reviews.request_task_changes,
         "report_task_blocker": reviews.report_task_blocker,
