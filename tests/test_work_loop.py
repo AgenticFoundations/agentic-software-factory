@@ -14,8 +14,9 @@ from asf_project_runtime.loop.catalog import EventCatalog, EventSpec, Schedule, 
 from asf_project_runtime.loop.errors import InvalidOutcomeError
 from asf_project_runtime.loop.handler import AgentFaultError, Handler
 from asf_project_runtime.loop.pick import pick
-from asf_project_runtime.loop.rules import ASK_NO_MORE, GAVE_UP, NO_ANSWER, TASK_GIVEN_UP
+from asf_project_runtime.loop.rules import NO_ANSWER, STOPPED, TASK_ADVICE
 from asf_project_runtime.loop.supervisor import Supervisor
+from asf_project_runtime.run_work import ESCALATION_ADVICE
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent
 from asf_project_runtime.workgraph.sqlite import Base, SqliteWorkGraph
 from conftest import Start, project_runtime_app
@@ -418,7 +419,7 @@ def failing() -> Reply:
 
 
 def gave_up(agent: str) -> dict[str, JsonValue]:
-    return {"reason": GAVE_UP.format(agent=agent, attempts=3), "failure": "broke 3"}
+    return {"reason": STOPPED.format(agent=agent, attempts=3), "failure": "broke 3"}
 
 
 @pytest.fixture
@@ -437,7 +438,7 @@ def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
             (
                 "any.escalation.answered",
                 "product-manager",
-                {"answer": NO_ANSWER.format(agent="qa"), "advice": ASK_NO_MORE},
+                {"answer": NO_ANSWER.format(agent="qa"), "advice": ESCALATION_ADVICE},
             ),
             id="an-escalation-is-answered-for-its-asker",
         ),
@@ -445,7 +446,7 @@ def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
             Emitted("any.escalation.raised", payload={"to": "qa"}),
             "an-agent-since-removed",
             "qa",
-            ("supervisor.run.given_up", None, gave_up("qa")),
+            ("supervisor.work.stopped", None, gave_up("qa")),
             id="an-escalation-whose-asker-left-is-recorded",
         ),
         pytest.param(
@@ -455,7 +456,7 @@ def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
             (
                 "developer.task.blocked",
                 "manager",
-                gave_up("developer-1") | {"advice": TASK_GIVEN_UP},
+                gave_up("developer-1") | {"advice": TASK_ADVICE},
             ),
             id="a-task-blocks-for-the-manager",
         ),
@@ -463,7 +464,7 @@ def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
             Emitted("pm.requirements.finalized"),
             "product-manager",
             "architect",
-            ("supervisor.run.given_up", None, gave_up("architect")),
+            ("supervisor.work.stopped", None, gave_up("architect")),
             id="anything-else-is-recorded",
         ),
     ],
@@ -493,7 +494,7 @@ async def test_a_refused_outcome_counts_against_its_agent_and_its_next_attempt_i
     architect = FakeAgent(lambda _event: [])
     async with work_loop(graph, {"architect": architect}) as loop:
         (finalized,) = await loop.emit(Emitted("pm.requirements.finalized"))
-        await loop.wait_for("supervisor.run.given_up")
+        await loop.wait_for("supervisor.work.stopped")
         await loop.wait_done(finalized.id)
     assert architect.last_failures == [None, InvalidOutcomeError.detail, InvalidOutcomeError.detail]
 
@@ -634,7 +635,7 @@ async def test_the_architect_reviews_each_commit_once(
 async def test_a_run_on_an_answer_ends_as_for_the_work_it_was_asked_on(
     graph: SqliteWorkGraph,
 ) -> None:
-    manager = FakeAgent(lambda _event: [Emitted("manager.plan.completed")])
+    manager = FakeAgent(lambda _event: [Emitted("manager.plan.checked")])
     async with work_loop(graph, {"manager": manager}) as loop:
         (raised,) = await graph.append(
             [NewEvent("any.escalation.raised", "manager", payload={"to": "architect"})]
@@ -649,7 +650,7 @@ async def test_a_run_on_an_answer_ends_as_for_the_work_it_was_asked_on(
             Emitted("any.escalation.answered", payload=payload), emitted_by="architect"
         )
         await loop.wait_done(answer.id)
-    assert [e.type for e in await graph.find()][-1] == "manager.plan.completed"
+    assert [e.type for e in await graph.find()][-1] == "manager.plan.checked"
 
 
 async def test_work_on_a_deleted_task_ends_without_effect(graph: SqliteWorkGraph) -> None:

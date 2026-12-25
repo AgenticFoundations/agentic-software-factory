@@ -142,10 +142,10 @@ class ProjectEvent(BaseModel):
         examples=["3f9a1c2e"],
     )
     payload: dict[str, Any] = Field(
-        description="What it carries, as its type defines: for example `question` and `to` on an "
-        "escalation raised, `answer` on one answered, `reason` on a deferral or a block; "
-        "finalized requirements carry `reason: timeout` when nobody confirmed the draft in "
-        "time.",
+        description="What it carries, as its type defines. `question`, `answer`, `reason` and "
+        "`summary`, where present, are plain text meant for people: for example `reason: "
+        "timeout` on requirements finalized because nobody confirmed the draft in time. Other "
+        "fields, such as `to`, `commit`, `advice` and `failure`, are for the agents.",
         examples=[{"to": "architect", "question": "Which database should bookings use?"}],
     )
     created_at: datetime = Field(

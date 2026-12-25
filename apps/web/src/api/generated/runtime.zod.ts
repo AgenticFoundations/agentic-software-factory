@@ -78,7 +78,7 @@ export const ProjectEvent = zod.object({
   "emitted_by": zod.string().describe('Name of the agent whose run recorded it, or `user` or `supervisor` (the work loop itself).'),
   "handler": zod.union([zod.string(),zod.null()]).describe('Name of the agent, or `supervisor`, that acts on it; `null` for a record nobody acts on, such as a task created.'),
   "task": zod.union([zod.string(),zod.null()]).describe('Id of the task it concerns: 8 lowercase hex characters; `null` when it concerns none.'),
-  "payload": zod.record(zod.string(), zod.unknown()).describe('What it carries, as its type defines: for example `question` and `to` on an escalation raised, `answer` on one answered, `reason` on a deferral or a block; finalized requirements carry `reason: timeout` when nobody confirmed the draft in time.'),
+  "payload": zod.record(zod.string(), zod.unknown()).describe('What it carries, as its type defines. `question`, `answer`, `reason` and `summary`, where present, are plain text meant for people: for example `reason: timeout` on requirements finalized because nobody confirmed the draft in time. Other fields, such as `to`, `commit`, `advice` and `failure`, are for the agents.'),
   "created_at": zod.iso.datetime({"offset":true}).describe('When it was recorded, in ISO 8601 with its UTC offset.')
 }).describe('Something that happened in the project\'s work, as the agents and the work loop record it.')
 
@@ -93,7 +93,7 @@ export const ProjectEventList = zod.object({
   "emitted_by": zod.string().describe('Name of the agent whose run recorded it, or `user` or `supervisor` (the work loop itself).'),
   "handler": zod.union([zod.string(),zod.null()]).describe('Name of the agent, or `supervisor`, that acts on it; `null` for a record nobody acts on, such as a task created.'),
   "task": zod.union([zod.string(),zod.null()]).describe('Id of the task it concerns: 8 lowercase hex characters; `null` when it concerns none.'),
-  "payload": zod.record(zod.string(), zod.unknown()).describe('What it carries, as its type defines: for example `question` and `to` on an escalation raised, `answer` on one answered, `reason` on a deferral or a block; finalized requirements carry `reason: timeout` when nobody confirmed the draft in time.'),
+  "payload": zod.record(zod.string(), zod.unknown()).describe('What it carries, as its type defines. `question`, `answer`, `reason` and `summary`, where present, are plain text meant for people: for example `reason: timeout` on requirements finalized because nobody confirmed the draft in time. Other fields, such as `to`, `commit`, `advice` and `failure`, are for the agents.'),
   "created_at": zod.iso.datetime({"offset":true}).describe('When it was recorded, in ISO 8601 with its UTC offset.')
 }).describe('Something that happened in the project\'s work, as the agents and the work loop record it.')).describe('Events, newest first.')
 }).describe('A page of the project\'s timeline.')

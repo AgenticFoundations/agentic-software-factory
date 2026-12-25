@@ -14,7 +14,7 @@ import {
 import { EmptyState } from "@/components/EmptyState";
 import { ProjectNotRunning } from "@/components/ProjectNotRunning";
 import { RetryAlert } from "@/components/RetryAlert";
-import { RUNTIME_REFETCH_MS } from "@/components/runtimeRefetch";
+import { RUNTIME_POLL_INTERVAL_MS } from "@/components/runtimePollInterval";
 import { useCurrentProject } from "@/components/useCurrentProject";
 
 const COLUMNS: readonly { status: TaskStatus; label: string }[] = [
@@ -111,13 +111,11 @@ export function ProjectBoard(): JSX.Element {
   const project = useCurrentProject();
   const isActive = project.state === "active";
   const tasks = useListTasks(project.id, {
-    query: { enabled: isActive, refetchInterval: RUNTIME_REFETCH_MS },
+    query: { enabled: isActive, refetchInterval: RUNTIME_POLL_INTERVAL_MS },
   });
   if (!isActive)
     return (
-      <ProjectNotRunning>
-        Once it runs again, its tasks show here.
-      </ProjectNotRunning>
+      <ProjectNotRunning>Once it runs, its tasks show here.</ProjectNotRunning>
     );
   return (
     <div className="flex flex-col gap-2">

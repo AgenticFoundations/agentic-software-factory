@@ -9,7 +9,7 @@ from asf_project_runtime.tools.escalations import defer
 from asf_project_runtime.workgraph.base import Emitted, WorkGraph
 from asf_project_runtime.workgraph.board import Task, board, find_task
 from asf_project_runtime.workgraph.event_types import (
-    PLAN_COMPLETED,
+    PLAN_CHECKED,
     PLAN_REOPENED,
     TASK_ASSIGNED,
     TASK_CREATED,
@@ -122,7 +122,7 @@ class PlanningTools:
             # Refused once only: waiting for a blocked task gets through on the second call.
             if ctx.retry == 0:
                 raise ModelRetry(refusal + OR_WAIT.format(blocked_id=blocked.id))
-        return ctx.deps.hand_on(Emitted(PLAN_COMPLETED))
+        return ctx.deps.hand_on(Emitted(PLAN_CHECKED))
 
     async def _unfinished(self, ctx: RunContext[RunWork], task_id: str) -> Task:
         task = await find_task(self._graph, task_id, ctx.deps.emitted)

@@ -13,9 +13,9 @@ from asf_project_runtime.capabilities.errors import (
     WorkTooLargeError,
 )
 from asf_project_runtime.engine.engine import RunRequest
-from asf_project_runtime.loop.handler import SUPERVISOR, AgentFaultError, Handler
+from asf_project_runtime.loop.handler import AgentFaultError, Handler
 from asf_project_runtime.run_work import RunWork
-from asf_project_runtime.workgraph.base import Emitted, Event, WorkGraph
+from asf_project_runtime.workgraph.base import SUPERVISOR, Emitted, Event, WorkGraph
 from asf_project_runtime.workgraph.board import find_task
 from asf_project_runtime.workgraph.event_types import REQUIREMENTS_FINALIZED
 

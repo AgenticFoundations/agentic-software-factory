@@ -2,7 +2,7 @@ import Alert from "@mui/material/Alert";
 import type { JSX } from "react";
 
 import { useListQuestions } from "@/api/generated/runtime";
-import { RUNTIME_REFETCH_MS } from "@/components/runtimeRefetch";
+import { RUNTIME_POLL_INTERVAL_MS } from "@/components/runtimePollInterval";
 
 export function OpenQuestionsBanner({
   projectId,
@@ -10,7 +10,7 @@ export function OpenQuestionsBanner({
   readonly projectId: string;
 }): JSX.Element | null {
   const questions = useListQuestions(projectId, {
-    query: { refetchInterval: RUNTIME_REFETCH_MS },
+    query: { refetchInterval: RUNTIME_POLL_INTERVAL_MS },
   });
   // A hint only: while it loads or can't load, the chat goes on without it.
   const count = questions.data?.items.length ?? 0;

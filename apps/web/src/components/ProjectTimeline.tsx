@@ -18,7 +18,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { describeEvent } from "@/components/eventWords";
 import { PagedList } from "@/components/PagedList";
 import { ProjectNotRunning } from "@/components/ProjectNotRunning";
-import { RUNTIME_REFETCH_MS } from "@/components/runtimeRefetch";
+import { RUNTIME_POLL_INTERVAL_MS } from "@/components/runtimePollInterval";
 import { Timestamp } from "@/components/Timestamp";
 import { useCurrentProject } from "@/components/useCurrentProject";
 
@@ -72,17 +72,17 @@ export function ProjectTimeline(): JSX.Element {
       enabled: isActive,
       initialPageParam: undefined,
       getNextPageParam: (page) => page.next_cursor ?? undefined,
-      refetchInterval: RUNTIME_REFETCH_MS,
+      refetchInterval: RUNTIME_POLL_INTERVAL_MS,
     },
   });
   // Titles only: while the board loads or can't load, or for a deleted task, no task shows.
   const tasks = useListTasks(project.id, {
-    query: { enabled: isActive, refetchInterval: RUNTIME_REFETCH_MS },
+    query: { enabled: isActive, refetchInterval: RUNTIME_POLL_INTERVAL_MS },
   });
   if (!isActive)
     return (
       <ProjectNotRunning>
-        Once it runs again, what its agents do shows here.
+        Once it runs, what its agents do shows here.
       </ProjectNotRunning>
     );
   const titles = new Map(

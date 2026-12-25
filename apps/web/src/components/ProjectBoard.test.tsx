@@ -1,7 +1,8 @@
 import { screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { RUNTIME_POLL_INTERVAL_MS } from "@/components/runtimePollInterval";
 import {
   project,
   runtimeUrl,
@@ -13,6 +14,17 @@ import { openPath } from "@/test/openPath";
 import { server } from "@/test/server";
 
 const path = `/projects/${project.id}/board`;
+
+function failTasks(): void {
+  server.use(
+    http.get(`${runtimeUrl}/tasks`, () =>
+      HttpResponse.json(
+        { detail: "The project's runtime is unreachable." },
+        { status: 503 },
+      ),
+    ),
+  );
+}
 
 describe("project board", () => {
   it("shows each task in the column of its state", async () => {
@@ -61,17 +73,29 @@ describe("project board", () => {
 
   it("offers a retry when the runtime can't answer", async () => {
     serveProject();
-    server.use(
-      http.get(`${runtimeUrl}/tasks`, () =>
-        HttpResponse.json(
-          { detail: "The project's runtime is unreachable." },
-          { status: 503 },
-        ),
-      ),
-    );
+    failTasks();
     openPath(path);
     expect(
       await screen.findByRole("button", { name: "Retry" }),
     ).toBeInTheDocument();
+  });
+
+  it("keeps the tasks it has when a refresh fails", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    serveProject();
+    serveTasks([task({ id: "a", title: "Book a court" })]);
+    openPath(path);
+    expect(await screen.findByText("Book a court")).toBeInTheDocument();
+    failTasks();
+    await vi.advanceTimersByTimeAsync(RUNTIME_POLL_INTERVAL_MS);
+    expect(
+      await screen.findByRole("button", { name: "Retry" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Book a court")).toBeInTheDocument();
   });
 });

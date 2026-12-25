@@ -143,7 +143,7 @@ export interface ProjectAgentList {
 }
 
 /**
- * What it carries, as its type defines: for example `question` and `to` on an escalation raised, `answer` on one answered, `reason` on a deferral or a block; finalized requirements carry `reason: timeout` when nobody confirmed the draft in time.
+ * What it carries, as its type defines. `question`, `answer`, `reason` and `summary`, where present, are plain text meant for people: for example `reason: timeout` on requirements finalized because nobody confirmed the draft in time. Other fields, such as `to`, `commit`, `advice` and `failure`, are for the agents.
  */
 export type ProjectEventPayload = { [key: string]: unknown };
 
@@ -161,7 +161,7 @@ export interface ProjectEvent {
   handler: string | null;
   /** Id of the task it concerns: 8 lowercase hex characters; `null` when it concerns none. */
   task: string | null;
-  /** What it carries, as its type defines: for example `question` and `to` on an escalation raised, `answer` on one answered, `reason` on a deferral or a block; finalized requirements carry `reason: timeout` when nobody confirmed the draft in time. */
+  /** What it carries, as its type defines. `question`, `answer`, `reason` and `summary`, where present, are plain text meant for people: for example `reason: timeout` on requirements finalized because nobody confirmed the draft in time. Other fields, such as `to`, `commit`, `advice` and `failure`, are for the agents. */
   payload: ProjectEventPayload;
   /** When it was recorded, in ISO 8601 with its UTC offset. */
   created_at: string;

@@ -9,7 +9,7 @@ from asf_http.problems import ServiceError
 
 from asf_project_runtime.loop.catalog import AgentFromPayload, EventCatalog, NamedAgent, Route
 from asf_project_runtime.loop.errors import InvalidOutcomeError
-from asf_project_runtime.loop.handler import SUPERVISOR, AgentFaultError, Handler, Team
+from asf_project_runtime.loop.handler import AgentFaultError, Handler, Team
 from asf_project_runtime.loop.pick import is_due, pick, run_order
 from asf_project_runtime.loop.rules import (
     concerns_deleted_task,
@@ -19,7 +19,7 @@ from asf_project_runtime.loop.rules import (
     reuse_approval,
 )
 from asf_project_runtime.run_work import work_of
-from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent, WorkGraph
+from asf_project_runtime.workgraph.base import SUPERVISOR, Emitted, Event, NewEvent, WorkGraph
 from asf_project_runtime.workgraph.event_types import (
     ESCALATION_ANSWERED,
     ESCALATION_DEFERRED,
@@ -249,7 +249,7 @@ class Supervisor:
             self._failures[event.id] = reasons
             await self._graph.requeue(event.id, datetime.now(UTC) + RETRY_DELAY)
             return
-        log.warning("run_given_up", log_id="3d9f20", handler=name, event_type=event.type)
+        log.warning("work_stopped", log_id="3d9f20", handler=name, event_type=event.type)
         try:
             await self.emit(give_up(event, name, reasons), SUPERVISOR, handled=event)
         except InvalidOutcomeError:

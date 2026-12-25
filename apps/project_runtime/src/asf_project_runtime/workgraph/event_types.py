@@ -24,8 +24,8 @@ TASK_QA_APPROVED = "qa.task.approved"
 TASK_QA_BLOCKED = "qa.task.blocked"
 TASK_COMPLETED = "developer.task.completed"
 TASK_BLOCKED = "developer.task.blocked"
-PLAN_COMPLETED = "manager.plan.completed"
-RUN_GIVEN_UP = "supervisor.run.given_up"
+PLAN_CHECKED = "manager.plan.checked"
+WORK_STOPPED = "supervisor.work.stopped"
 ESCALATION_RAISED = "any.escalation.raised"
 ESCALATION_ANSWERED = "any.escalation.answered"
 ESCALATION_DEFERRED = "any.escalation.deferred"
@@ -67,8 +67,8 @@ NAMED_EVENTS = frozenset(
         ARCHITECTURE_REVIEW_DUE,
         DESIGN_KEPT,
         *TASK_EVENTS,
-        PLAN_COMPLETED,
-        RUN_GIVEN_UP,
+        PLAN_CHECKED,
+        WORK_STOPPED,
         ESCALATION_RAISED,
         ESCALATION_ANSWERED,
         ESCALATION_DEFERRED,

@@ -12,6 +12,12 @@ from asf_project_runtime.workgraph.event_types import (
     ESCALATION_RAISED,
 )
 
+# Asking again after nobody could answer would send the question back to whoever kept failing on it.
+ESCALATION_ADVICE = (
+    "Don't ask it again: decide from what you know, say in your result what you assumed, and "
+    "end the run as your instructions say for the event you asked on (`asked_on` in the details)."
+)
+
 RECORDED = "Recorded."
 RUN_ENDED = "Recorded. Make no more tool calls; reply with one short line to finish."
 ONE_RESULT = "Your run already recorded its result; reply with one short line to finish."
