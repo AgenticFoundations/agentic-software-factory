@@ -1,10 +1,15 @@
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict
 from uuid import uuid4
 
+from asf_model_client import MaxTokensReachedError, ModelAnswerUnusableError
+from pydantic_ai.exceptions import RunTimedOut, UsageLimitExceeded
+
 from asf_project_runtime.agents.agent_registry import AgentRegistry, ServedAgent
+from asf_project_runtime.capabilities.errors import WorkNotKeptError
 from asf_project_runtime.engine.engine import RunRequest
+from asf_project_runtime.loop.errors import RunFailedError
 from asf_project_runtime.loop.handler import SUPERVISOR, Handler
 from asf_project_runtime.run_work import RunWork
 from asf_project_runtime.workgraph.base import Emitted, Event, WorkGraph
@@ -32,6 +37,9 @@ class ProjectTeam:
         return None if found is None else AgentHandler(found, self._graph, self.resolve)
 
 
+RUN_TOO_LONG = "The run took too long or made too many model requests; finish in fewer steps."
+
+
 class AgentHandler:
     def __init__(
         self, agent: ServedAgent, graph: WorkGraph, resolve: Callable[[str], str | None]
@@ -40,21 +48,35 @@ class AgentHandler:
         self._graph = graph
         self._resolve = resolve
 
-    async def handle(self, event: Event) -> Sequence[Emitted]:
-        run_work = RunWork(event=event, resolve=self._resolve)
-        run = await self._agent.start_run(
-            RunRequest(
-                # A new conversation for every run, kept so each run can be read back.
-                conversation_id=f"event-{event.id}-{uuid4().hex}",
-                run_id=uuid4().hex,
-                parent_run_id=None,
-                prompt=await self._prompt(event),
-                run_work=run_work,
-                attended=False,
+    async def handle(
+        self,
+        event: Event,
+        *,
+        check: Callable[[Sequence[Emitted]], Awaitable[None]],
+        last_failure: str | None,
+    ) -> Sequence[Emitted]:
+        run_work = RunWork(event=event, resolve=self._resolve, check=check)
+        prompt = await self._prompt(event)
+        if last_failure is not None:
+            prompt += f"\n\nYour last attempt at this failed, so avoid it: {last_failure}"
+        try:
+            run = await self._agent.start_run(
+                RunRequest(
+                    # A new conversation for every run, kept so each run can be read back.
+                    conversation_id=f"event-{event.id}-{uuid4().hex}",
+                    run_id=uuid4().hex,
+                    parent_run_id=None,
+                    prompt=prompt,
+                    run_work=run_work,
+                    attended=False,
+                )
             )
-        )
-        async for _ in run:
-            pass
+            async for _ in run:
+                pass
+        except (WorkNotKeptError, ModelAnswerUnusableError, MaxTokensReachedError) as exc:
+            raise RunFailedError(exc.detail) from exc
+        except (RunTimedOut, UsageLimitExceeded) as exc:
+            raise RunFailedError(RUN_TOO_LONG) from exc
         return run_work.emitted
 
     async def _prompt(self, event: Event) -> str:

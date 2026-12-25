@@ -98,6 +98,7 @@ class ProjectSandbox(AbstractCapability[RunWork]):
         ctx.deps.check_merge = lambda approved: self._check_merge(ctx, approved)
         try:
             result = await handler()
+            await ctx.deps.accept()
             used = self._checked_out(ctx)
             if ctx.deps.to_merge is not None:
                 commit = await self._workspace(ctx).save_merge(ctx.deps.to_merge)

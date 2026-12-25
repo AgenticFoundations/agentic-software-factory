@@ -8,6 +8,8 @@
 events:
   user.project.halt_requested: {priority: 0, handler: supervisor}
   user.project.resume_requested: {priority: 0, handler: supervisor}
+  # A run the supervisor gave up on, when no one else is told: what failed, and why.
+  supervisor.run.failed: {}
 
   pm.requirements.drafted: {priority: 2, handler: supervisor}
   pm.requirements.finalized: {priority: 2, handler: {agent: architect}}

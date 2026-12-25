@@ -21,14 +21,13 @@ TASK_QA_BLOCKED = "qa.task.blocked"
 TASK_COMPLETED = "developer.task.completed"
 TASK_BLOCKED = "developer.task.blocked"
 PLAN_COMPLETED = "manager.plan.completed"
+RUN_FAILED = "supervisor.run.failed"
 ESCALATION_RAISED = "any.escalation.raised"
 ESCALATION_ANSWERED = "any.escalation.answered"
 ESCALATION_DEFERRED = "any.escalation.deferred"
 
-TASK_EVENTS = (
-    TASK_CREATED,
-    TASK_UPDATED,
-    TASK_DELETED,
+# The work on a task its developer and reviewers do between its assignment and its end.
+TASK_WORK = (
     TASK_ASSIGNED,
     TASK_READY_FOR_REVIEW,
     TASK_ARCHITECT_CHANGES_REQUESTED,
@@ -36,6 +35,12 @@ TASK_EVENTS = (
     TASK_QA_CHANGES_REQUESTED,
     TASK_QA_APPROVED,
     TASK_QA_BLOCKED,
+)
+TASK_EVENTS = (
+    TASK_CREATED,
+    TASK_UPDATED,
+    TASK_DELETED,
+    *TASK_WORK,
     TASK_BLOCKED,
     TASK_COMPLETED,
 )
@@ -55,6 +60,7 @@ NAMED_EVENTS = frozenset(
         DESIGN_FINALIZED,
         *TASK_EVENTS,
         PLAN_COMPLETED,
+        RUN_FAILED,
         ESCALATION_RAISED,
         ESCALATION_ANSWERED,
         ESCALATION_DEFERRED,

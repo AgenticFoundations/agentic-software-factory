@@ -3,7 +3,8 @@
 import asyncio
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -11,9 +12,11 @@ from typing import Any
 import pytest
 import yaml
 from asf_contracts.agents import PublishedAgent
+from asf_model_client import ModelAnswerUnusableError
 from asf_project_runtime.agents.agent_registry import AgentRegistry
 from asf_project_runtime.engine.engine import Engine, build_agent
 from asf_project_runtime.loop.catalog import event_catalog
+from asf_project_runtime.loop.errors import InvalidOutcomeError, RunFailedError
 from asf_project_runtime.loop.supervisor import Supervisor
 from asf_project_runtime.loop.team import ProjectTeam
 from asf_project_runtime.repository.files import FileRepositoryStore
@@ -31,7 +34,7 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.models.function import AgentInfo
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai_harness.conversation_store import SqliteConversationStore
 
 TASK = {
@@ -421,3 +424,83 @@ async def test_an_escalation_about_a_deleted_task_keeps_nobody_waiting(tmp_path:
     await supervisor.emit([assigned], "manager-1")
     async with supervisor.running():
         await wait_for(graph, "developer.task.blocked")
+
+
+async def refuse(_outcome: Sequence[Emitted]) -> None:
+    raise InvalidOutcomeError
+
+
+def cut_off(messages: list[ModelMessage], _info: AgentInfo) -> ToolCallPart:
+    if any(isinstance(part, ToolReturnPart) for message in messages for part in message.parts):
+        raise ConnectionError
+    return commit("form")
+
+
+@pytest.mark.parametrize(
+    ("model", "error"),
+    [
+        pytest.param(
+            scripted([commit("form"), ToolCallPart("submit_for_review", REVIEW)], "Done."),
+            InvalidOutcomeError,
+            id="its-outcome-refused",
+        ),
+        pytest.param(replying(cut_off), ConnectionError, id="cut-off-after-its-commit"),
+    ],
+)
+async def test_a_run_that_doesnt_finish_keeps_none_of_its_work(
+    tmp_path: Path, model: FunctionModel, error: type[Exception]
+) -> None:
+    store = FileRepositoryStore(tmp_path / "repository")
+    agent = PublishedAgent.model_validate(
+        member(2, "developer", ["submit_for_review"], ["code_write"])
+    )
+    built = build_agent(
+        model,
+        tool_registry(tmp_path / "events.sqlite"),
+        capabilities_in(tmp_path),
+        agent,
+        attended=False,
+    )
+    with pytest.raises(error):
+        await built.run("Go.", deps=replace(on("manager.task.assigned", {}), check=refuse))
+    assert await store.head("task/t1") is None
+
+
+async def test_a_completion_run_again_after_its_merge_completes_on_main(tmp_path: Path) -> None:
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    store = FileRepositoryStore(tmp_path / "repository")
+    tools = ["submit_for_review", "complete_task"]
+    built = on("manager.task.assigned", {})
+    await run_alone(
+        tmp_path, tools, [commit("form"), ToolCallPart("submit_for_review", REVIEW)], built
+    )
+    approved = built.emitted[0].payload["commit"]
+    await graph.append([new("architect.task.approved", "t1", commit=approved)])
+    complete = [ToolCallPart("complete_task", {})]
+    await run_alone(tmp_path, tools, complete, on("qa.task.approved", {"commit": approved}))
+    again = on("qa.task.approved", {"commit": approved})
+    await run_alone(tmp_path, tools, complete, again)
+    assert [e.type for e in again.emitted] == ["developer.task.completed"]
+    assert await store.head("main") == approved
+
+
+async def test_an_agent_fault_fails_the_run_and_its_next_attempt_is_told_why(
+    tmp_path: Path,
+) -> None:
+    definitions = tmp_path / "agents.yaml"
+    definitions.write_text(yaml.safe_dump(TEAM))
+    graph = SqliteWorkGraph(tmp_path / "events.sqlite")
+    prompts: list[str] = []
+
+    def unusable(_role: str, prompt: str, _results: list[str]) -> ToolCallPart:
+        prompts.append(prompt)
+        return ToolCallPart("no_such_tool", {})
+
+    team = ProjectTeam(AgentRegistry(definitions, engine(tmp_path, unusable)), graph)
+    handler = team.handler("manager-1")
+    assert handler is not None
+    (event,) = await graph.append([NewEvent("architect.design.finalized", "architect-1", None)])
+    with pytest.raises(RunFailedError) as failed:
+        await handler.handle(event, check=refuse, last_failure="It broke.")
+    assert failed.value.reason == ModelAnswerUnusableError.detail
+    assert prompts[0].endswith("Your last attempt at this failed, so avoid it: It broke.")

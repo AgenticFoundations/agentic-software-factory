@@ -7,10 +7,15 @@ from uuid import uuid4
 import structlog
 
 from asf_project_runtime.loop.catalog import AgentFromPayload, EventCatalog, NamedAgent, Route
-from asf_project_runtime.loop.errors import InvalidOutcomeError
+from asf_project_runtime.loop.errors import InvalidOutcomeError, RunFailedError
 from asf_project_runtime.loop.handler import SUPERVISOR, Handler, Team
 from asf_project_runtime.loop.pick import is_due, pick, run_order
-from asf_project_runtime.loop.rules import concerns_deleted_task, finalize_draft, reuse_approval
+from asf_project_runtime.loop.rules import (
+    concerns_deleted_task,
+    finalize_draft,
+    give_up,
+    reuse_approval,
+)
 from asf_project_runtime.run_work import work_of
 from asf_project_runtime.workgraph.base import Emitted, Event, NewEvent, WorkGraph
 from asf_project_runtime.workgraph.event_types import (
@@ -35,6 +40,9 @@ CATALOG_MISSING = "the catalog must define {events}"
 CATALOG_MISMATCH = "the catalog's supervisor events must be {events}"
 # A failed run's event, or a failed pass of the loop, is tried again after this long.
 RETRY_DELAY = timedelta(minutes=1)
+# Runs that fail for something their agent did are given up on after this many attempts; other
+# failures, such as the model gateway or the sandbox service being down, retry until they pass.
+MAX_ATTEMPTS = 3
 SUPERVISOR_HANDLED = frozenset({HALT_REQUESTED, RESUME_REQUESTED, REQUIREMENTS_DRAFTED})
 
 
@@ -66,6 +74,8 @@ class Supervisor:
         # Appends one at a time, so schedules count every event once.
         self._emitting = asyncio.Lock()
         self._halted = False
+        # Kept in memory: a restart gives a failing event its attempts again.
+        self._failures: dict[int, tuple[int, str]] = {}
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -173,12 +183,21 @@ class Supervisor:
                 if rule_outcome is not None:
                     await self.emit(rule_outcome, SUPERVISOR, handled=event)
                 else:
-                    outcome = await handler.handle(event)
+                    failed = self._failures.get(event.id)
+                    outcome = await handler.handle(
+                        event,
+                        check=lambda emitted: self._accept(emitted, event, name),
+                        last_failure=None if failed is None else failed[1],
+                    )
                     self._check_outcome(outcome, event, name)
                     await self.emit(outcome, name, handled=event)
+                self._failures.pop(event.id, None)
             except asyncio.CancelledError:
                 await self._graph.requeue(event.id, None)
                 raise
+            except (InvalidOutcomeError, RunFailedError) as exc:
+                reason = exc.reason if isinstance(exc, RunFailedError) else exc.detail
+                await self._failed(event, name, reason)
             except Exception:
                 log.exception("run_failed", log_id="a4d93b", handler=name, event_type=event.type)
                 await self._graph.requeue(event.id, datetime.now(UTC) + RETRY_DELAY)
@@ -194,6 +213,25 @@ class Supervisor:
             approvals = await self._graph.find(types=[TASK_ARCHITECT_APPROVED])
             return reuse_approval(event, approvals)
         return None
+
+    async def _failed(self, event: Event, name: str, reason: str) -> None:
+        attempts = self._failures.get(event.id, (0, ""))[0] + 1
+        log.warning(
+            "run_failed", log_id="e1b7c4", handler=name, event_type=event.type, attempts=attempts
+        )
+        if attempts < MAX_ATTEMPTS:
+            self._failures[event.id] = (attempts, reason)
+            await self._graph.requeue(event.id, datetime.now(UTC) + RETRY_DELAY)
+            return
+        self._failures.pop(event.id, None)
+        log.warning("run_given_up", log_id="3d9f20", handler=name, event_type=event.type)
+        await self.emit(give_up(event, attempts, reason), SUPERVISOR, handled=event)
+
+    async def _accept(self, outcome: Sequence[Emitted], answered: Event, name: str) -> None:
+        """Refuses an outcome the loop won't append: the rule's check, then every event's route."""
+        self._check_outcome(outcome, answered, name)
+        for emitted in outcome:
+            await self._new_event(emitted, name)
 
     def _check_outcome(self, outcome: Sequence[Emitted], answered: Event, name: str) -> None:
         specs = [(emitted.type, self._catalog.events.get(emitted.type)) for emitted in outcome]
